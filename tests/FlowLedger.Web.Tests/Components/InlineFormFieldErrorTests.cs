@@ -85,10 +85,22 @@ public sealed class InlineFormFieldErrorTests : BunitContext, IAsyncLifetime
         Arrange("""{"TargetAmount":["The target must be greater than 0 and at most 1,000,000,000."]}""");
         var cut = Render<GoalsPage>();
         cut.WaitForAssertion(() => cut.FindAll("button").Should().Contain(b => b.TextContent.Contains("Save goal")));
-        cut.Find("input[type=text]").Input("Trip");
-        cut.Find("input[aria-label='Target']").Input("500");
-
-        await cut.FindAll("button").Single(b => b.TextContent.Contains("Save goal", StringComparison.Ordinal)).ClickAsync(new());
+        // The page re-renders once its initial load completes, which can retire the handler of a button
+        // found just before (UnknownEventHandlerIdException). Re-find and retry until the click lands.
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                cut.Find("input[type=text]").Input("Trip");
+                cut.Find("input[aria-label='Target']").Input("500");
+                await cut.FindAll("button").Single(b => b.TextContent.Contains("Save goal", StringComparison.Ordinal)).ClickAsync(new());
+                break;
+            }
+            catch (Bunit.Rendering.UnknownEventHandlerIdException) when (attempt < 5)
+            {
+                await Task.Delay(50);
+            }
+        }
 
         cut.WaitForAssertion(() =>
         {
