@@ -5,6 +5,8 @@ the first tag is cut; until then everything is "Unreleased".
 
 ## [Unreleased]
 
+## [0.1.0-rc.2] - 2026-11-28
+
 ### Added
 - `migrate` compose service (`FlowLedger.Api.dll --migrate`): schema changes are applied once before api/worker start; the API no longer auto-migrates in Production unless `DATABASE__MIGRATEONSTARTUP=true`.
 - Object-storage writable and last-sync-age readiness probes; typed, start-up validated Backup/Sync/HomeAssistant options; `API__TENANTID` compose variable.
