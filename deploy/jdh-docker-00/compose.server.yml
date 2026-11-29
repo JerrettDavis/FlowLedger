@@ -69,7 +69,7 @@ services:
       Quiltt__Enabled: ${Quiltt__Enabled:-false}
       Quiltt__Environment: ${Quiltt__Environment:-sandbox}
       Quiltt__ConnectorId: ${Quiltt__ConnectorId:-}
-      AllowedHosts: flowledger.jerrettdavis.com
+      AllowedHosts: flowledger.jerrettdavis.com;127.0.0.1;localhost  # loopback entries keep the container healthcheck (Host: 127.0.0.1) from getting a 400
       # Behind Traefik the app must see https and the real client, or the OIDC redirect URI is built as http://.
       ForwardedHeaders__Enabled: "true"
       ForwardedHeaders__KnownNetworks: ${TRAEFIK_NETWORK_CIDR:-172.19.0.0/16}
