@@ -1,0 +1,102 @@
+# FlowLedger on jdh-docker-00: override layered on the repo's docker-compose.yml.
+#
+#   cd ~/stacks/flowledger/repo
+#   docker compose -f docker-compose.yml -f deploy/jdh-docker-00/compose.server.yml --profile full --env-file ../.env up -d
+#
+# - Images come from GHCR (`edge` follows master, `sha-<short>` pins a build, `vX.Y.Z`/`latest` are releases); nothing is built here.
+# - Watchtower polls GHCR and replaces ONLY containers carrying the watchtower.enable label (api, web, worker). Everything else on this
+#   host, and this stack's postgres/redis, is left alone.
+# - Traefik (existing host proxy) terminates TLS with the Cloudflare DNS-challenge resolver; only `web` joins the traefik network.
+# - Compose-file changes are NOT auto-applied: after a deploy/ change, `git pull` here and re-run the `up -d` above.
+name: flowledger
+
+x-auto-update: &auto-update
+  com.centurylinklabs.watchtower.enable: "true"
+
+x-provider-env: &provider-env
+  # Provider credentials (SimpleFIN access URL, Quiltt keys, ...) as raw KEY=VALUE lines; never committed, chmod 600.
+  - path: ../.provider.env
+    required: true
+    format: raw
+
+services:
+  postgres:
+    # PG18 images keep data under /var/lib/postgresql/<major>; mounting the old .../data path would NOT persist. Same major as the
+    # local database the data was dumped from (a dump from a newer major cannot be restored into an older server).
+    image: postgres:18-bookworm
+    volumes: !override
+      - postgres_data:/var/lib/postgresql
+    ports: !reset []
+
+  redis:
+    ports: !reset []
+
+  migrate:
+    image: ghcr.io/jerrettdavis/flowledger-api:${FLOWLEDGER_TAG:-edge}
+    build: !reset null
+    pull_policy: always
+    env_file: *provider-env
+
+  api:
+    image: ghcr.io/jerrettdavis/flowledger-api:${FLOWLEDGER_TAG:-edge}
+    build: !reset null
+    pull_policy: always
+    ports: !reset []
+    labels: *auto-update
+    env_file: *provider-env
+    environment:
+      # Watchtower replaces the container but cannot re-run the one-shot `migrate` service, so the api applies pending migrations
+      # itself on start (advisory-locked; the destructive-migration guard and pre-migration snapshot still apply).
+      Database__MigrateOnStartup: "true"
+
+  worker:
+    image: ghcr.io/jerrettdavis/flowledger-worker:${FLOWLEDGER_TAG:-edge}
+    build: !reset null
+    pull_policy: always
+    labels: *auto-update
+    env_file: *provider-env
+
+  web:
+    image: ghcr.io/jerrettdavis/flowledger-web:${FLOWLEDGER_TAG:-edge}
+    build: !reset null
+    pull_policy: always
+    ports: !reset []
+    networks: !override
+      - frontend
+      - traefik
+    env_file: *provider-env
+    environment:
+      AllowedHosts: flowledger.jerrettdavis.com
+      # Behind Traefik the app must see https and the real client, or the OIDC redirect URI is built as http://.
+      ForwardedHeaders__Enabled: "true"
+      ForwardedHeaders__KnownNetworks: ${TRAEFIK_NETWORK_CIDR:-172.19.0.0/16}
+    labels:
+      <<: *auto-update
+      traefik.enable: "true"
+      traefik.docker.network: traefik
+      traefik.http.routers.flowledger.rule: Host(`flowledger.jerrettdavis.com`)
+      traefik.http.routers.flowledger.entrypoints: websecure
+      traefik.http.routers.flowledger.tls.certresolver: cloudflare
+      traefik.http.services.flowledger.loadbalancer.server.port: "8080"
+
+  watchtower:
+    image: containrrr/watchtower:latest
+    restart: unless-stopped
+    networks: [frontend]
+    environment:
+      # Newer Docker engines raise the minimum client API; pin a version both sides speak.
+      DOCKER_API_VERSION: "1.45"
+      WATCHTOWER_LABEL_ENABLE: "true"
+      WATCHTOWER_POLL_INTERVAL: "300"
+      WATCHTOWER_CLEANUP: "true"
+      WATCHTOWER_ROLLING_RESTART: "true"
+      WATCHTOWER_INCLUDE_RESTARTING: "true"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      # If the GHCR packages are private, `docker login ghcr.io` on the host with a read:packages token and add:
+      #   - ${HOME}/.docker/config.json:/config.json:ro
+    profiles: [full]
+
+networks:
+  traefik:
+    external: true
