@@ -64,8 +64,11 @@ services:
     networks: !override
       - frontend
       - traefik
-    env_file: *provider-env
+    # No provider credentials here (least privilege): the web app only needs Quiltt's non-secret mode flags, supplied from .env.
     environment:
+      Quiltt__Enabled: ${Quiltt__Enabled:-false}
+      Quiltt__Environment: ${Quiltt__Environment:-sandbox}
+      Quiltt__ConnectorId: ${Quiltt__ConnectorId:-}
       AllowedHosts: flowledger.jerrettdavis.com
       # Behind Traefik the app must see https and the real client, or the OIDC redirect URI is built as http://.
       ForwardedHeaders__Enabled: "true"
@@ -80,9 +83,15 @@ services:
       traefik.http.services.flowledger.loadbalancer.server.port: "8080"
 
   watchtower:
-    image: containrrr/watchtower:latest
+    image: containrrr/watchtower:1.7.1
     restart: unless-stopped
     networks: [frontend]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    pids_limit: 128
     environment:
       # Newer Docker engines raise the minimum client API; pin a version both sides speak.
       DOCKER_API_VERSION: "1.45"
