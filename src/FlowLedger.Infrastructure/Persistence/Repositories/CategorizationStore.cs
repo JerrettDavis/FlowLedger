@@ -87,6 +87,14 @@ internal sealed class CategorizationStore(FlowLedgerDbContext db) : ICategorizat
 
         foreach (var batch in changed.Chunk(SaveBatchSize))
         {
+            // The sync that ran just before this step may still be tracking the same rows in this context; attaching the
+            // untracked copies would then throw an identity conflict, so release the tracked ones first (they are committed).
+            var ids = batch.Select(t => t.Id).ToHashSet();
+            foreach (var tracked in db.ChangeTracker.Entries<Transaction>().Where(e => ids.Contains(e.Entity.Id)).ToList())
+            {
+                tracked.State = EntityState.Detached;
+            }
+
             db.Transactions.UpdateRange(batch);
             await db.SaveChangesAsync(ct);
             foreach (var t in batch)

@@ -77,7 +77,7 @@ public static partial class DependencyInjection
         var defaultMinutes = usable.Any(c => !c.Traits.HasFlag(ConnectorTraits.SeedsDemoData)) ? 30 : 0;
         var minutes = int.TryParse(cfg["Sync:MinIntervalMinutes"], CultureInfo.InvariantCulture, out var m) ? m : defaultMinutes;
         var db = sp.GetRequiredService<FlowLedgerDbContext>();
-        var connectorIds = usable.Select(c => c.Id).ToArray();
+        var connectorIds = usable.Select(c => c.Id.Value).ToArray(); // strings: a ConnectorId[] makes EF convert the column and fail to translate Contains
 
         var guarded = new GuardedSyncService(
             sp.GetRequiredService<MultiConnectorSyncService>(),
