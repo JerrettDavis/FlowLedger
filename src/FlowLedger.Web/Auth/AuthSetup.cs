@@ -125,6 +125,11 @@ public static class AuthSetup
                 o.RequireHttpsMetadata = oidc.RequireHttpsMetadata;
                 o.ResponseType = OpenIdConnectResponseType.Code;
                 o.UsePkce = true;
+                // Code flow with PKCE needs no form_post: a query-mode callback is a top-level GET, so the Lax correlation/nonce cookies
+                // always accompany it (form_post depends on SameSite=None cookies surviving the browser's tracking prevention).
+                o.ResponseMode = OpenIdConnectResponseMode.Query;
+                o.CorrelationCookie.SameSite = SameSiteMode.Lax;
+                o.NonceCookie.SameSite = SameSiteMode.Lax;
                 o.MapInboundClaims = false;
                 o.GetClaimsFromUserInfoEndpoint = true;
                 o.SaveTokens = false;
@@ -203,6 +208,8 @@ public static class AuthSetup
                     },
                     OnRemoteFailure = ctx =>
                     {
+                        RemoteFailureLog(ctx.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("FlowLedger.Web.Auth"),
+                            ctx.Failure?.Message ?? "unknown", ctx.Failure);
                         ctx.Response.Redirect("/auth/failed");
                         ctx.HandleResponse();
                         return Task.CompletedTask;
@@ -214,6 +221,9 @@ public static class AuthSetup
             o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
         return oidc;
     }
+
+    private static readonly Action<ILogger, string, Exception?> RemoteFailureLog =
+        LoggerMessage.Define<string>(LogLevel.Warning, new EventId(4101, "OidcRemoteFailure"), "OIDC sign-in failed: {Reason}");
 
     /// <summary>Config key that deliberately allows running WITHOUT sign-in outside Development (trusted single-user LAN only).</summary>
     public const string AllowAnonymousKey = "Auth:AllowAnonymous";
