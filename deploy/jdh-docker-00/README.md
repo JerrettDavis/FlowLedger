@@ -17,3 +17,16 @@ docker compose -f docker-compose.yml -f deploy/jdh-docker-00/compose.server.yml 
 A migration that narrows data is refused unless `Database__AllowDestructiveMigrations=true` is set for one start, after a backup.
 
 **Never run the dev AppHost against this database**: two workers syncing SimpleFIN would split the data.
+
+## Sign-in (Authentik) settings that matter
+
+Configured in Authentik, not in this repo; recorded here because a wrong value only shows up as `/auth/failed`.
+
+- **Application launch URL** must be `https://flowledger.jerrettdavis.com/`. Empty falls back to the provider's first redirect URI
+  (a `localhost` dev URI).
+- **Redirect URIs** (strict): `https://flowledger.jerrettdavis.com/signin-oidc` and `/signout-callback-oidc`.
+- **Email scope** must send `email_verified: true`. Authentik's default `email` mapping hard-codes `false`, and FlowLedger rejects any
+  login whose email is unverified or not in `Auth__Oidc__AllowedEmails__*`. The provider uses a custom mapping
+  (`"email": request.user.email, "email_verified": bool(request.user.email)`).
+- **Directory email:** AD users must have `mail` set (`Set-ADUser <user> -EmailAddress ...`); the LDAP source's mail mapping falls back
+  to the UPN. `scripts/dc-*.ps1` hold the DC-side setup (DNS CNAME, LDAPS, SSH).
