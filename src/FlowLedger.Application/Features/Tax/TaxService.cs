@@ -27,7 +27,8 @@ internal sealed record TaxEstimateRequest(
 internal sealed record LedgerTaxFacts(
     int Year, DateOnly AsOf, decimal IncomeToDate, decimal ProjectedIncome, decimal FederalTaxPaid, decimal StateTaxPaid, int TransactionsRead);
 
-internal sealed record TaxEstimateResponse(TaxEstimate Estimate, LedgerTaxFacts Ledger, TaxInputs Inputs, bool IncomeFromLedger);
+internal sealed record TaxEstimateResponse(
+    TaxEstimate Estimate, LedgerTaxFacts Ledger, TaxInputs Inputs, bool IncomeFromLedger, IReadOnlyList<string> Warnings);
 
 /// <summary>Reads the ledger for a tax year, fills in whatever the caller left blank, and runs <see cref="TaxEngine"/>.</summary>
 internal sealed class TaxService(
@@ -66,7 +67,15 @@ internal sealed class TaxService(
             };
         }
 
-        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput);
+        // Paycheck withholding never shows up as a ledger debit, so a wage earner who hasn't entered it looks like they owe everything.
+        var warnings = new List<string>();
+        if (inputs.Wages > 0 && r.FederalPaidToDate is null && facts.FederalTaxPaid == 0)
+        {
+            warnings.Add("No federal tax payments found. If your employer withholds tax, enter your year-to-date federal withholding (from a pay stub) "
+                + "under 'Federal withholding + estimated payments so far'; otherwise the amount still due and the quarterly payments are overstated.");
+        }
+
+        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings);
     }
 
     private async Task<LedgerTaxFacts> LoadFactsAsync(int year, DateOnly today, CancellationToken ct)

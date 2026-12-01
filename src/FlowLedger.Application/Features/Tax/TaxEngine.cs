@@ -135,6 +135,11 @@ internal static class TaxEngine
             "Child tax credit is applied non-refundably and phased out above the statutory income threshold.",
             "Payroll tax is shown for the full picture but is assumed already withheld; it is not part of what is still due.",
         };
+        if (i.PriorYearTotalTax is > 0)
+        {
+            assumptions.Add("The 110% prior-year safe harbor applies when last year's AGI was over $150,000; this year's AGI is used as a stand-in.");
+        }
+
         if (i.StateRatePercent <= 0)
         {
             assumptions.Add("No state tax included; enter a rate if your state taxes income.");

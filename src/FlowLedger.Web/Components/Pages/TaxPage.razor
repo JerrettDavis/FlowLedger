@@ -46,6 +46,10 @@
 @if (_result is { } r)
 {
     var e = r.Estimate;
+    @foreach (var w in r.Warnings ?? [])
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@w</MudAlert>
+    }
     <div class="d-flex gap-4 flex-wrap mb-4">
         <MudPaper Class="pa-4" Outlined="true" Style="min-width:min(320px,100%);flex:1">
             <MudText Typo="Typo.subtitle1">Total tax burden (@e.Year)</MudText>
@@ -121,7 +125,7 @@
         new("Interest & other income", () => _other, v => _other = v),
         new("Long-term gains & qualified dividends", () => _gains, v => _gains = v),
         new("Itemized deductions", () => _itemized, v => _itemized = v, "Only used if above standard"),
-        new("Federal tax paid so far", () => _paid, v => _paid = v, "Blank = Taxes/Federal Tax in ledger"),
+        new("Federal withholding + estimated payments so far", () => _paid, v => _paid = v, "Year-to-date withholding from a pay stub plus any estimated payments. Blank = Taxes/Federal Tax in your ledger"),
         new("Last year's total tax", () => _prior, v => _prior = v, "For the prior-year safe harbor"),
     ];
 

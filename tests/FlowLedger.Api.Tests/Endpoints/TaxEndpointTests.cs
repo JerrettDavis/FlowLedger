@@ -58,7 +58,7 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
         await _client.PostAsync("/api/connect", null);
         await _client.PostAsync("/api/sync", null);
 
-        var response = await _client.PostAsJsonAsync("/api/tax/estimate", new { filingStatus = "Single" });
+        var response = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = factory.ServerNow.Year, filingStatus = "Single" });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
