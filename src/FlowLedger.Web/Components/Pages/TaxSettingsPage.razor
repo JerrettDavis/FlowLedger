@@ -1,0 +1,108 @@
+@page "/settings/tax"
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
+@inject ISnackbar Snackbar
+
+<PageTitle>Tax profile — FlowLedger</PageTitle>
+
+<PageHeader Title="Tax profile" />
+<MudText Typo="Typo.body2" Class="mb-4 fl-muted">
+    Saved once, used by the <MudLink Href="tax" Underline="Underline.Always">tax estimate</MudLink> every time. Only what the tax figures need is stored: no name, birth date or
+    identification numbers. Deductions are worked out from how your transactions are categorized, so there is nothing to enter for them here.
+</MudText>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudPaper Class="pa-4 fl-form-narrow" Outlined="true">
+        @if (_feedback.Summary is not null)
+        {
+            <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3" role="alert">@_feedback.Summary</MudAlert>
+        }
+        <div class="d-flex flex-column gap-3">
+            <MudSelect T="string" @bind-Value="_status" Label="Filing status" Margin="Margin.Dense" aria-label="Filing status"
+                       Error="@_feedback.Has("filingStatus")" ErrorText="@_feedback.For("filingStatus")">
+                <MudSelectItem T="string" Value="@("Single")">Single</MudSelectItem>
+                <MudSelectItem T="string" Value="@("MarriedFilingJointly")">Married filing jointly</MudSelectItem>
+                <MudSelectItem T="string" Value="@("MarriedFilingSeparately")">Married filing separately</MudSelectItem>
+                <MudSelectItem T="string" Value="@("HeadOfHousehold")">Head of household</MudSelectItem>
+            </MudSelect>
+            <MudNumericField T="int" @bind-Value="_children" Label="Children under 17" Min="0" Max="20" Margin="Margin.Dense"
+                             HelperText="Qualifies for the child tax credit"
+                             Error="@_feedback.Has("qualifyingChildren")" ErrorText="@_feedback.For("qualifyingChildren")" />
+            <MudSelect T="int" @bind-Value="_age65" Label="People aged 65 or older" Margin="Margin.Dense" aria-label="People aged 65 or older"
+                       HelperText="You and your spouse; each adds to the standard deduction"
+                       Error="@_feedback.Has("age65Count")" ErrorText="@_feedback.For("age65Count")">
+                <MudSelectItem T="int" Value="0">None</MudSelectItem>
+                <MudSelectItem T="int" Value="1">One</MudSelectItem>
+                <MudSelectItem T="int" Value="2">Two</MudSelectItem>
+            </MudSelect>
+            <MudNumericField T="decimal" @bind-Value="_state" Label="State income tax rate %" Min="0" Max="20" Margin="Margin.Dense"
+                             HelperText="A rough flat rate on your income; 0 if your state has no income tax"
+                             Error="@_feedback.Has("stateRatePercent")" ErrorText="@_feedback.For("stateRatePercent")" />
+            <MudNumericField T="decimal?" @bind-Value="_prior" Label="Last year's total federal tax" Min="0" Margin="Margin.Dense" Format="@Format.MoneyInputFormat"
+                             Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment"
+                             HelperText="Optional. Used for the prior-year safe harbor on estimated payments"
+                             Error="@_feedback.Has("priorYearTotalTax")" ErrorText="@_feedback.For("priorYearTotalTax")" />
+        </div>
+        <div class="d-flex align-center gap-3 mt-4">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="_busy" aria-label="Save tax profile">Save</MudButton>
+            <MudButton Variant="Variant.Text" Href="tax">Back to the estimate</MudButton>
+        </div>
+    </MudPaper>
+}
+
+@code {
+    private bool _loading = true;
+    private bool _busy;
+    private string _status = "Single";
+    private int _children;
+    private int _age65;
+    private decimal _state;
+    private decimal? _prior;
+    private readonly FormFeedback _feedback = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            if (await ApiClient.GetTaxProfileAsync() is { } p)
+            {
+                (_status, _children, _age65, _state, _prior) = (p.FilingStatus, p.QualifyingChildren, p.Age65Count, p.StateRatePercent, p.PriorYearTotalTax);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex, "Couldn't load your tax profile");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task Save()
+    {
+        _feedback.Clear();
+        _busy = true;
+        try
+        {
+            await ApiClient.SaveTaxProfileAsync(new FlowLedger.Web.ApiClient.TaxProfileDto(_status, _state, _children, _age65, _prior));
+            Snackbar.Add("Tax profile saved", Severity.Success);
+        }
+        catch (Exception ex) when (_feedback.TryCaptureFields(ex))
+        {
+            // Field messages are shown inline and in the summary.
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

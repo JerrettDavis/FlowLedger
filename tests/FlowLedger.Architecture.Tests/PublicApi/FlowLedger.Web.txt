@@ -4,6 +4,7 @@ class FlowLedger.Web.Components.Dialogs.AccountFormDialog
 class FlowLedger.Web.Components.Dialogs.AliasDialog
 class FlowLedger.Web.Components.Dialogs.AssetDetailDialog
 class FlowLedger.Web.Components.Dialogs.AssetFormDialog
+class FlowLedger.Web.Components.Dialogs.CategoryPickerDialog
 class FlowLedger.Web.Components.Dialogs.ConfirmDialog
 class FlowLedger.Web.Components.Dialogs.DismissFlagDialog
 class FlowLedger.Web.Components.Dialogs.ImportTransactionsDialog
@@ -55,6 +56,7 @@ class FlowLedger.Web.Components.Pages.StatusCodePage
 class FlowLedger.Web.Components.Pages.StrategiesPage
 class FlowLedger.Web.Components.Pages.SubscriptionsPage
 class FlowLedger.Web.Components.Pages.TaxPage
+class FlowLedger.Web.Components.Pages.TaxSettingsPage
 class FlowLedger.Web.Components.Pages.Transactions
 class FlowLedger.Web.Components.Routes
 class FlowLedger.Web.Components.Shared.AlertsPanel
@@ -62,6 +64,7 @@ class FlowLedger.Web.Components.Shared.AllocationLegend
 class FlowLedger.Web.Components.Shared.AppErrorBoundary
 class FlowLedger.Web.Components.Shared.CardSkeleton
 class FlowLedger.Web.Components.Shared.CategoryChip
+class FlowLedger.Web.Components.Shared.CategoryPicker
 class FlowLedger.Web.Components.Shared.ChartFigure
 class FlowLedger.Web.Components.Shared.ConnectionHealthBadge
 class FlowLedger.Web.Components.Shared.DashboardCard
@@ -122,6 +125,8 @@ sealed class FlowLedger.Web.ApiClient.DataStatusDto
 sealed class FlowLedger.Web.ApiClient.DebtPayoffDto
 sealed class FlowLedger.Web.ApiClient.DebtPlanDto
 sealed class FlowLedger.Web.ApiClient.DebtRowDto
+sealed class FlowLedger.Web.ApiClient.DeductionEstimateDto
+sealed class FlowLedger.Web.ApiClient.DeductionSourceDto
 sealed class FlowLedger.Web.ApiClient.DrillTableDto
 sealed class FlowLedger.Web.ApiClient.DuplicateScanDto
 sealed class FlowLedger.Web.ApiClient.EndpointUsageDto
@@ -154,6 +159,7 @@ sealed class FlowLedger.Web.ApiClient.IntegrationDto
 sealed class FlowLedger.Web.ApiClient.IntegrationSaveDto
 sealed class FlowLedger.Web.ApiClient.IntegrationSavedDto
 sealed class FlowLedger.Web.ApiClient.IntegrationsStateDto
+sealed class FlowLedger.Web.ApiClient.ItemizedCandidatesDto
 sealed class FlowLedger.Web.ApiClient.LadderPlanDto
 sealed class FlowLedger.Web.ApiClient.LadderRungDto
 sealed class FlowLedger.Web.ApiClient.LedgerTaxFactsDto
@@ -192,6 +198,7 @@ sealed class FlowLedger.Web.ApiClient.TaxEstimateDto
 sealed class FlowLedger.Web.ApiClient.TaxEstimateResponseDto
 sealed class FlowLedger.Web.ApiClient.TaxInputsDto
 sealed class FlowLedger.Web.ApiClient.TaxLineDto
+sealed class FlowLedger.Web.ApiClient.TaxProfileDto
 sealed class FlowLedger.Web.ApiClient.TaxRequestDto
 sealed class FlowLedger.Web.ApiClient.TrajectoryPointDto
 sealed class FlowLedger.Web.ApiClient.TransactionColumnFilter

@@ -11,7 +11,7 @@ namespace FlowLedger.Application.Features.Tax;
 /// <summary>What the caller typed. Null means "derive it from the ledger" (income) or "none" (everything else).</summary>
 internal sealed record TaxEstimateRequest(
     int? Year,
-    FilingStatus FilingStatus,
+    FilingStatus? FilingStatus,
     decimal? Wages,
     decimal? PreTaxRetirement,
     decimal? SelfEmploymentNetIncome,
@@ -21,18 +21,21 @@ internal sealed record TaxEstimateRequest(
     int? QualifyingChildren,
     decimal? StateRatePercent,
     decimal? FederalPaidToDate,
-    decimal? PriorYearTotalTax);
+    decimal? PriorYearTotalTax,
+    int? Age65Count = null);
 
 /// <summary>Income and tax payments the ledger already shows for a year, plus a full-year projection of the income.</summary>
 internal sealed record LedgerTaxFacts(
     int Year, DateOnly AsOf, decimal IncomeToDate, decimal ProjectedIncome, decimal FederalTaxPaid, decimal StateTaxPaid, int TransactionsRead);
 
 internal sealed record TaxEstimateResponse(
-    TaxEstimate Estimate, LedgerTaxFacts Ledger, TaxInputs Inputs, bool IncomeFromLedger, IReadOnlyList<string> Warnings, IReadOnlyList<int> SupportedYears);
+    TaxEstimate Estimate, LedgerTaxFacts Ledger, TaxInputs Inputs, bool IncomeFromLedger, IReadOnlyList<string> Warnings, IReadOnlyList<int> SupportedYears,
+    TaxProfile Profile, DeductionEstimate Deductions, bool ProfileSaved);
 
 /// <summary>Reads the ledger for a tax year, fills in whatever the caller left blank, and runs <see cref="TaxEngine"/>.</summary>
 internal sealed class TaxService(
-    ITransactionRepository repo, IAccountRepository accounts, ICategoryRepository categories, TimeProvider time)
+    ITransactionRepository repo, IAccountRepository accounts, ICategoryRepository categories, TimeProvider time,
+    ITaxProfileStore? profiles = null, FlowLedger.SharedKernel.ITenantContext? tenant = null)
 {
     private const int TransferPadDays = 14;
     private const string FederalTaxPath = "Taxes/Federal Tax";
@@ -49,13 +52,16 @@ internal sealed class TaxService(
             throw new ArgumentOutOfRangeException(nameof(r), $"Tax year {year} is not supported.");
         }
 
-        var facts = await LoadFactsAsync(year, today, ct);
+        var saved = profiles is not null && tenant is not null ? await profiles.GetAsync(tenant.TenantId, ct) : null;
+        var profile = saved ?? TaxProfile.Default;
+        var (facts, deductions) = await LoadFactsAsync(year, today, ct);
         var hasIncomeInput = r.Wages is not null || r.SelfEmploymentNetIncome is not null;
         var wages = r.Wages ?? (hasIncomeInput ? 0m : facts.ProjectedIncome);
         var inputs = new TaxInputs(
-            year, r.FilingStatus, wages, r.PreTaxRetirement ?? 0m, r.SelfEmploymentNetIncome ?? 0m, r.OtherOrdinaryIncome ?? 0m,
-            r.LongTermCapitalGains ?? 0m, r.ItemizedDeductions ?? 0m, r.QualifyingChildren ?? 0, r.StateRatePercent ?? 0m,
-            r.FederalPaidToDate ?? facts.FederalTaxPaid, r.PriorYearTotalTax);
+            year, r.FilingStatus ?? profile.FilingStatus, wages, r.PreTaxRetirement ?? 0m, r.SelfEmploymentNetIncome ?? 0m, r.OtherOrdinaryIncome ?? 0m,
+            r.LongTermCapitalGains ?? 0m, r.ItemizedDeductions ?? 0m, r.QualifyingChildren ?? profile.QualifyingChildren, r.StateRatePercent ?? profile.StateRatePercent,
+            r.FederalPaidToDate ?? facts.FederalTaxPaid, r.PriorYearTotalTax ?? profile.PriorYearTotalTax, r.Age65Count ?? profile.Age65Count,
+            deductions.Candidates);
 
         var asOf = year == today.Year ? today : year < today.Year ? new DateOnly(year + 1, 12, 31) : new DateOnly(year, 1, 1);
         var estimate = TaxEngine.Estimate(inputs, asOf);
@@ -75,10 +81,18 @@ internal sealed class TaxService(
                 + "under 'Federal withholding + estimated payments so far'; otherwise the amount still due and the quarterly payments are overstated.");
         }
 
-        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings, SupportedYears);
+        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings, SupportedYears, profile, deductions, saved is not null);
     }
 
-    private async Task<LedgerTaxFacts> LoadFactsAsync(int year, DateOnly today, CancellationToken ct)
+    public async Task<TaxProfile> GetProfileAsync(CancellationToken ct = default) =>
+        (profiles is not null && tenant is not null ? await profiles.GetAsync(tenant.TenantId, ct) : null) ?? TaxProfile.Default;
+
+    public Task SaveProfileAsync(TaxProfile profile, CancellationToken ct = default) =>
+        profiles is not null && tenant is not null
+            ? profiles.SaveAsync(tenant.TenantId, profile, ct)
+            : throw new InvalidOperationException("Tax profile storage is not configured.");
+
+    private async Task<(LedgerTaxFacts Facts, DeductionEstimate Deductions)> LoadFactsAsync(int year, DateOnly today, CancellationToken ct)
     {
         var from = new DateOnly(year, 1, 1);
         var yearEnd = new DateOnly(year, 12, 31);
@@ -95,6 +109,7 @@ internal sealed class TaxService(
         var transfers = TransferDetector.Detect(dtos, typeById);
 
         decimal income = 0, federal = 0, state = 0;
+        var debits = new List<(string, decimal)>();
         var read = 0;
         foreach (var t in dtos)
         {
@@ -113,17 +128,22 @@ internal sealed class TaxService(
                     income += t.Amount;
                 }
             }
-            else if (path.StartsWith(FederalTaxPath, StringComparison.OrdinalIgnoreCase))
+            else if (!path.StartsWith(FederalTaxPath, StringComparison.OrdinalIgnoreCase))
+            {
+                debits.Add((path, t.Amount));
+                if (path.StartsWith(StateTaxPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    state += t.Amount;
+                }
+            }
+            else
             {
                 federal += t.Amount;
             }
-            else if (path.StartsWith(StateTaxPath, StringComparison.OrdinalIgnoreCase))
-            {
-                state += t.Amount;
-            }
         }
 
-        return new LedgerTaxFacts(year, to, Round(income), Round(Project(income, from, to, yearEnd)), Round(federal), Round(state), read);
+        var facts = new LedgerTaxFacts(year, to, Round(income), Round(Project(income, from, to, yearEnd)), Round(federal), Round(state), read);
+        return (facts, DeductionEstimator.Estimate(debits));
     }
 
     /// <summary>Tax refunds arrive as credits in a Taxes category; they are not earnings.</summary>

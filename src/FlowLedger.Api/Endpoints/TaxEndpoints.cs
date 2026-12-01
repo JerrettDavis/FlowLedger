@@ -10,6 +10,23 @@ internal static class TaxEndpoints
     {
         var group = app.MapGroup("/api/tax").WithTags("Tax").RequireRateLimiting("api");
 
+        group.MapGet("/profile", async (TaxService svc, CancellationToken ct) => Results.Ok(await svc.GetProfileAsync(ct)))
+            .WithName("GetTaxProfile")
+            .WithSummary("The saved tax profile (filing status, state rate, children, 65+ count, prior-year tax), or defaults");
+
+        group.MapPut("/profile", async ([FromBody] TaxProfile profile, TaxService svc, CancellationToken ct) =>
+            {
+                if (profile.Validate() is { } problem)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { [problem.Field] = [problem.Message] });
+                }
+
+                await svc.SaveProfileAsync(profile, ct);
+                return Results.Ok(profile);
+            })
+            .WithName("SaveTaxProfile")
+            .WithSummary("Save the tax profile used as the default for estimates");
+
         group.MapPost("/estimate", async ([FromBody] TaxEstimateRequest r, TaxService svc, CancellationToken ct) =>
             {
                 var errors = Validate(r);
@@ -34,7 +51,7 @@ internal static class TaxEndpoints
             errors["year"] = [$"Supported tax years: {string.Join(", ", TaxService.SupportedYears)}."];
         }
 
-        if (!Enum.IsDefined(r.FilingStatus))
+        if (r.FilingStatus is { } fs && !Enum.IsDefined(fs))
         {
             errors["filingStatus"] = ["Unknown filing status."];
         }
@@ -65,6 +82,11 @@ internal static class TaxEndpoints
         if (r.QualifyingChildren is < 0 or > 20)
         {
             errors["qualifyingChildren"] = ["Enter 0 to 20 children."];
+        }
+
+        if (r.Age65Count is < 0 or > 2)
+        {
+            errors["age65Count"] = ["Enter 0, 1 or 2."];
         }
 
         return errors;

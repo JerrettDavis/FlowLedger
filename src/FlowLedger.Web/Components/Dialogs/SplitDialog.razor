@@ -11,12 +11,9 @@
         {
             <div class="d-flex align-center gap-2 mb-2">
                 <MudNumericField T="decimal" @bind-Value="r.Amount" Label="Amount" Min="0" Style="max-width:140px" Margin="Margin.Dense" Immediate="true" Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment" />
-                <MudSelect T="Guid?" @bind-Value="r.CategoryId" Label="Category" Margin="Margin.Dense" Style="min-width:min(200px,100%)" Clearable="true">
-                    @foreach (var c in Categories.OrderBy(c => c.Path))
-                    {
-                        <MudSelectItem T="Guid?" Value="@((Guid?)c.Id)">@c.Path</MudSelectItem>
-                    }
-                </MudSelect>
+                <div class="fl-grow-picker">
+                    <CategoryPicker Categories="Categories" Value="@CategoryFor(r)" ValueChanged="@(c => r.CategoryId = c?.Id)" Label="Category" HelperText=" " />
+                </div>
                 <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Disabled="@(_rows.Count <= 2)"
                                OnClick="@(() => _rows.Remove(r))" aria-label="Remove this part" />
             </div>
@@ -56,6 +53,8 @@
     private readonly List<Row> _rows = [];
 
     private bool HasExisting => Existing is { Count: > 0 };
+
+    private FlowLedger.Contracts.CategoryDto? CategoryFor(Row r) => r.CategoryId is { } id ? Categories.FirstOrDefault(c => c.Id == id) : null;
 
     private decimal Remaining => Total - _rows.Sum(r => r.Amount);
 

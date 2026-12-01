@@ -143,6 +143,7 @@
             <MudMenu Dense="true" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Category"
                      Label="@($"Set category for {_selected.Count} selected")" Disabled="_bulkBusy" aria-label="Set category for selected transactions"
                      data-testid="bulk-category">
+                <MudMenuItem OnClick="PickForBulk" Icon="@Icons.Material.Filled.Add">Search or create a category…</MudMenuItem>
                 @foreach (var c in _sortedCategories)
                 {
                     var target = c;
@@ -252,6 +253,7 @@
                 <MudMenu Dense="true" Label="@(cat?.DisplayName ?? "Uncategorized")" Variant="Variant.Text" Size="Size.Small"
                          Color="@(cat is null ? Color.Default : Color.Primary)" EndIcon="@Icons.Material.Filled.ArrowDropDown"
                          aria-label="@($"Change category for {item.Description}")">
+                    <MudMenuItem OnClick="@(() => PickFor(item))" Icon="@Icons.Material.Filled.Add">Search or create a category…</MudMenuItem>
                     @foreach (var c in _sortedCategories)
                     {
                         var target = c;
@@ -543,6 +545,42 @@
     private Task OnAccountChanged(Guid? value) { _filterAccountId = value; return LoadAsync(); }
 
     private Task OnIncludeHiddenChanged(bool value) { _includeHidden = value; return LoadAsync(); }
+
+    /// <summary>Opens the category picker (which can create a category of your own) and returns the choice, with the page's category lists refreshed.</summary>
+    private async Task<FlowLedger.Contracts.CategoryDto?> ChooseCategoryAsync(string subject)
+    {
+        var dialog = await Dialogs.ShowAsync<CategoryPickerDialog>("Choose a category", new DialogParameters<CategoryPickerDialog>
+        {
+            { x => x.Subject, subject },
+            { x => x.Categories, _categories },
+        }, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        var result = await dialog.Result;
+        if (result is not { Canceled: false, Data: FlowLedger.Contracts.CategoryDto chosen })
+        {
+            return null;
+        }
+
+        // The picker adds a newly created category to _categories; rebuild the lookups and filters that derive from it.
+        _categoryById = _categories.GroupBy(c => c.Id).ToDictionary(g => g.Key, g => g.First());
+        _sortedCategories = _categories.OrderBy(c => c.Path).ToList();
+        return chosen;
+    }
+
+    private async Task PickFor(FlowLedger.Contracts.TransactionDto tx)
+    {
+        if (await ChooseCategoryAsync(tx.Description) is { } category)
+        {
+            await SetCategory(tx, category);
+        }
+    }
+
+    private async Task PickForBulk()
+    {
+        if (await ChooseCategoryAsync($"{_selected.Count} selected transaction{(_selected.Count == 1 ? "" : "s")}") is { } category)
+        {
+            await BulkSetCategory(category);
+        }
+    }
 
     private async Task SetCategory(FlowLedger.Contracts.TransactionDto tx, FlowLedger.Contracts.CategoryDto category)
     {

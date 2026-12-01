@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FlowLedger.TestSupport.Builders;
 using FluentAssertions;
 
 namespace FlowLedger.Api.Tests.Endpoints;
@@ -68,6 +69,63 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
         doc.RootElement.GetProperty("incomeFromLedger").GetBoolean().Should().BeTrue();
         var inputs = doc.RootElement.GetProperty("inputs");
         inputs.GetProperty("wages").GetDecimal().Should().Be(ledger.GetProperty("projectedIncome").GetDecimal());
+    }
+
+    [Fact]
+    public async Task Profile_defaults_then_round_trips_and_feeds_the_estimate()
+    {
+        var before = await _client.GetFromJsonAsync<JsonElement>("/api/tax/profile");
+        before.GetProperty("filingStatus").GetString().Should().Be("Single");
+        before.GetProperty("qualifyingChildren").GetInt32().Should().Be(0);
+
+        var saved = await _client.PutAsJsonAsync("/api/tax/profile",
+            new { filingStatus = "HeadOfHousehold", stateRatePercent = 4.5, qualifyingChildren = 2, age65Count = 1, priorYearTotalTax = 7000 });
+        saved.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var after = await _client.GetFromJsonAsync<JsonElement>("/api/tax/profile");
+        after.GetProperty("filingStatus").GetString().Should().Be("HeadOfHousehold");
+        after.GetProperty("priorYearTotalTax").GetDecimal().Should().Be(7000m);
+
+        // No filing status in the request: the saved profile applies.
+        var estimate = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = 2026, wages = 80_000 });
+        using var doc = JsonDocument.Parse(await estimate.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("profileSaved").GetBoolean().Should().BeTrue();
+        doc.RootElement.GetProperty("inputs").GetProperty("filingStatus").GetString().Should().Be("HeadOfHousehold");
+        doc.RootElement.GetProperty("inputs").GetProperty("qualifyingChildren").GetInt32().Should().Be(2);
+        doc.RootElement.GetProperty("estimate").GetProperty("additionalStandardDeduction").GetDecimal().Should().Be(2050m);
+    }
+
+    [Theory]
+    [InlineData("{\"filingStatus\":\"Single\",\"stateRatePercent\":50}")]
+    [InlineData("{\"filingStatus\":\"Single\",\"qualifyingChildren\":-1}")]
+    [InlineData("{\"filingStatus\":\"Single\",\"age65Count\":3}")]
+    public async Task Invalid_profile_is_a_400_and_is_not_saved(string json)
+    {
+        var response = await _client.PutAsync("/api/tax/profile", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await _client.GetFromJsonAsync<JsonElement>("/api/tax/profile")).GetProperty("stateRatePercent").GetDecimal().Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task Spending_in_a_user_created_charity_category_feeds_the_deduction_estimate()
+    {
+        var account = (await (await _client.PostAsJsonAsync("/api/accounts", CreateAccountRequestBuilder.A().Named("Tax Checking").OfType("Checking").StartingAt(5000m).Build()))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var category = (await (await _client.PostAsJsonAsync("/api/categories", CreateCategoryRequestBuilder.A().AtPath("Giving/Church Donations").Named("Church Donations").Build()))
+            .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        var date = DateOnly.FromDateTime(factory.ServerNow.UtcDateTime);
+        var tx = await _client.PostAsJsonAsync("/api/transactions",
+            CreateTransactionRequestBuilder.A().OnAccount(account).InCategory(category).WithAmount(1_500m).WithDirection("Debit").Described("Tithe").On(date).PostedOn(date).Build());
+        tx.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var response = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = factory.ServerNow.Year, wages = 100_000 });
+
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var candidates = doc.RootElement.GetProperty("deductions").GetProperty("candidates");
+        candidates.GetProperty("charity").GetDecimal().Should().Be(1_500m);
+        doc.RootElement.GetProperty("deductions").GetProperty("sources").EnumerateArray()
+            .Should().Contain(src => src.GetProperty("categoryPath").GetString() == "Giving/Church Donations");
     }
 
     [Theory]

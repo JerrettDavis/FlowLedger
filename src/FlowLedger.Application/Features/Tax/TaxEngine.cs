@@ -15,7 +15,12 @@ internal sealed record TaxInputs(
     int QualifyingChildren,              // children under 17 for the child tax credit
     decimal StateRatePercent,            // rough flat state effective rate on AGI (0 when none)
     decimal FederalPaidToDate,           // withholding + estimated payments already made toward federal income/SE tax
-    decimal? PriorYearTotalTax = null);  // for the prior-year safe harbor
+    decimal? PriorYearTotalTax = null,   // for the prior-year safe harbor
+    int Age65Count = 0,                  // taxpayer and spouse aged 65+ (each adds to the standard deduction)
+    ItemizedCandidates? Candidates = null); // spend found in tax-relevant categories; used when ItemizedDeductions is 0
+
+/// <summary>Year-to-date spend in categories that can be itemized. State and local taxes are before the cap; medical is before the AGI floor.</summary>
+internal sealed record ItemizedCandidates(decimal MortgageInterest, decimal StateLocalTaxes, decimal Charity, decimal Medical);
 
 internal sealed record TaxLine(string Label, decimal Amount, string? Note = null);
 
@@ -47,7 +52,9 @@ internal sealed record TaxEstimate(
     IReadOnlyList<QuarterlyPayment> Quarterly,
     IReadOnlyList<TaxLine> Lines,
     IReadOnlyList<string> Assumptions,
-    string Disclaimer);
+    string Disclaimer,
+    IReadOnlyList<TaxLine> ItemizedBreakdown,
+    decimal AdditionalStandardDeduction);
 
 /// <summary>
 /// Pure US federal individual income tax estimator (no I/O). Uses published IRS parameters from <see cref="TaxYearParameters"/>;
@@ -91,8 +98,14 @@ internal static class TaxEngine
 
         var agi = wages - deferrals + se - halfSe + other + gains;
         var gross = wages + se + other + gains;
-        var itemizing = i.ItemizedDeductions > s.StandardDeduction;
-        var deduction = itemizing ? i.ItemizedDeductions : s.StandardDeduction;
+        var married = i.FilingStatus is FilingStatus.MarriedFilingJointly or FilingStatus.MarriedFilingSeparately;
+        var extraStandard = Math.Clamp(i.Age65Count, 0, 2) * (married ? p.AdditionalStandardMarried : p.AdditionalStandardUnmarried);
+        var standard = s.StandardDeduction + extraStandard;
+        var (itemized, breakdown) = i.ItemizedDeductions > 0
+            ? (i.ItemizedDeductions, [new TaxLine("Itemized deductions you entered", R(i.ItemizedDeductions))])
+            : AutoItemized(p, i.FilingStatus, i.Candidates, agi);
+        var itemizing = itemized > standard;
+        var deduction = itemizing ? itemized : standard;
         var taxable = Math.Max(0, agi - deduction);
 
         var preferential = Math.Min(gains, taxable);
@@ -130,7 +143,8 @@ internal static class TaxEngine
 
         var assumptions = new List<string>
         {
-            $"Tax year {i.Year}, {i.FilingStatus}; {(itemizing ? "itemized" : "standard")} deduction of {Money(deduction)}.",
+            $"Tax year {i.Year}, {i.FilingStatus}; {(itemizing ? "itemized" : "standard")} deduction of {Money(deduction)}"
+                + (itemizing ? $" (standard would be {Money(standard)})." : breakdown.Count > 0 ? $" (your itemizable categories total {Money(itemized)})." : "."),
             "Long-term gains and qualified dividends are taxed at 0/15/20% stacked on top of ordinary income.",
             "Child tax credit is applied non-refundably and phased out above the statutory income threshold.",
             "Payroll tax is shown for the full picture but is assumed already withheld; it is not part of what is still due.",
@@ -149,7 +163,51 @@ internal static class TaxEngine
             i.Year, i.FilingStatus, R(gross), R(agi), R(deduction), itemizing, R(taxable), marginal,
             R(incomeTax), R(seTax), R(addlMedicare), R(niit), R(childCredit), R(fica), R(state),
             R(total), gross > 0 ? Math.Round(total / gross, 4, MidpointRounding.AwayFromZero) : 0m,
-            R(federal), R(paid), R(remaining), R(required), R(Math.Max(0, required - paid)), due, lines, assumptions, Disclaimer);
+            R(federal), R(paid), R(remaining), R(required), R(Math.Max(0, required - paid)), due, lines, assumptions, Disclaimer,
+            breakdown, R(extraStandard));
+    }
+
+    /// <summary>
+    /// Itemized total from the categories found in the ledger: mortgage interest, state/local taxes up to the SALT cap (which shrinks for high
+    /// income), charity up to 60% of AGI, and medical above 7.5% of AGI.
+    /// </summary>
+    private static (decimal Total, IReadOnlyList<TaxLine> Lines) AutoItemized(TaxYearParameters p, FilingStatus status, ItemizedCandidates? c, decimal agi)
+    {
+        if (c is null)
+        {
+            return (0m, []);
+        }
+
+        var half = status == FilingStatus.MarriedFilingSeparately ? 0.5m : 1m;
+        var saltCap = Math.Max(TaxYearParameters.SaltFloor * half,
+            (p.SaltCap * half) - (TaxYearParameters.SaltPhaseDownRate * Math.Max(0, agi - (p.SaltPhaseDownThreshold * half))));
+        var salt = Math.Min(Math.Max(0, c.StateLocalTaxes), saltCap);
+        var charity = Math.Min(Math.Max(0, c.Charity), TaxYearParameters.CharityAgiLimit * Math.Max(0, agi));
+        var medical = Math.Max(0, Math.Max(0, c.Medical) - (TaxYearParameters.MedicalFloorRate * Math.Max(0, agi)));
+        var mortgage = Math.Max(0, c.MortgageInterest);
+
+        var lines = new List<TaxLine>();
+        if (mortgage > 0)
+        {
+            lines.Add(new TaxLine("Mortgage interest", R(mortgage)));
+        }
+
+        if (c.StateLocalTaxes > 0)
+        {
+            lines.Add(new TaxLine("State and local taxes", R(salt), c.StateLocalTaxes > saltCap ? $"capped at {Money(saltCap)} (you paid {Money(c.StateLocalTaxes)})" : null));
+        }
+
+        if (c.Charity > 0)
+        {
+            lines.Add(new TaxLine("Charitable gifts", R(charity), c.Charity > charity ? "limited to 60% of AGI" : null));
+        }
+
+        if (c.Medical > 0)
+        {
+            lines.Add(new TaxLine("Medical expenses above 7.5% of AGI", R(medical), medical == 0 ? $"you spent {Money(c.Medical)}, below the floor" : null));
+        }
+
+        return (mortgage + salt + charity + medical, lines);
     }
 
     /// <summary>Marginal bracket math: sum of (slice of income in each bracket) × rate.</summary>

@@ -712,3 +712,7 @@ html.fl-share .fl-user-name { display: none; }
 
 /* Sortable column headers are buttons (server-side sort, #209): keep the header typography, not the button defaults. */
 .fl-sort-btn { font: inherit; letter-spacing: inherit; text-transform: none; color: inherit; min-width: 0; padding-inline: 4px; }
+
+/* Narrow settings form and a grow-to-fit picker cell (kept as classes so inline styles do not grow). */
+.fl-form-narrow { max-width: 720px; }
+.fl-grow-picker { min-width: min(240px, 100%); flex: 1; }

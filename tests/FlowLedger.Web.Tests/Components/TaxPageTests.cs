@@ -37,7 +37,9 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
           "lines":[{"label":"Federal income tax","amount":13170,"note":null}],
           "assumptions":["Tax year 2026, Single; standard deduction of $16,100."],"disclaimer":"Estimate for planning only. Not tax advice."},
          "ledger":{"year":2026,"asOf":"2026-11-30","incomeToDate":91000,"projectedIncome":100000,"federalTaxPaid":5000,"stateTaxPaid":0,"transactionsRead":40},
-         "inputs":{"wages":100000,"selfEmploymentNetIncome":0,"federalPaidToDate":5000},"incomeFromLedger":true,"warnings":["No federal tax payments found."],"supportedYears":[2025,2026]}
+         "inputs":{"wages":100000,"selfEmploymentNetIncome":0,"federalPaidToDate":5000},"incomeFromLedger":true,"warnings":["No federal tax payments found."],"supportedYears":[2025,2026],
+         "profile":{"filingStatus":"HeadOfHousehold","stateRatePercent":4.5,"qualifyingChildren":2,"age65Count":1,"priorYearTotalTax":null},"profileSaved":true,
+         "deductions":{"sources":[{"kind":"Charity","categoryPath":"Giving/Church Donations","amount":1500}],"candidates":{"mortgageInterest":0,"stateLocalTaxes":0,"charity":1500,"medical":0}}}
         """;
 
     private readonly Handler _handler = new();
@@ -61,15 +63,18 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
         cut.Markup.Should().Contain("Jan 15, 2027").And.Contain("(past)");
         cut.Markup.Should().Contain("standard deduction of $16,100").And.Contain("Not tax advice");
         cut.Markup.Should().Contain("No federal tax payments found.");
+        cut.Find("[data-testid=tax-profile-summary]").TextContent.Should().Contain("Head of household").And.Contain("2 children").And.Contain("Edit tax profile");
+        cut.Find("[data-testid=tax-deductions]").TextContent.Should().Contain("Deductions found");
+        cut.Markup.Should().Contain("Giving/Church Donations").And.Contain("$1,500.00");
     }
 
     [Fact]
-    public void Posts_the_selected_filing_status_and_leaves_blank_income_null()
+    public void Leaves_demographics_to_the_saved_profile_and_blank_income_null()
     {
         var cut = RenderPage();
         cut.WaitForAssertion(() => _handler.Bodies.Should().NotBeEmpty());
 
-        _handler.Bodies[0].Should().Contain("\"filingStatus\":\"Single\"").And.Contain("\"wages\":null");
+        _handler.Bodies[0].Should().Contain("\"filingStatus\":null").And.Contain("\"wages\":null").And.Contain("\"qualifyingChildren\":null");
     }
 
     Task IAsyncLifetime.DisposeAsync() => base.DisposeAsync().AsTask();
