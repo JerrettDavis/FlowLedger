@@ -24,8 +24,7 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
                 Bodies.Add(await request.Content.ReadAsStringAsync(ct));
             }
 
-            var json = request.RequestUri!.AbsolutePath.EndsWith("/years", StringComparison.Ordinal) ? "[2025,2026]" : Estimate;
-            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Estimate, Encoding.UTF8, "application/json") };
         }
     }
 
@@ -38,7 +37,7 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
           "lines":[{"label":"Federal income tax","amount":13170,"note":null}],
           "assumptions":["Tax year 2026, Single; standard deduction of $16,100."],"disclaimer":"Estimate for planning only. Not tax advice."},
          "ledger":{"year":2026,"asOf":"2026-11-30","incomeToDate":91000,"projectedIncome":100000,"federalTaxPaid":5000,"stateTaxPaid":0,"transactionsRead":40},
-         "inputs":{"wages":100000,"selfEmploymentNetIncome":0,"federalPaidToDate":5000},"incomeFromLedger":true}
+         "inputs":{"wages":100000,"selfEmploymentNetIncome":0,"federalPaidToDate":5000},"incomeFromLedger":true,"warnings":["No federal tax payments found."],"supportedYears":[2025,2026]}
         """;
 
     private readonly Handler _handler = new();
@@ -61,6 +60,7 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
         cut.Markup.Should().Contain("$20,820.00").And.Contain("$8,170.00").And.Contain("$6,853.00");
         cut.Markup.Should().Contain("Jan 15, 2027").And.Contain("(past)");
         cut.Markup.Should().Contain("standard deduction of $16,100").And.Contain("Not tax advice");
+        cut.Markup.Should().Contain("No federal tax payments found.");
     }
 
     [Fact]

@@ -17,7 +17,7 @@ public sealed record LedgerTaxFactsDto(
 public sealed record TaxInputsDto(decimal Wages, decimal SelfEmploymentNetIncome, decimal FederalPaidToDate);
 
 public sealed record TaxEstimateResponseDto(
-    TaxEstimateDto Estimate, LedgerTaxFactsDto Ledger, TaxInputsDto Inputs, bool IncomeFromLedger, List<string>? Warnings = null);
+    TaxEstimateDto Estimate, LedgerTaxFactsDto Ledger, TaxInputsDto Inputs, bool IncomeFromLedger, List<string>? Warnings = null, List<int>? SupportedYears = null);
 
 /// <summary>Null amounts mean "use the ledger" (income, payments) or "none".</summary>
 public sealed record TaxRequestDto(

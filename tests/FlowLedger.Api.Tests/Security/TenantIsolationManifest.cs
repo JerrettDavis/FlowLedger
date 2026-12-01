@@ -173,6 +173,7 @@ internal static class TenantIsolationManifest
         ["POST /api/sheet/bills"] = Written(),
         ["POST /api/sheet/import"] = Written(),
         ["POST /api/sheet/refresh"] = Written(),
+        ["POST /api/tax/estimate"] = Written(),
         ["POST /api/strategies/simulate/fire"] = Global("pure calculation on the request body"),
         ["POST /api/strategies/simulate/goal"] = Global("pure calculation on the request body"),
         ["POST /api/strategies/simulate/growth"] = Global("pure calculation on the request body"),

@@ -20,11 +20,12 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
     public Task DisposeAsync() => Task.CompletedTask;
 
     [Fact]
-    public async Task Years_lists_the_supported_tax_years()
+    public async Task Estimate_lists_the_supported_tax_years()
     {
-        var years = await _client.GetFromJsonAsync<int[]>("/api/tax/years");
+        var response = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = 2026, filingStatus = "Single", wages = 1000 });
 
-        years.Should().Contain([2025, 2026]);
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("supportedYears").EnumerateArray().Select(y => y.GetInt32()).Should().Contain([2025, 2026]);
     }
 
     [Fact]

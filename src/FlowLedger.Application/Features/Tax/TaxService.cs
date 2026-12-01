@@ -28,7 +28,7 @@ internal sealed record LedgerTaxFacts(
     int Year, DateOnly AsOf, decimal IncomeToDate, decimal ProjectedIncome, decimal FederalTaxPaid, decimal StateTaxPaid, int TransactionsRead);
 
 internal sealed record TaxEstimateResponse(
-    TaxEstimate Estimate, LedgerTaxFacts Ledger, TaxInputs Inputs, bool IncomeFromLedger, IReadOnlyList<string> Warnings);
+    TaxEstimate Estimate, LedgerTaxFacts Ledger, TaxInputs Inputs, bool IncomeFromLedger, IReadOnlyList<string> Warnings, IReadOnlyList<int> SupportedYears);
 
 /// <summary>Reads the ledger for a tax year, fills in whatever the caller left blank, and runs <see cref="TaxEngine"/>.</summary>
 internal sealed class TaxService(
@@ -75,7 +75,7 @@ internal sealed class TaxService(
                 + "under 'Federal withholding + estimated payments so far'; otherwise the amount still due and the quarterly payments are overstated.");
         }
 
-        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings);
+        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings, SupportedYears);
     }
 
     private async Task<LedgerTaxFacts> LoadFactsAsync(int year, DateOnly today, CancellationToken ct)

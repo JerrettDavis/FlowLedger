@@ -10,10 +10,6 @@ internal static class TaxEndpoints
     {
         var group = app.MapGroup("/api/tax").WithTags("Tax").RequireRateLimiting("api");
 
-        group.MapGet("/years", () => Results.Ok(TaxService.SupportedYears))
-            .WithName("GetTaxYears")
-            .WithSummary("Tax years the estimator has published IRS figures for");
-
         group.MapPost("/estimate", async ([FromBody] TaxEstimateRequest r, TaxService svc, CancellationToken ct) =>
             {
                 var errors = Validate(r);

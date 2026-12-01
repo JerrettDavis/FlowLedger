@@ -133,17 +133,11 @@
     {
         try
         {
-            if (await ApiClient.GetTaxYearsAsync() is { Count: > 0 } years)
-            {
-                _years = years;
-                _year = years.Contains(_year) ? _year : years.Max();
-            }
-
             await Calculate();
         }
         catch (Exception ex)
         {
-            Snackbar.AddFailure(ex, "Couldn't load tax years");
+            Snackbar.AddFailure(ex);
         }
     }
 
@@ -155,6 +149,10 @@
         {
             _result = await ApiClient.EstimateTaxAsync(new FlowLedger.Web.ApiClient.TaxRequestDto(
                 _year, _status, _wages, _retirement, _se, _other, _gains, _itemized, _children, _state, _paid, _prior));
+            if (_result?.SupportedYears is { Count: > 0 } years)
+            {
+                _years = years;
+            }
         }
         catch (Exception ex) when (_feedback.TryCaptureFields(ex))
         {
