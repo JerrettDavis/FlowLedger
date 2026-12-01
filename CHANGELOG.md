@@ -6,6 +6,8 @@ the first tag is cut; until then everything is "Unreleased".
 ## [Unreleased]
 
 ### Added
+- Tax profile depth: expected annual income, 401(k) deferrals, business profit and federal withholding (so estimates stop guessing gross pay from take-home deposits), yearly child-care cost, and last year's AGI. The estimator now models the qualified business income deduction (below the income threshold) and the child and dependent care credit, and uses last year's AGI for the 110% safe-harbor test. Withholding is counted pro rata as paid. New `tax_profiles` columns via migration `AddTaxProfileDepth`.
+- `scripts/tax-private.ps1`: seeds the profile from, and checks the estimator against a filed return in, the git-ignored `private/` folder (nothing personal is committed).
 - Tax profile (Settings, `/settings/tax`, `GET/PUT /api/tax/profile`): filing status, state rate, children, 65+ count and prior-year tax are saved once per tenant (new `tax_profiles` table, no identifiers) and used by every estimate.
 - The tax estimate now works out itemized deductions from your categories (charity, medical above 7.5% of AGI, property and state/local tax within the SALT cap, mortgage interest from a "Mortgage Interest" category), including categories you create, and adds the age-65+ standard deduction.
 - The category picker can create your own category on the spot: a shared picker on the Transactions row and bulk menus, split rows and Change category; budgets accept a new category name.

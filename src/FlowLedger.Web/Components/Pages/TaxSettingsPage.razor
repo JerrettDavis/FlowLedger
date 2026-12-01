@@ -42,10 +42,31 @@ else
             <MudNumericField T="decimal" @bind-Value="_state" Label="State income tax rate %" Min="0" Max="20" Margin="Margin.Dense"
                              HelperText="A rough flat rate on your income; 0 if your state has no income tax"
                              Error="@_feedback.Has("stateRatePercent")" ErrorText="@_feedback.For("stateRatePercent")" />
+            <MudNumericField T="decimal" @bind-Value="_care" Label="Child or dependent care costs per year" Min="0" Margin="Margin.Dense" Format="@Format.MoneyInputFormat"
+                             Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment"
+                             HelperText="Daycare, babysitter or camp paid so you can work. Drives the child and dependent care credit (needs children under 17 above)"
+                             Error="@_feedback.Has("dependentCareExpenses")" ErrorText="@_feedback.For("dependentCareExpenses")" />
+            <MudText Typo="Typo.subtitle2" Class="mt-2">Expected income for a year (optional)</MudText>
+            <MudText Typo="Typo.caption" Class="fl-muted">
+                Your bank deposits are usually take-home pay, so the estimate cannot see your gross income or what your employer withholds. Enter your typical
+                yearly figures here (last year's W-2 and return are a good guide) and every estimate starts from them. Leave blank to use your deposits.
+            </MudText>
+            @foreach (var f in IncomeFields)
+            {
+                var field = f;
+                <MudNumericField T="decimal?" Value="@field.Get()" ValueChanged="@(v => field.Set(v))" Label="@field.Label" Margin="Margin.Dense" Format="@Format.MoneyInputFormat"
+                                 Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment" HelperText="@field.Help"
+                                 Error="@_feedback.Has(field.Key)" ErrorText="@_feedback.For(field.Key)" aria-label="@field.Label" />
+            }
+            <MudText Typo="Typo.subtitle2" Class="mt-2">Last year's return</MudText>
             <MudNumericField T="decimal?" @bind-Value="_prior" Label="Last year's total federal tax" Min="0" Margin="Margin.Dense" Format="@Format.MoneyInputFormat"
                              Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment"
                              HelperText="Optional. Used for the prior-year safe harbor on estimated payments"
                              Error="@_feedback.Has("priorYearTotalTax")" ErrorText="@_feedback.For("priorYearTotalTax")" />
+            <MudNumericField T="decimal?" @bind-Value="_priorAgi" Label="Last year's adjusted gross income" Margin="Margin.Dense" Format="@Format.MoneyInputFormat"
+                             Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment"
+                             HelperText="Optional. Over $150,000 the safe harbor is 110% of last year's tax instead of 100%"
+                             Error="@_feedback.Has("priorYearAgi")" ErrorText="@_feedback.For("priorYearAgi")" />
         </div>
         <div class="d-flex align-center gap-3 mt-4">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Save" Disabled="_busy" aria-label="Save tax profile">Save</MudButton>
@@ -62,6 +83,20 @@ else
     private int _age65;
     private decimal _state;
     private decimal? _prior;
+    private decimal? _priorAgi;
+    private decimal _care;
+    private decimal? _expWages, _expRetirement, _expSe, _expOther, _expWithholding;
+
+    private sealed record IncomeField(string Key, string Label, Func<decimal?> Get, Action<decimal?> Set, string? Help = null);
+
+    private IEnumerable<IncomeField> IncomeFields =>
+    [
+        new("expectedWages", "Gross W-2 wages", () => _expWages, v => _expWages = v, "Before 401(k); W-2 box 3 or box 1 plus deferrals, both jobs"),
+        new("expectedPreTaxRetirement", "Pre-tax 401(k) / HSA contributions", () => _expRetirement, v => _expRetirement = v, "W-2 box 12 (codes D, E, W)"),
+        new("expectedSelfEmploymentProfit", "Self-employment profit", () => _expSe, v => _expSe = v, "Net of business expenses (Schedule C line 31)"),
+        new("expectedOtherIncome", "Interest and other income", () => _expOther, v => _expOther = v),
+        new("expectedFederalWithholding", "Federal tax withheld over a full year", () => _expWithholding, v => _expWithholding = v, "W-2 box 2, both jobs. Counted as paid in proportion to the year elapsed"),
+    ];
     private readonly FormFeedback _feedback = new();
 
     protected override async Task OnInitializedAsync()
@@ -71,6 +106,9 @@ else
             if (await ApiClient.GetTaxProfileAsync() is { } p)
             {
                 (_status, _children, _age65, _state, _prior) = (p.FilingStatus, p.QualifyingChildren, p.Age65Count, p.StateRatePercent, p.PriorYearTotalTax);
+                (_care, _priorAgi) = (p.DependentCareExpenses, p.PriorYearAgi);
+                (_expWages, _expRetirement, _expSe, _expOther, _expWithholding) =
+                    (p.ExpectedWages, p.ExpectedPreTaxRetirement, p.ExpectedSelfEmploymentProfit, p.ExpectedOtherIncome, p.ExpectedFederalWithholding);
             }
         }
         catch (Exception ex)
@@ -89,7 +127,8 @@ else
         _busy = true;
         try
         {
-            await ApiClient.SaveTaxProfileAsync(new FlowLedger.Web.ApiClient.TaxProfileDto(_status, _state, _children, _age65, _prior));
+            await ApiClient.SaveTaxProfileAsync(new FlowLedger.Web.ApiClient.TaxProfileDto(
+                _status, _state, _children, _age65, _prior, _care, _priorAgi, _expWages, _expRetirement, _expSe, _expOther, _expWithholding));
             Snackbar.Add("Tax profile saved", Severity.Success);
         }
         catch (Exception ex) when (_feedback.TryCaptureFields(ex))

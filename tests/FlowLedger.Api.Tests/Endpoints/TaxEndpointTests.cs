@@ -79,12 +79,28 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
         before.GetProperty("qualifyingChildren").GetInt32().Should().Be(0);
 
         var saved = await _client.PutAsJsonAsync("/api/tax/profile",
-            new { filingStatus = "HeadOfHousehold", stateRatePercent = 4.5, qualifyingChildren = 2, age65Count = 1, priorYearTotalTax = 7000 });
+            new
+            {
+                filingStatus = "HeadOfHousehold",
+                stateRatePercent = 4.5,
+                qualifyingChildren = 2,
+                age65Count = 1,
+                priorYearTotalTax = 7000,
+                dependentCareExpenses = 3000,
+                priorYearAgi = 120000,
+                expectedWages = 100000,
+                expectedPreTaxRetirement = 5000,
+                expectedSelfEmploymentProfit = 2000,
+                expectedOtherIncome = 50,
+                expectedFederalWithholding = 9000,
+            });
         saved.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var after = await _client.GetFromJsonAsync<JsonElement>("/api/tax/profile");
         after.GetProperty("filingStatus").GetString().Should().Be("HeadOfHousehold");
         after.GetProperty("priorYearTotalTax").GetDecimal().Should().Be(7000m);
+        after.GetProperty("expectedWages").GetDecimal().Should().Be(100000m);
+        after.GetProperty("priorYearAgi").GetDecimal().Should().Be(120000m);
 
         // No filing status in the request: the saved profile applies.
         var estimate = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = 2026, wages = 80_000 });
@@ -93,6 +109,10 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
         doc.RootElement.GetProperty("inputs").GetProperty("filingStatus").GetString().Should().Be("HeadOfHousehold");
         doc.RootElement.GetProperty("inputs").GetProperty("qualifyingChildren").GetInt32().Should().Be(2);
         doc.RootElement.GetProperty("estimate").GetProperty("additionalStandardDeduction").GetDecimal().Should().Be(2050m);
+        // The profile's expected self-employment profit and care costs also feed the estimate.
+        doc.RootElement.GetProperty("inputs").GetProperty("selfEmploymentNetIncome").GetDecimal().Should().Be(2000m);
+        doc.RootElement.GetProperty("estimate").GetProperty("qbiDeduction").GetDecimal().Should().BeGreaterThan(0m);
+        doc.RootElement.GetProperty("estimate").GetProperty("dependentCareCredit").GetDecimal().Should().BeGreaterThan(0m);
     }
 
     [Theory]

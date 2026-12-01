@@ -10,7 +10,7 @@ public sealed record TaxEstimateDto(
     decimal NetInvestmentIncomeTax, decimal ChildTaxCredit, decimal FicaWithheld, decimal StateTax, decimal TotalTax, decimal EffectiveRate,
     decimal FederalLiability, decimal FederalPaidToDate, decimal FederalRemaining, decimal SafeHarborRequired,
     decimal EstimatedPaymentRemaining, List<QuarterlyPaymentDto> Quarterly, List<TaxLineDto> Lines, List<string> Assumptions, string Disclaimer,
-    List<TaxLineDto>? ItemizedBreakdown = null, decimal AdditionalStandardDeduction = 0);
+    List<TaxLineDto>? ItemizedBreakdown = null, decimal AdditionalStandardDeduction = 0, decimal QbiDeduction = 0, decimal DependentCareCredit = 0);
 
 public sealed record LedgerTaxFactsDto(
     int Year, DateOnly AsOf, decimal IncomeToDate, decimal ProjectedIncome, decimal FederalTaxPaid, decimal StateTaxPaid, int TransactionsRead);
@@ -18,7 +18,10 @@ public sealed record LedgerTaxFactsDto(
 public sealed record TaxInputsDto(decimal Wages, decimal SelfEmploymentNetIncome, decimal FederalPaidToDate);
 
 /// <summary>What a person saves once in Settings: only what the tax figures need, no identifiers.</summary>
-public sealed record TaxProfileDto(string FilingStatus, decimal StateRatePercent, int QualifyingChildren, int Age65Count, decimal? PriorYearTotalTax);
+public sealed record TaxProfileDto(
+    string FilingStatus, decimal StateRatePercent, int QualifyingChildren, int Age65Count, decimal? PriorYearTotalTax,
+    decimal DependentCareExpenses = 0, decimal? PriorYearAgi = null, decimal? ExpectedWages = null, decimal? ExpectedPreTaxRetirement = null,
+    decimal? ExpectedSelfEmploymentProfit = null, decimal? ExpectedOtherIncome = null, decimal? ExpectedFederalWithholding = null);
 
 public sealed record DeductionSourceDto(string Kind, string CategoryPath, decimal Amount);
 

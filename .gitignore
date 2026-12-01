@@ -451,3 +451,6 @@ secrets.json
 **/.secrets/
 .playwright-mcp/
 .serena/
+
+# Personal data used for local runs (tax profile, return references). Never committed.
+/private/

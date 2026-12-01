@@ -23,13 +23,13 @@ public sealed class EfTaxProfileStoreTests(IntegrationTestFixture fixture) : IAs
             var store = new EfTaxProfileStore(db, a);
             (await store.GetAsync(a.TenantId)).Should().BeNull();
             await store.SaveAsync(a.TenantId, new TaxProfile(FilingStatus.Single, 4m, 0, 0, null));
-            await store.SaveAsync(a.TenantId, new TaxProfile(FilingStatus.HeadOfHousehold, 4.5m, 2, 1, 7_000m));
+            await store.SaveAsync(a.TenantId, new TaxProfile(FilingStatus.HeadOfHousehold, 4.5m, 2, 1, 7_000m, 3_000m, 120_000m, 100_000m, 5_000m, 2_000m, 50m, 9_000m));
         }
 
         await using (var db = fixture.CreateProductionStyleContext(a))
         {
             var saved = await new EfTaxProfileStore(db, a).GetAsync(a.TenantId);
-            saved.Should().Be(new TaxProfile(FilingStatus.HeadOfHousehold, 4.5m, 2, 1, 7_000m));
+            saved.Should().Be(new TaxProfile(FilingStatus.HeadOfHousehold, 4.5m, 2, 1, 7_000m, 3_000m, 120_000m, 100_000m, 5_000m, 2_000m, 50m, 9_000m));
         }
 
         await using (var db = fixture.CreateProductionStyleContext(b))

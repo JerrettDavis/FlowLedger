@@ -45,3 +45,15 @@ liability.
 - **Unconfirmed figures:** the 2026 additional standard deduction ($2,050 / $1,650) is from Tax Foundation citing Rev. Proc. 2025-32, and the 2026
   SALT cap ($40,400) is the statutory 2025 figure raised 1%; neither was read from IRS text. The $6,000 senior deduction and student-loan interest
   are not modelled.
+
+## Addendum: profile depth, QBI and the care credit
+
+- **Expected annual income in the profile.** Ledger deposits are normally take-home pay, so gross wages, 401(k) deferrals, business profit,
+  other income and annual federal withholding can be saved in the profile. Precedence is the value typed for an estimate, then the profile,
+  then ledger deposits. Withholding counts as paid pro rata to the share of the year elapsed.
+- **QBI deduction** is 20% of net self-employment profit (after half of SE tax), capped at 20% of taxable income excluding gains, and only
+  below the threshold (which equals the start of the 32% bracket for every status). Above it the wage and property limits apply and the
+  deduction is left out with a note. **Child and dependent care credit** uses the 2025 rate schedule (35% falling to 20%) and the $3,000 /
+  $6,000 cost caps; the 2026 law raises the rate at lower incomes and is not modelled.
+- **Calibration.** `scripts/tax-private.ps1 -Action Validate` replays a filed return from the git-ignored `private/` folder through the API;
+  with QBI and the care credit the estimator reproduced a real 2025 joint return to within a dollar.

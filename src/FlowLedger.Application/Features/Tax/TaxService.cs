@@ -55,16 +55,26 @@ internal sealed class TaxService(
         var saved = profiles is not null && tenant is not null ? await profiles.GetAsync(tenant.TenantId, ct) : null;
         var profile = saved ?? TaxProfile.Default;
         var (facts, deductions) = await LoadFactsAsync(year, today, ct);
-        var hasIncomeInput = r.Wages is not null || r.SelfEmploymentNetIncome is not null;
-        var wages = r.Wages ?? (hasIncomeInput ? 0m : facts.ProjectedIncome);
+        // Precedence for income: what was typed for this estimate, then the profile's expected annual figures, then ledger deposits.
+        var wagesGiven = r.Wages ?? profile.ExpectedWages;
+        var seGiven = r.SelfEmploymentNetIncome ?? profile.ExpectedSelfEmploymentProfit;
+        var hasIncomeInput = wagesGiven is not null || seGiven is not null;
+        var fromProfile = r.Wages is null && r.SelfEmploymentNetIncome is null && hasIncomeInput;
+        var wages = wagesGiven ?? (hasIncomeInput ? 0m : facts.ProjectedIncome);
+        var withholdingToDate = profile.ExpectedFederalWithholding is { } annualWithholding ? annualWithholding * YearFraction(year, today) : 0m;
         var inputs = new TaxInputs(
-            year, r.FilingStatus ?? profile.FilingStatus, wages, r.PreTaxRetirement ?? 0m, r.SelfEmploymentNetIncome ?? 0m, r.OtherOrdinaryIncome ?? 0m,
+            year, r.FilingStatus ?? profile.FilingStatus, wages, r.PreTaxRetirement ?? profile.ExpectedPreTaxRetirement ?? 0m, seGiven ?? 0m, r.OtherOrdinaryIncome ?? profile.ExpectedOtherIncome ?? 0m,
             r.LongTermCapitalGains ?? 0m, r.ItemizedDeductions ?? 0m, r.QualifyingChildren ?? profile.QualifyingChildren, r.StateRatePercent ?? profile.StateRatePercent,
-            r.FederalPaidToDate ?? facts.FederalTaxPaid, r.PriorYearTotalTax ?? profile.PriorYearTotalTax, r.Age65Count ?? profile.Age65Count,
-            deductions.Candidates);
+            r.FederalPaidToDate ?? (facts.FederalTaxPaid + Math.Round(withholdingToDate, 2)), r.PriorYearTotalTax ?? profile.PriorYearTotalTax, r.Age65Count ?? profile.Age65Count,
+            deductions.Candidates, profile.DependentCareExpenses, profile.PriorYearAgi);
 
         var asOf = year == today.Year ? today : year < today.Year ? new DateOnly(year + 1, 12, 31) : new DateOnly(year, 1, 1);
         var estimate = TaxEngine.Estimate(inputs, asOf);
+        if (fromProfile)
+        {
+            estimate = estimate with { Assumptions = [.. estimate.Assumptions, "Income, retirement deferrals and withholding come from your tax profile's expected annual figures."] };
+        }
+
         if (!hasIncomeInput && facts.ProjectedIncome > 0)
         {
             estimate = estimate with
@@ -75,13 +85,24 @@ internal sealed class TaxService(
 
         // Paycheck withholding never shows up as a ledger debit, so a wage earner who hasn't entered it looks like they owe everything.
         var warnings = new List<string>();
-        if (inputs.Wages > 0 && r.FederalPaidToDate is null && facts.FederalTaxPaid == 0)
+        if (inputs.Wages > 0 && r.FederalPaidToDate is null && facts.FederalTaxPaid == 0 && profile.ExpectedFederalWithholding is null)
         {
             warnings.Add("No federal tax payments found. If your employer withholds tax, enter your year-to-date federal withholding (from a pay stub) "
                 + "under 'Federal withholding + estimated payments so far'; otherwise the amount still due and the quarterly payments are overstated.");
         }
 
         return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings, SupportedYears, profile, deductions, saved is not null);
+    }
+
+    /// <summary>Share of the tax year that has elapsed: 1 for a finished year, 0 for a future one.</summary>
+    internal static decimal YearFraction(int year, DateOnly today)
+    {
+        if (today.Year > year)
+        {
+            return 1m;
+        }
+
+        return today.Year < year ? 0m : (decimal)today.DayOfYear / (DateTime.IsLeapYear(year) ? 366 : 365);
     }
 
     public async Task<TaxProfile> GetProfileAsync(CancellationToken ct = default) =>
