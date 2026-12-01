@@ -1,0 +1,170 @@
+@page "/tax"
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
+@inject ISnackbar Snackbar
+
+<PageTitle>Tax estimate — FlowLedger</PageTitle>
+
+<PageHeader Title="Tax estimate" />
+<MudText Typo="Typo.body2" Class="mb-4 fl-muted">
+    Estimates US federal tax for the year from your ledger plus what you enter, using published IRS figures. Leave income blank to use your deposits
+    (treated as gross wages; if your deposits are take-home pay, enter gross wages). Nothing you type here is saved.
+</MudText>
+
+<MudPaper Class="pa-4 mb-4" Outlined="true">
+    @if (_feedback.Summary is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3" role="alert">@_feedback.Summary</MudAlert>
+    }
+    <div class="d-flex align-center gap-3 flex-wrap mb-2">
+        <MudSelect T="int" @bind-Value="_year" Label="Tax year" Style="max-width:120px" Margin="Margin.Dense">
+            @foreach (var y in _years)
+            {
+                <MudSelectItem T="int" Value="@y">@y</MudSelectItem>
+            }
+        </MudSelect>
+        <MudSelect T="string" @bind-Value="_status" Label="Filing status" Style="max-width:260px" Margin="Margin.Dense">
+            <MudSelectItem T="string" Value="@("Single")">Single</MudSelectItem>
+            <MudSelectItem T="string" Value="@("MarriedFilingJointly")">Married filing jointly</MudSelectItem>
+            <MudSelectItem T="string" Value="@("MarriedFilingSeparately")">Married filing separately</MudSelectItem>
+            <MudSelectItem T="string" Value="@("HeadOfHousehold")">Head of household</MudSelectItem>
+        </MudSelect>
+        <MudNumericField T="int" @bind-Value="_children" Label="Children under 17" Min="0" Max="20" Style="max-width:150px" Margin="Margin.Dense" />
+        <MudNumericField T="decimal?" Immediate="true" @bind-Value="_state" Label="State rate %" Min="0" Max="20" Style="max-width:130px" Margin="Margin.Dense" />
+    </div>
+    <div class="d-flex align-center gap-3 flex-wrap mb-2">
+        @foreach (var f in Fields)
+        {
+            var field = f;
+            <MudNumericField T="decimal?" Immediate="true" Value="@field.Get()" ValueChanged="@(v => field.Set(v))" Label="@field.Label" Format="@Format.MoneyInputFormat"
+                             Style="max-width:210px" Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment"
+                             HelperText="@field.Help" aria-label="@field.Label" />
+        }
+    </div>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Calculate" Disabled="_busy">Estimate</MudButton>
+</MudPaper>
+
+@if (_result is { } r)
+{
+    var e = r.Estimate;
+    @foreach (var w in r.Warnings ?? [])
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">@w</MudAlert>
+    }
+    <div class="d-flex gap-4 flex-wrap mb-4">
+        <MudPaper Class="pa-4" Outlined="true" Style="min-width:min(320px,100%);flex:1">
+            <MudText Typo="Typo.subtitle1">Total tax burden (@e.Year)</MudText>
+            <MudText Typo="Typo.h5" Class="fl-num">@Format.Money(e.TotalTax)</MudText>
+            <MudText Class="fl-num">Effective rate @Format.Ratio(e.EffectiveRate) · marginal bracket @Format.Ratio(e.MarginalRate)</MudText>
+            <MudText Class="fl-num fl-muted">Gross @Format.Money(e.GrossIncome) · AGI @Format.Money(e.AdjustedGrossIncome) · taxable @Format.Money(e.TaxableIncome)</MudText>
+            <MudText Class="fl-num fl-muted">@(e.Itemizing ? "Itemized" : "Standard") deduction @Format.Money(e.Deduction)</MudText>
+            <MudSimpleTable Dense="true" Class="mt-3">
+                <tbody>
+                    @foreach (var l in e.Lines)
+                    {
+                        <tr>
+                            <td>@l.Label@if (l.Note is not null) { <span class="fl-muted"> — @l.Note</span> }</td>
+                            <td class="fl-num text-right">@Format.Money(l.Amount)</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+        <MudPaper Class="pa-4" Outlined="true" Style="min-width:min(320px,100%);flex:1">
+            <MudText Typo="Typo.subtitle1">What's still due</MudText>
+            <MudText Typo="Typo.h5" Class="fl-num">@(e.FederalRemaining >= 0 ? Format.Money(e.FederalRemaining) : Format.Money(-e.FederalRemaining) + " refund")</MudText>
+            <MudText Class="fl-num fl-muted">Federal liability @Format.Money(e.FederalLiability) − paid so far @Format.Money(e.FederalPaidToDate)</MudText>
+            <MudText Class="fl-num mt-2">Safe harbor (avoids underpayment penalty): @Format.Money(e.SafeHarborRequired); still to pay @Format.Money(e.EstimatedPaymentRemaining)</MudText>
+            <MudSimpleTable Dense="true" Class="mt-3">
+                <thead><tr><th>Due</th><th class="text-right">Amount</th></tr></thead>
+                <tbody>
+                    @foreach (var q in e.Quarterly)
+                    {
+                        <tr>
+                            <td>@q.DueDate.ToString("MMM d, yyyy")@(q.Past ? " (past)" : "")</td>
+                            <td class="fl-num text-right">@(q.Past ? "—" : Format.Money(q.Amount))</td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </MudPaper>
+    </div>
+    <MudPaper Class="pa-4 mb-4" Outlined="true">
+        <MudText Typo="Typo.subtitle2">From your ledger (@r.Ledger.Year, through @r.Ledger.AsOf.ToString("MMM d"))</MudText>
+        <MudText Class="fl-num fl-muted">
+            Income to date @Format.Money(r.Ledger.IncomeToDate) · projected for the year @Format.Money(r.Ledger.ProjectedIncome) ·
+            federal tax paid @Format.Money(r.Ledger.FederalTaxPaid) · state tax paid @Format.Money(r.Ledger.StateTaxPaid)
+        </MudText>
+        <MudText Typo="Typo.subtitle2" Class="mt-3">Assumptions</MudText>
+        <ul class="fl-muted">
+            @foreach (var a in e.Assumptions)
+            {
+                <li>@a</li>
+            }
+        </ul>
+        <MudText Typo="Typo.caption" Class="fl-muted">@e.Disclaimer</MudText>
+    </MudPaper>
+}
+
+@code {
+    private sealed record Field(string Label, Func<decimal?> Get, Action<decimal?> Set, string? Help = null);
+
+    private List<int> _years = [2025, 2026];
+    private int _year = DateTime.UtcNow.Year is 2025 ? 2025 : 2026;
+    private string _status = "Single";
+    private int _children;
+    private decimal? _state, _wages, _retirement, _se, _other, _gains, _itemized, _paid, _prior;
+    private bool _busy;
+    private readonly FormFeedback _feedback = new();
+    private FlowLedger.Web.ApiClient.TaxEstimateResponseDto? _result;
+
+    private IEnumerable<Field> Fields =>
+    [
+        new("Gross wages", () => _wages, v => _wages = v, "Blank = use ledger deposits"),
+        new("Pre-tax retirement", () => _retirement, v => _retirement = v, "401(k) / HSA deferrals"),
+        new("Self-employment profit", () => _se, v => _se = v, "Net of business expenses"),
+        new("Interest & other income", () => _other, v => _other = v),
+        new("Long-term gains & qualified dividends", () => _gains, v => _gains = v),
+        new("Itemized deductions", () => _itemized, v => _itemized = v, "Only used if above standard"),
+        new("Federal withholding + estimated payments so far", () => _paid, v => _paid = v, "Year-to-date withholding from a pay stub plus any estimated payments. Blank = Taxes/Federal Tax in your ledger"),
+        new("Last year's total tax", () => _prior, v => _prior = v, "For the prior-year safe harbor"),
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await Calculate();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+    }
+
+    private async Task Calculate()
+    {
+        _feedback.Clear();
+        _busy = true;
+        try
+        {
+            _result = await ApiClient.EstimateTaxAsync(new FlowLedger.Web.ApiClient.TaxRequestDto(
+                _year, _status, _wages, _retirement, _se, _other, _gains, _itemized, _children, _state, _paid, _prior));
+            if (_result?.SupportedYears is { Count: > 0 } years)
+            {
+                _years = years;
+            }
+        }
+        catch (Exception ex) when (_feedback.TryCaptureFields(ex))
+        {
+            // Field messages are shown in the summary.
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

@@ -1,0 +1,147 @@
+using FlowLedger.Application.Abstractions;
+using FlowLedger.Application.Features.Accounts;
+using FlowLedger.Application.Features.Categories;
+using FlowLedger.Application.Features.Insights;
+using FlowLedger.Application.Features.Investments;
+using FlowLedger.Application.Features.Transactions;
+using FlowLedger.Domain.Aggregates;
+
+namespace FlowLedger.Application.Features.Tax;
+
+/// <summary>What the caller typed. Null means "derive it from the ledger" (income) or "none" (everything else).</summary>
+internal sealed record TaxEstimateRequest(
+    int? Year,
+    FilingStatus FilingStatus,
+    decimal? Wages,
+    decimal? PreTaxRetirement,
+    decimal? SelfEmploymentNetIncome,
+    decimal? OtherOrdinaryIncome,
+    decimal? LongTermCapitalGains,
+    decimal? ItemizedDeductions,
+    int? QualifyingChildren,
+    decimal? StateRatePercent,
+    decimal? FederalPaidToDate,
+    decimal? PriorYearTotalTax);
+
+/// <summary>Income and tax payments the ledger already shows for a year, plus a full-year projection of the income.</summary>
+internal sealed record LedgerTaxFacts(
+    int Year, DateOnly AsOf, decimal IncomeToDate, decimal ProjectedIncome, decimal FederalTaxPaid, decimal StateTaxPaid, int TransactionsRead);
+
+internal sealed record TaxEstimateResponse(
+    TaxEstimate Estimate, LedgerTaxFacts Ledger, TaxInputs Inputs, bool IncomeFromLedger, IReadOnlyList<string> Warnings, IReadOnlyList<int> SupportedYears);
+
+/// <summary>Reads the ledger for a tax year, fills in whatever the caller left blank, and runs <see cref="TaxEngine"/>.</summary>
+internal sealed class TaxService(
+    ITransactionRepository repo, IAccountRepository accounts, ICategoryRepository categories, TimeProvider time)
+{
+    private const int TransferPadDays = 14;
+    private const string FederalTaxPath = "Taxes/Federal Tax";
+    private const string StateTaxPath = "Taxes/State Tax";
+
+    public static IReadOnlyList<int> SupportedYears => TaxYearParameters.SupportedYears;
+
+    public async Task<TaxEstimateResponse> EstimateAsync(TaxEstimateRequest r, CancellationToken ct = default)
+    {
+        var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+        var year = r.Year ?? Math.Clamp(today.Year, TaxYearParameters.SupportedYears.Min(), TaxYearParameters.SupportedYears.Max());
+        if (TaxYearParameters.For(year) is null)
+        {
+            throw new ArgumentOutOfRangeException(nameof(r), $"Tax year {year} is not supported.");
+        }
+
+        var facts = await LoadFactsAsync(year, today, ct);
+        var hasIncomeInput = r.Wages is not null || r.SelfEmploymentNetIncome is not null;
+        var wages = r.Wages ?? (hasIncomeInput ? 0m : facts.ProjectedIncome);
+        var inputs = new TaxInputs(
+            year, r.FilingStatus, wages, r.PreTaxRetirement ?? 0m, r.SelfEmploymentNetIncome ?? 0m, r.OtherOrdinaryIncome ?? 0m,
+            r.LongTermCapitalGains ?? 0m, r.ItemizedDeductions ?? 0m, r.QualifyingChildren ?? 0, r.StateRatePercent ?? 0m,
+            r.FederalPaidToDate ?? facts.FederalTaxPaid, r.PriorYearTotalTax);
+
+        var asOf = year == today.Year ? today : year < today.Year ? new DateOnly(year + 1, 12, 31) : new DateOnly(year, 1, 1);
+        var estimate = TaxEngine.Estimate(inputs, asOf);
+        if (!hasIncomeInput && facts.ProjectedIncome > 0)
+        {
+            estimate = estimate with
+            {
+                Assumptions = [.. estimate.Assumptions, "Income was taken from your ledger deposits and treated as gross W-2 wages. If deposits are take-home pay, enter your gross wages instead."],
+            };
+        }
+
+        // Paycheck withholding never shows up as a ledger debit, so a wage earner who hasn't entered it looks like they owe everything.
+        var warnings = new List<string>();
+        if (inputs.Wages > 0 && r.FederalPaidToDate is null && facts.FederalTaxPaid == 0)
+        {
+            warnings.Add("No federal tax payments found. If your employer withholds tax, enter your year-to-date federal withholding (from a pay stub) "
+                + "under 'Federal withholding + estimated payments so far'; otherwise the amount still due and the quarterly payments are overstated.");
+        }
+
+        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings, SupportedYears);
+    }
+
+    private async Task<LedgerTaxFacts> LoadFactsAsync(int year, DateOnly today, CancellationToken ct)
+    {
+        var from = new DateOnly(year, 1, 1);
+        var yearEnd = new DateOnly(year, 12, 31);
+        var to = today < yearEnd ? (today < from ? from.AddDays(-1) : today) : yearEnd;
+
+        var accountEntities = await accounts.ListAsync(ct);
+        var excluded = await AccountVisibility.ExcludedIdsAsync(accounts, null, ct);
+        var catPaths = (await categories.ListAsync(ct)).Select(CategoryMapper.ToDto).ToDictionary(c => c.Id, c => c.Path);
+        var typeById = accountEntities.ToDictionary(a => a.Id, a => a.AccountType.ToString());
+        var investmentAccounts = accountEntities.Where(InvestmentExclusion.IsInvestmentAccount).Select(a => a.Id).ToHashSet();
+
+        var loaded = await repo.ListAsync(null, from.AddDays(-TransferPadDays), to.AddDays(TransferPadDays), 0, TransactionQuota.ProcessingCap, ct);
+        var dtos = loaded.Select(TransactionMapper.ToDto).Where(t => !excluded.Contains(t.AccountId)).ToList();
+        var transfers = TransferDetector.Detect(dtos, typeById);
+
+        decimal income = 0, federal = 0, state = 0;
+        var read = 0;
+        foreach (var t in dtos)
+        {
+            var date = t.PostedDate ?? t.EffectiveDate;
+            if (date < from || date > to || !TransactionStatusExtensions.IsRealStatus(t.Status) || transfers.Contains(t.Id) || investmentAccounts.Contains(t.AccountId))
+            {
+                continue;
+            }
+
+            read++;
+            var path = t.CategoryId is { } id && catPaths.TryGetValue(id, out var p) ? p : SpendingInsightsAnalyzer.Uncategorized;
+            if (t.Direction == nameof(TransactionDirection.Credit))
+            {
+                if (!SpendingInsightsAnalyzer.IsNonSpending(path) && !InvestmentExclusion.IsInvestmentCategory(path) && !IsTax(path))
+                {
+                    income += t.Amount;
+                }
+            }
+            else if (path.StartsWith(FederalTaxPath, StringComparison.OrdinalIgnoreCase))
+            {
+                federal += t.Amount;
+            }
+            else if (path.StartsWith(StateTaxPath, StringComparison.OrdinalIgnoreCase))
+            {
+                state += t.Amount;
+            }
+        }
+
+        return new LedgerTaxFacts(year, to, Round(income), Round(Project(income, from, to, yearEnd)), Round(federal), Round(state), read);
+    }
+
+    /// <summary>Tax refunds arrive as credits in a Taxes category; they are not earnings.</summary>
+    private static bool IsTax(string path) => path.StartsWith("Taxes", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Straight-line annualisation of the year to date; a finished year is used as is.</summary>
+    internal static decimal Project(decimal toDate, DateOnly from, DateOnly to, DateOnly yearEnd)
+    {
+        if (to >= yearEnd)
+        {
+            return toDate;
+        }
+
+        var elapsed = to.DayNumber - from.DayNumber + 1;
+        var total = yearEnd.DayNumber - from.DayNumber + 1;
+        // Under a month of data is too little to extrapolate from; report what we have rather than a wild multiple.
+        return elapsed < 30 ? toDate : toDate * total / elapsed;
+    }
+
+    private static decimal Round(decimal v) => FlowLedger.Domain.ValueObjects.MoneyRounding.Round(v);
+}

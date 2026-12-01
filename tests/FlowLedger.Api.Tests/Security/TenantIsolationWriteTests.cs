@@ -184,6 +184,7 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         "GET /api/integrations/connectors/{connectorId}/available-accounts",
         "POST /api/integrations/quiltt/session",
         "POST /api/query/ask",
+        "POST /api/tax/estimate",
     };
 
     public Task InitializeAsync() => factory.ResetAsync();
@@ -273,6 +274,31 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         var after = await TenantIsolationMatrixTests.SnapshotAsync(a, seed);
         after.Should().Be(before, "nothing tenant B did may change tenant A's data");
         after.Should().NotContain("B INTRUDER").And.NotContain("HIJACKED");
+    }
+
+    [Fact]
+    public async Task Tax_estimate_reads_only_the_callers_ledger()
+    {
+        var a = factory.CreateAuthenticatedClient(TenantIsolationMatrixTests.TenantA);
+        var b = factory.CreateAuthenticatedClient(TenantIsolationMatrixTests.TenantB);
+        var seed = await TenantIsolationMatrixTests.SeedTenantAAsync(a);
+        var date = new DateOnly(2025, 1, 15);
+        var created = await a.PostAsJsonAsync("/api/transactions",
+            CreateTransactionRequestBuilder.A().OnAccount(seed.Account).WithAmount(4000m).WithDirection("Credit")
+                .Described("A income").On(date).PostedOn(date).Build());
+        created.StatusCode.Should().Be(HttpStatusCode.Created);
+
+        var request = new { year = 2025, filingStatus = "Single" };
+        var responseA = await a.PostAsJsonAsync("/api/tax/estimate", request);
+        var responseB = await b.PostAsJsonAsync("/api/tax/estimate", request);
+        responseA.StatusCode.Should().Be(HttpStatusCode.OK);
+        responseB.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var estimateA = JsonDocument.Parse(await responseA.Content.ReadAsStringAsync());
+        using var estimateB = JsonDocument.Parse(await responseB.Content.ReadAsStringAsync());
+        estimateA.RootElement.GetProperty("ledger").GetProperty("projectedIncome").GetDecimal().Should().Be(4000m);
+        estimateB.RootElement.GetProperty("ledger").GetProperty("projectedIncome").GetDecimal().Should().Be(0m);
+        estimateA.RootElement.GetProperty("inputs").GetProperty("wages").GetDecimal().Should().Be(4000m);
+        estimateB.RootElement.GetProperty("inputs").GetProperty("wages").GetDecimal().Should().Be(0m);
     }
 
     // ── Users: identities are resolved from real issuers, so these cannot use the fixed tenant guids. ──

@@ -58,6 +58,7 @@ public static class DependencyInjection
         services.AddScoped<FlowLedger.Application.Features.Transactions.TransactionEnrichmentService>();
         services.AddScoped<MerchantAliasService>();
         services.AddScoped<FlowLedger.Application.Features.Strategies.StrategyService>();
+        services.AddScoped<FlowLedger.Application.Features.Tax.TaxService>();
         services.AddScoped<FlowLedger.Application.Features.Categories.CategoryRuleService>();
         services.AddScoped<FlowLedger.Application.Features.Categories.CategoryRestructureService>();
         services.AddScoped<TransactionAnnotationService>();

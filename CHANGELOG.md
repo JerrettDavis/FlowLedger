@@ -5,6 +5,9 @@ the first tag is cut; until then everything is "Unreleased".
 
 ## [Unreleased]
 
+### Added
+- Tax estimate (`/tax`, `POST /api/tax/estimate`): US federal income, self-employment, payroll, additional Medicare and net investment income tax for 2025 and 2026 from published IRS figures, with what is still due and quarterly estimated payments (90% / prior-year safe harbor). Reads income and `Taxes/Federal Tax` payments from the ledger; nothing entered is stored. See ADR 0021.
+
 ## [0.1.0-rc.2] - 2026-11-28
 
 ### Added

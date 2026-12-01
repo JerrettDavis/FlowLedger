@@ -54,6 +54,7 @@ class FlowLedger.Web.Components.Pages.SpendingPage
 class FlowLedger.Web.Components.Pages.StatusCodePage
 class FlowLedger.Web.Components.Pages.StrategiesPage
 class FlowLedger.Web.Components.Pages.SubscriptionsPage
+class FlowLedger.Web.Components.Pages.TaxPage
 class FlowLedger.Web.Components.Pages.Transactions
 class FlowLedger.Web.Components.Routes
 class FlowLedger.Web.Components.Shared.AlertsPanel
@@ -155,6 +156,7 @@ sealed class FlowLedger.Web.ApiClient.IntegrationSavedDto
 sealed class FlowLedger.Web.ApiClient.IntegrationsStateDto
 sealed class FlowLedger.Web.ApiClient.LadderPlanDto
 sealed class FlowLedger.Web.ApiClient.LadderRungDto
+sealed class FlowLedger.Web.ApiClient.LedgerTaxFactsDto
 sealed class FlowLedger.Web.ApiClient.LocalAiDownloadDto
 sealed class FlowLedger.Web.ApiClient.LocalAiModelDto
 sealed class FlowLedger.Web.ApiClient.LocalAiStatusDto
@@ -170,6 +172,7 @@ sealed class FlowLedger.Web.ApiClient.ProblemDocument
 sealed class FlowLedger.Web.ApiClient.ProblemExtensions
 sealed class FlowLedger.Web.ApiClient.ProviderInfoDto
 sealed class FlowLedger.Web.ApiClient.ProviderUsageDto
+sealed class FlowLedger.Web.ApiClient.QuarterlyPaymentDto
 sealed class FlowLedger.Web.ApiClient.QueryRunOutcome
 sealed class FlowLedger.Web.ApiClient.QuilttConfigDto
 sealed class FlowLedger.Web.ApiClient.QuilttConnectResult
@@ -185,6 +188,11 @@ sealed class FlowLedger.Web.ApiClient.SubscriptionDto
 sealed class FlowLedger.Web.ApiClient.SubscriptionOverviewDto
 sealed class FlowLedger.Web.ApiClient.SuggestionDto
 sealed class FlowLedger.Web.ApiClient.SyncStatusDto
+sealed class FlowLedger.Web.ApiClient.TaxEstimateDto
+sealed class FlowLedger.Web.ApiClient.TaxEstimateResponseDto
+sealed class FlowLedger.Web.ApiClient.TaxInputsDto
+sealed class FlowLedger.Web.ApiClient.TaxLineDto
+sealed class FlowLedger.Web.ApiClient.TaxRequestDto
 sealed class FlowLedger.Web.ApiClient.TrajectoryPointDto
 sealed class FlowLedger.Web.ApiClient.TransactionColumnFilter
 sealed class FlowLedger.Web.ApiClient.TransactionPage
