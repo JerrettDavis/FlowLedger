@@ -22,14 +22,12 @@
                 <MudSelectItem T="int" Value="@y">@y</MudSelectItem>
             }
         </MudSelect>
-        <MudSelect T="string" @bind-Value="_status" Label="Filing status" Style="max-width:260px" Margin="Margin.Dense">
-            <MudSelectItem T="string" Value="@("Single")">Single</MudSelectItem>
-            <MudSelectItem T="string" Value="@("MarriedFilingJointly")">Married filing jointly</MudSelectItem>
-            <MudSelectItem T="string" Value="@("MarriedFilingSeparately")">Married filing separately</MudSelectItem>
-            <MudSelectItem T="string" Value="@("HeadOfHousehold")">Head of household</MudSelectItem>
-        </MudSelect>
-        <MudNumericField T="int" @bind-Value="_children" Label="Children under 17" Min="0" Max="20" Style="max-width:150px" Margin="Margin.Dense" />
-        <MudNumericField T="decimal?" Immediate="true" @bind-Value="_state" Label="State rate %" Min="0" Max="20" Style="max-width:130px" Margin="Margin.Dense" />
+        @if (_result?.Profile is { } profile)
+        {
+            <MudText Class="fl-muted" data-testid="tax-profile-summary">
+                @Describe(profile) <MudLink Href="settings/tax" Underline="Underline.Always">@(_result.ProfileSaved ? "Edit tax profile" : "Set up your tax profile")</MudLink>
+            </MudText>
+        }
     </div>
     <div class="d-flex align-center gap-3 flex-wrap mb-2">
         @foreach (var f in Fields)
@@ -94,6 +92,33 @@
             Income to date @Format.Money(r.Ledger.IncomeToDate) · projected for the year @Format.Money(r.Ledger.ProjectedIncome) ·
             federal tax paid @Format.Money(r.Ledger.FederalTaxPaid) · state tax paid @Format.Money(r.Ledger.StateTaxPaid)
         </MudText>
+        @if (r.Deductions is { Sources.Count: > 0 } ded)
+        {
+            <MudText Typo="Typo.subtitle2" Class="mt-3" data-testid="tax-deductions">Deductions found in your categories (year to date)</MudText>
+            <MudSimpleTable Dense="true" Class="mb-2">
+                <tbody>
+                    @foreach (var src in ded.Sources)
+                    {
+                        <tr><td>@src.CategoryPath <span class="fl-muted">(@KindLabel(src.Kind))</span></td><td class="fl-num text-right">@Format.Money(src.Amount)</td></tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+            <MudText Class="fl-num fl-muted">
+                @if (e.Itemizing) { <span>Itemizing beats the standard deduction; deduction used: @Format.Money(e.Deduction)</span> }
+                else { <span>Itemizable total is below the standard deduction, so the standard deduction applies.</span> }
+            </MudText>
+            @foreach (var l in e.ItemizedBreakdown ?? [])
+            {
+                <MudText Class="fl-num fl-muted">@l.Label: @Format.Money(l.Amount)@(l.Note is null ? "" : " — " + l.Note)</MudText>
+            }
+        }
+        else
+        {
+            <MudText Class="fl-muted mt-3" data-testid="tax-deductions-empty">
+                No deductible spending found yet. Categorize charity, medical, property and state tax, or mortgage interest (for example a "Housing/Mortgage Interest" category)
+                and they are picked up automatically.
+            </MudText>
+        }
         <MudText Typo="Typo.subtitle2" Class="mt-3">Assumptions</MudText>
         <ul class="fl-muted">
             @foreach (var a in e.Assumptions)
@@ -110,9 +135,7 @@
 
     private List<int> _years = [2025, 2026];
     private int _year = DateTime.UtcNow.Year is 2025 ? 2025 : 2026;
-    private string _status = "Single";
-    private int _children;
-    private decimal? _state, _wages, _retirement, _se, _other, _gains, _itemized, _paid, _prior;
+    private decimal? _wages, _retirement, _se, _other, _gains, _itemized, _paid, _prior;
     private bool _busy;
     private readonly FormFeedback _feedback = new();
     private FlowLedger.Web.ApiClient.TaxEstimateResponseDto? _result;
@@ -128,6 +151,18 @@
         new("Federal withholding + estimated payments so far", () => _paid, v => _paid = v, "Year-to-date withholding from a pay stub plus any estimated payments. Blank = Taxes/Federal Tax in your ledger"),
         new("Last year's total tax", () => _prior, v => _prior = v, "For the prior-year safe harbor"),
     ];
+
+    private static string Describe(FlowLedger.Web.ApiClient.TaxProfileDto p) =>
+        $"{p.FilingStatus switch { "MarriedFilingJointly" => "Married filing jointly", "MarriedFilingSeparately" => "Married filing separately", "HeadOfHousehold" => "Head of household", _ => "Single" }}"
+        + (p.QualifyingChildren > 0 ? $", {p.QualifyingChildren} child{(p.QualifyingChildren == 1 ? "" : "ren")}" : "")
+        + (p.Age65Count > 0 ? $", {p.Age65Count} aged 65+" : "")
+        + (p.StateRatePercent > 0 ? $", state {p.StateRatePercent:0.##}%" : "") + ".";
+
+    private static string KindLabel(string kind) => kind switch
+    {
+        "MortgageInterest" => "mortgage interest", "PropertyTax" => "property tax", "StateLocalIncomeTax" => "state/local tax",
+        "SalesTax" => "sales tax", "Charity" => "charity", "Medical" => "medical", _ => kind,
+    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -148,7 +183,7 @@
         try
         {
             _result = await ApiClient.EstimateTaxAsync(new FlowLedger.Web.ApiClient.TaxRequestDto(
-                _year, _status, _wages, _retirement, _se, _other, _gains, _itemized, _children, _state, _paid, _prior));
+                _year, null, _wages, _retirement, _se, _other, _gains, _itemized, null, null, _paid, null));
             if (_result?.SupportedYears is { Count: > 0 } years)
             {
                 _years = years;

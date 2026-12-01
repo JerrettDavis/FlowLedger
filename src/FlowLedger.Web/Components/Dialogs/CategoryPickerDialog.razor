@@ -1,0 +1,32 @@
+@using FlowLedger.Contracts
+
+<MudDialog aria-labelledby="catpick-dialog-title">
+    <TitleContent>
+        <MudText Typo="Typo.h6" id="catpick-dialog-title">@Title</MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (!string.IsNullOrWhiteSpace(Subject))
+        {
+            <MudText Class="mb-2 fl-muted">@Subject</MudText>
+        }
+        <CategoryPicker Categories="Categories" @bind-Value="_selected" Label="Category" AutoFocus="true" Clearable="false" OpenOnFocus="true" />
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save" Disabled="@(_selected is null)" aria-label="Use this category">Use category</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public string Title { get; set; } = "Choose a category";
+    [Parameter] public string? Subject { get; set; }
+    [Parameter] public List<CategoryDto> Categories { get; set; } = [];
+
+    private CategoryDto? _selected;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private void Save() => MudDialog.Close(DialogResult.Ok(_selected!));
+}

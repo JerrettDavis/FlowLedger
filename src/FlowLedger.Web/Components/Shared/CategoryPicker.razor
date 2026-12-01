@@ -1,0 +1,88 @@
+@using FlowLedger.Contracts
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
+@inject ISnackbar Snackbar
+
+@* Search the categories you have, or type a new one (Parent/Child) and pick "Create": it is saved straight away to your own categories. *@
+<MudAutocomplete T="CategoryDto" Value="Value" ValueChanged="OnChangedAsync" SearchFunc="SearchAsync"
+                 Label="@Label" ToStringFunc="@(c => c?.Path ?? "")" AutoFocus="AutoFocus" OpenOnFocus="@OpenOnFocus" CoerceText="false"
+                 ResetValueOnEmptyText="true" Clearable="Clearable" Disabled="Disabled" Variant="Variant.Outlined" Margin="Margin.Dense" MaxItems="40"
+                 Placeholder="Search, or type a new category" OpenIcon="@Icons.Material.Filled.Search"
+                 HelperText="@(HelperText ?? "Use Parent/Child to make a sub-category.")"
+                 Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Folder" AdornmentColor="Color.Default"
+                 Error="Error" ErrorText="@ErrorText" aria-label="@(AriaLabel ?? Label)" data-testid="category-picker">
+    <ItemTemplate Context="c">
+        @if (c.Id == Guid.Empty)
+        {
+            <div class="fl-option fl-option-new"><MudIcon Icon="@Icons.Material.Filled.Add" Size="Size.Small" />Create “@c.Path”</div>
+        }
+        else
+        {
+            <div class="fl-option"><span class="fl-catchip-dot" style="--fl-cat:@CategoryColors.For(c.Path)"></span>@c.Path</div>
+        }
+    </ItemTemplate>
+</MudAutocomplete>
+
+@code {
+    /// <summary>The categories on offer. A category created here is added to this list so the caller sees it too.</summary>
+    [Parameter] public List<CategoryDto> Categories { get; set; } = [];
+    [Parameter] public CategoryDto? Value { get; set; }
+    [Parameter] public EventCallback<CategoryDto?> ValueChanged { get; set; }
+    [Parameter] public string Label { get; set; } = "Category";
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public string? HelperText { get; set; }
+    [Parameter] public bool AutoFocus { get; set; }
+    [Parameter] public bool OpenOnFocus { get; set; }
+    [Parameter] public bool Clearable { get; set; } = true;
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public bool Error { get; set; }
+    [Parameter] public string? ErrorText { get; set; }
+
+    /// <summary>A path the server would accept: 1-200 chars, no empty segments ("a//b"), no leading or trailing slash.</summary>
+    internal static string? NormalizePath(string? text)
+    {
+        var segments = (text ?? "").Split('/', StringSplitOptions.TrimEntries);
+        var joined = string.Join('/', segments).Trim('/');
+        return joined.Length is 0 or > 200 || segments.Where((s, i) => s.Length == 0 && i > 0 && i < segments.Length - 1).Any() ? null : joined;
+    }
+
+    private Task<IEnumerable<CategoryDto>> SearchAsync(string? text, CancellationToken ct)
+    {
+        var matches = Categories
+            .Where(c => string.IsNullOrWhiteSpace(text) || c.Path.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(c => c.Path).Take(50).ToList();
+        var typed = NormalizePath(text);
+        if (typed is not null && !Categories.Any(c => string.Equals(c.Path, typed, StringComparison.OrdinalIgnoreCase)))
+        {
+            // Id.Empty marks a category that doesn't exist yet; choosing it creates it.
+            matches.Insert(0, new CategoryDto(Guid.Empty, typed, typed.Split('/').Last(), false, null));
+        }
+
+        return Task.FromResult<IEnumerable<CategoryDto>>(matches);
+    }
+
+    private async Task OnChangedAsync(CategoryDto? chosen)
+    {
+        if (chosen is { Id: var id } && id == Guid.Empty)
+        {
+            try
+            {
+                var created = await ApiClient.CreateCategoryAsync(chosen.Path);
+                if (!Categories.Any(c => c.Id == created.Id))
+                {
+                    Categories.Add(created);
+                }
+
+                chosen = created;
+                Snackbar.Add($"Created category {created.Path}", Severity.Success);
+            }
+            catch (Exception ex)
+            {
+                Snackbar.AddFailure(ex, "Couldn't create the category");
+                return;
+            }
+        }
+
+        Value = chosen;
+        await ValueChanged.InvokeAsync(chosen);
+    }
+}

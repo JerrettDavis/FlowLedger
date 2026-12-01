@@ -32,3 +32,16 @@ liability.
 - The 2026 figures should be re-checked against the final IRS publications each year; 2027 needs a new entry (the API
   returns 400 for unsupported years rather than guessing).
 - Because the engine overstates for QBI-eligible self-employed users, the estimate errs on the side of paying too much, not too little.
+
+## Addendum: saved profile and category-derived deductions
+
+- **Profile persisted.** Filing status, state rate, children, how many of the taxpayer/spouse are 65+, and prior-year tax are saved per tenant
+  in `tax_profiles` (one row, no name, birth date or identifiers) and edited at Settings > Tax profile. Estimate requests that omit them use
+  the profile; a value in the request still overrides it.
+- **Deductions from categories.** `DeductionEstimator` classifies the year's spending by category name, so user-created categories count the same
+  as defaults: charity, medical, property and state/local income tax, and mortgage interest (only from a category that says "Mortgage Interest",
+  since the default "Housing/Mortgage" mixes in principal). The engine itemizes when that total, after the SALT cap and its high-income
+  phase-down, the 7.5% medical floor and the 60% charity limit, beats the standard deduction. Typing an itemized total still overrides it.
+- **Unconfirmed figures:** the 2026 additional standard deduction ($2,050 / $1,650) is from Tax Foundation citing Rev. Proc. 2025-32, and the 2026
+  SALT cap ($40,400) is the statutory 2025 figure raised 1%; neither was read from IRS text. The $6,000 senior deduction and student-loan interest
+  are not modelled.

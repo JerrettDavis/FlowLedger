@@ -50,7 +50,7 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         [
             "/api/accounts", "/api/transactions", "/api/categories", "/api/recurring-flows", "/api/recurring-flows/suggestions", "/api/assets",
             "/api/reports", "/api/integrations", $"/api/integrations/{seed.Integration}/deliveries", "/api/duplicates", "/api/home-assistant",
-            "/api/sheet", "/api/goals", "/api/budgets", "/api/category-rules", "/api/merchant-aliases", "/api/users/identities",
+            "/api/sheet", "/api/goals", "/api/budgets", "/api/tax/profile", "/api/category-rules", "/api/merchant-aliases", "/api/users/identities",
         ];
         var sb = new System.Text.StringBuilder();
         foreach (var url in urls)
@@ -106,6 +106,8 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
                                                                                                                              .WithY(["t"])
                                                                                                                              .Build())
                                                 .Build()).Build()), HttpStatusCode.Created, HttpStatusCode.OK),
+        ["PUT /api/tax/profile"] = Case(c => Json(c.B, HttpMethod.Put, "/api/tax/profile",
+            new { filingStatus = "HeadOfHousehold", stateRatePercent = 5, qualifyingChildren = 3, age65Count = 1, priorYearTotalTax = 9000 }), HttpStatusCode.OK),
         ["POST /api/query/run"] = Case(c => Json(c.B, HttpMethod.Post, "/api/query/run", new { query = "transactions | take 100" }), HttpStatusCode.OK),
         ["POST /api/connect"] = Case(c => Json(c.B, HttpMethod.Post, "/api/connect"), HttpStatusCode.OK),
         ["POST /api/sync"] = Case(c => Json(c.B, HttpMethod.Post, "/api/sync"), HttpStatusCode.OK),

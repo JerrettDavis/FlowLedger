@@ -52,6 +52,7 @@ public sealed class FlowLedgerDbContext : DbContext
     internal DbSet<RecurringDismissalRecord> RecurringDismissals => Set<RecurringDismissalRecord>();
     internal DbSet<SuspiciousDismissalRecord> SuspiciousDismissals => Set<SuspiciousDismissalRecord>();
     internal DbSet<AccountRateRecord> AccountRates => Set<AccountRateRecord>();
+    internal DbSet<TaxProfileRecord> TaxProfiles => Set<TaxProfileRecord>();
     internal DbSet<BudgetRecord> Budgets => Set<BudgetRecord>();
     internal DbSet<GoalRecord> Goals => Set<GoalRecord>();
     internal DbSet<CategoryRuleRecord> CategoryRules => Set<CategoryRuleRecord>();
@@ -122,6 +123,7 @@ public sealed class FlowLedgerDbContext : DbContext
         modelBuilder.ApplyConfiguration(new RecurringDismissalRecordConfiguration());
         modelBuilder.ApplyConfiguration(new SuspiciousDismissalRecordConfiguration());
         modelBuilder.ApplyConfiguration(new AccountRateRecordConfiguration());
+        modelBuilder.ApplyConfiguration(new TaxProfileRecordConfiguration());
         modelBuilder.ApplyConfiguration(new BudgetRecordConfiguration());
         modelBuilder.ApplyConfiguration(new GoalRecordConfiguration());
         modelBuilder.ApplyConfiguration(new CategoryRuleRecordConfiguration());
@@ -176,6 +178,8 @@ public sealed class FlowLedgerDbContext : DbContext
         modelBuilder.Entity<SuspiciousDismissalRecord>()
             .HasQueryFilter(r => IsUnscoped || r.TenantId == FilterTenantGuid);
         modelBuilder.Entity<AccountRateRecord>()
+            .HasQueryFilter(r => IsUnscoped || r.TenantId == FilterTenantGuid);
+        modelBuilder.Entity<TaxProfileRecord>()
             .HasQueryFilter(r => IsUnscoped || r.TenantId == FilterTenantGuid);
         modelBuilder.Entity<BudgetRecord>()
             .HasQueryFilter(r => IsUnscoped || r.TenantId == FilterTenantGuid);

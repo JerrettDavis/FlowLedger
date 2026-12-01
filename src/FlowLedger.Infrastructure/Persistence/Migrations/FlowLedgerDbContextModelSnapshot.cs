@@ -1868,6 +1868,48 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                     b.ToTable("system_settings", (string)null);
                 });
 
+            modelBuilder.Entity("FlowLedger.Infrastructure.Persistence.Entities.TaxProfileRecord", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<int>("Age65Count")
+                        .HasColumnType("integer")
+                        .HasColumnName("age65_count");
+
+                    b.Property<string>("FilingStatus")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("filing_status");
+
+                    b.Property<decimal?>("PriorYearTotalTax")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("prior_year_total_tax");
+
+                    b.Property<int>("QualifyingChildren")
+                        .HasColumnType("integer")
+                        .HasColumnName("qualifying_children");
+
+                    b.Property<decimal>("StateRatePercent")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("state_rate_percent");
+
+                    b.Property<DateTimeOffset>("UpdatedUtc")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_utc")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("tax_profiles", (string)null);
+                });
+
             modelBuilder.Entity("FlowLedger.Infrastructure.Persistence.Entities.TenantRegistryRecord", b =>
                 {
                     b.Property<Guid>("Id")

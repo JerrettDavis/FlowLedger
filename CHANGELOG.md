@@ -6,6 +6,9 @@ the first tag is cut; until then everything is "Unreleased".
 ## [Unreleased]
 
 ### Added
+- Tax profile (Settings, `/settings/tax`, `GET/PUT /api/tax/profile`): filing status, state rate, children, 65+ count and prior-year tax are saved once per tenant (new `tax_profiles` table, no identifiers) and used by every estimate.
+- The tax estimate now works out itemized deductions from your categories (charity, medical above 7.5% of AGI, property and state/local tax within the SALT cap, mortgage interest from a "Mortgage Interest" category), including categories you create, and adds the age-65+ standard deduction.
+- The category picker can create your own category on the spot: a shared picker on the Transactions row and bulk menus, split rows and Change category; budgets accept a new category name.
 - Tax estimate (`/tax`, `POST /api/tax/estimate`): US federal income, self-employment, payroll, additional Medicare and net investment income tax for 2025 and 2026 from published IRS figures, with what is still due and quarterly estimated payments (90% / prior-year safe harbor). Reads income and `Taxes/Federal Tax` payments from the ledger; nothing entered is stored. See ADR 0021.
 
 ## [0.1.0-rc.2] - 2026-11-28

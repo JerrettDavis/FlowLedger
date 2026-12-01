@@ -18,6 +18,19 @@ public sealed class TaxServiceTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
+    private sealed class FakeProfiles : ITaxProfileStore
+    {
+        public TaxProfile? Saved { get; private set; }
+
+        public Task<TaxProfile?> GetAsync(Guid tenantId, CancellationToken ct = default) => Task.FromResult(Saved);
+
+        public Task SaveAsync(Guid tenantId, TaxProfile profile, CancellationToken ct = default)
+        {
+            Saved = profile;
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class Ledger
     {
         private readonly FakeAccountRepository _accounts = new();
@@ -51,6 +64,9 @@ public sealed class TaxServiceTests
         }
 
         public TaxService Service() => new(_txs, _accounts, _categories, new FixedTime(YearEnd));
+
+        public TaxService Service(ITaxProfileStore profiles) =>
+            new(_txs, _accounts, _categories, new FixedTime(YearEnd), profiles, new FakeTenantContext());
     }
 
     private static readonly TaxEstimateRequest Blank = new(2026, FilingStatus.Single, null, null, null, null, null, null, null, null, null, null);
@@ -109,5 +125,75 @@ public sealed class TaxServiceTests
 
         r.Inputs.Wages.Should().Be(120_000m);
         r.IncomeFromLedger.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Charity_and_property_tax_categories_feed_the_itemized_estimate_including_user_created_ones()
+    {
+        var l = new Ledger();
+        await l.AddAsync(10_000m, TransactionDirection.Credit, "Paycheck", new DateOnly(2026, 3, 1));
+        await l.AddAsync(3_000m, TransactionDirection.Debit, "Church", new DateOnly(2026, 4, 1), "Giving/Church Donations");
+        await l.AddAsync(2_000m, TransactionDirection.Debit, "Red Cross", new DateOnly(2026, 5, 1), "Gifts & Donations/Charity");
+        await l.AddAsync(6_000m, TransactionDirection.Debit, "County", new DateOnly(2026, 6, 1), "Taxes/Property Tax");
+        await l.AddAsync(1_200m, TransactionDirection.Debit, "Groceries", new DateOnly(2026, 6, 2), "Food/Groceries");
+
+        var r = await l.Service().EstimateAsync(Blank with { Wages = 100_000m });
+
+        r.Deductions.Candidates.Charity.Should().Be(5_000m);
+        r.Deductions.Candidates.StateLocalTaxes.Should().Be(6_000m);
+        r.Deductions.Sources.Select(x => x.CategoryPath).Should().Contain(["Giving/Church Donations", "Gifts & Donations/Charity", "Taxes/Property Tax"]);
+        r.Estimate.Deduction.Should().Be(16_100m);   // 11,000 itemizable is below the standard deduction
+        r.Estimate.Itemizing.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Saved_profile_supplies_filing_status_children_and_state_rate_unless_the_request_overrides_them()
+    {
+        var l = new Ledger();
+        var profiles = new FakeProfiles();
+        await profiles.SaveAsync(FakeTenantContext.DefaultTenantId, new TaxProfile(FilingStatus.HeadOfHousehold, 4.5m, 2, 1, 7_000m));
+
+        var fromProfile = await l.Service(profiles).EstimateAsync(Blank with { FilingStatus = null, Wages = 80_000m });
+        fromProfile.Inputs.FilingStatus.Should().Be(FilingStatus.HeadOfHousehold);
+        fromProfile.Inputs.QualifyingChildren.Should().Be(2);
+        fromProfile.Inputs.StateRatePercent.Should().Be(4.5m);
+        fromProfile.Inputs.Age65Count.Should().Be(1);
+        fromProfile.Inputs.PriorYearTotalTax.Should().Be(7_000m);
+        fromProfile.ProfileSaved.Should().BeTrue();
+
+        var overridden = await l.Service(profiles).EstimateAsync(Blank with { FilingStatus = FilingStatus.Single, QualifyingChildren = 0, Wages = 80_000m });
+        overridden.Inputs.FilingStatus.Should().Be(FilingStatus.Single);
+        overridden.Inputs.QualifyingChildren.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Without_a_saved_profile_the_defaults_apply()
+    {
+        var r = await new Ledger().Service(new FakeProfiles()).EstimateAsync(Blank with { FilingStatus = null, Wages = 1_000m });
+
+        r.ProfileSaved.Should().BeFalse();
+        r.Profile.Should().Be(TaxProfile.Default);
+    }
+
+    [Fact]
+    public async Task Saving_and_reading_the_profile_round_trips()
+    {
+        var profiles = new FakeProfiles();
+        var service = new Ledger().Service(profiles);
+
+        await service.SaveProfileAsync(new TaxProfile(FilingStatus.MarriedFilingJointly, 3m, 1, 0, null));
+
+        (await service.GetProfileAsync()).FilingStatus.Should().Be(FilingStatus.MarriedFilingJointly);
+    }
+
+    [Theory]
+    [InlineData(-1, 0, 0)]
+    [InlineData(21, 0, 0)]
+    public void Profile_validation_rejects_out_of_range_values(int children, int age65, int _)
+    {
+        new TaxProfile(FilingStatus.Single, 0m, children, age65, null).Validate().Should().NotBeNull();
+        new TaxProfile(FilingStatus.Single, 25m, 0, 0, null).Validate().Should().NotBeNull();
+        new TaxProfile(FilingStatus.Single, 0m, 0, 3, null).Validate().Should().NotBeNull();
+        new TaxProfile(FilingStatus.Single, 5m, 2, 1, 0m).Validate().Should().BeNull();
     }
 }

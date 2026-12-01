@@ -57,6 +57,7 @@ public static partial class DependencyInjection
         services.AddScoped<FlowLedger.Application.Features.Goals.IGoalStore, EfGoalStore>();
         // Account rates: per-tenant, ad-hoc table; part of every snapshot/export.
         services.AddScoped<FlowLedger.Application.Features.Strategies.IAccountRateStore, EfAccountRateStore>();
+        services.AddScoped<FlowLedger.Application.Features.Tax.ITaxProfileStore, EfTaxProfileStore>();
     }
 
     /// <summary>Home Assistant sharing and the REST / SOAP / signed-webhook integrations (encrypted secrets, delivery log).</summary>

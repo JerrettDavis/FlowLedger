@@ -40,13 +40,12 @@ else
             <MudAlert Severity="Severity.Error" Dense="true" Class="mb-3" role="alert">@_feedback.Summary</MudAlert>
         }
         <div class="d-flex align-center gap-3 flex-wrap">
-            <MudSelect T="string" Value="_category" ValueChanged="OnCategoryChanged" Label="Category" Style="min-width:min(240px,100%)" Margin="Margin.Dense"
-                       Error="@(_feedback.Has("category") || _feedback.Has("budget"))" ErrorText="@(_feedback.For("category") ?? _feedback.For("budget"))">
-                @foreach (var c in Choices)
-                {
-                    <MudSelectItem Value="@c">@c@(SpentFor(c) > 0 ? $"  ({Format.Money(SpentFor(c))} this month)" : "")</MudSelectItem>
-                }
-            </MudSelect>
+            <MudAutocomplete T="string" Value="_category" ValueChanged="OnCategoryChanged" SearchFunc="SearchChoicesAsync" Label="Category" Style="min-width:min(260px,100%)" Margin="Margin.Dense"
+                             CoerceValue="true" CoerceText="true" OpenOnFocus="true" MaxItems="40" AdornmentAriaLabel="Show category suggestions"
+                             ToStringFunc="@(c => c ?? "")" HelperText="Pick one, or type a new category name"
+                             Error="@(_feedback.Has("category") || _feedback.Has("budget"))" ErrorText="@(_feedback.For("category") ?? _feedback.For("budget"))">
+                <ItemTemplate Context="c">@c@(SpentFor(c) > 0 ? $"  ({Format.Money(SpentFor(c))} this month)" : "")</ItemTemplate>
+            </MudAutocomplete>
             <MudNumericField T="decimal" Value="_limit" ValueChanged="OnLimitChanged" Label="Monthly limit" Min="0" Style="max-width:180px" Margin="Margin.Dense"
                              Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment" aria-label="Monthly limit"
                              Error="@_feedback.Has("monthlyLimit")" ErrorText="@_feedback.For("monthlyLimit")" />
@@ -120,6 +119,9 @@ else
     private IEnumerable<string> Choices => _data is null
         ? []
         : _data.SpendByCategory.Keys.Where(k => k != "Uncategorized").Concat(_data.Budgets.Select(b => b.Category)).Distinct().OrderBy(k => k);
+
+    private Task<IEnumerable<string>> SearchChoicesAsync(string? text, CancellationToken ct) =>
+        Task.FromResult<IEnumerable<string>>(Choices.Where(c => string.IsNullOrWhiteSpace(text) || c.Contains(text, StringComparison.OrdinalIgnoreCase)).Take(40).ToList());
 
     private decimal SpentFor(string category) =>
         _data is not null && _data.SpendByCategory.TryGetValue(category, out var v) ? v : 0m;
