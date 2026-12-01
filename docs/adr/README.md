@@ -24,6 +24,7 @@ superseding ADR named). Add a new ADR as the next number and add it to this tabl
 | [0017](0017-quiltt-embedded-connector.md) | Quiltt embedded connector | Accepted (code complete; waiting on production keys) |
 | [0019](0019-fluentassertions-licensing.md) | FluentAssertions licensing: pin to 7.x | Accepted |
 | [0020](0020-provider-interface-stays-single.md) | IFinancialDataProvider stays one interface (no per-capability split yet) | Accepted |
+| [0021](0021-tax-estimator.md) | Tax liability estimator (published IRS figures, no stored personal data) | Accepted and implemented |
 
 ## Decisions with no ADR yet
 

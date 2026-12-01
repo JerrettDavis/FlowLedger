@@ -1,0 +1,34 @@
+# ADR 0021: Tax liability estimator
+
+Status: Accepted and implemented
+
+## Context
+
+Users want to know roughly what they will owe in tax this year and what to pay each quarter. FlowLedger already has the
+inputs that matter (income deposits and `Taxes/Federal Tax` / `Taxes/State Tax` payments) but no way to turn them into a
+liability.
+
+## Decision
+
+- **Pure engine, bundled public constants.** `TaxEngine` (Application, no I/O) applies the IRS brackets, standard deductions,
+  capital-gains thresholds, Social Security wage base and child credit for **2025 and 2026**, held in `TaxYearParameters`.
+  The figures are public inflation-adjustment numbers (Rev. Proc. 2025-32, IR-2025-103, IRS rate pages); they are not
+  personal data. A new year is a new `TaxYearParameters` entry plus tests, nothing else.
+- **No new dependency.** There is no maintained .NET federal-tax library worth taking on (the established engines, such as
+  Tax-Calculator and OpenFisca, are Python/heavy and would be a sidecar). The bracket maths is small, deterministic and
+  covered by hand-computed tests, so we own it.
+- **Nothing stored.** `POST /api/tax/estimate` takes the inputs per request. Filing status, deductions and so on live only in
+  the page. There is no migration and no tax profile table, so there is no new personal data at rest.
+- **Ledger as default input.** Blank income uses ledger deposits (straight-line annualised once at least 30 days of the year
+  have passed) and is explicitly labelled as an assumption: deposits that are take-home pay understate gross wages.
+  `Taxes/Federal Tax` debits are counted as payments already made.
+- **Scope.** Federal income tax (ordinary + 0/15/20% gains stacked), self-employment tax, additional Medicare, NIIT, child
+  tax credit, employee FICA (shown, assumed withheld), a flat user-supplied state rate, and the 90% / prior-year safe-harbor
+  quarterly schedule. **Not modelled:** QBI deduction, AMT, other credits, above-the-line adjustments other than half of SE
+  tax, state specifics. The disclaimer says so.
+
+## Consequences
+
+- The 2026 figures should be re-checked against the final IRS publications each year; 2027 needs a new entry (the API
+  returns 400 for unsupported years rather than guessing).
+- Because the engine overstates for QBI-eligible self-employed users, the estimate errs on the side of paying too much, not too little.

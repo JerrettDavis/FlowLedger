@@ -104,6 +104,7 @@ internal static class ApplicationPipeline
         app.MapDashboardEndpoints();
         app.MapInsightsEndpoints();
         app.MapStrategyEndpoints();
+        app.MapTaxEndpoints();
         app.MapQueryEndpoints();
         app.MapCategoryEndpoints();
         app.MapRecurringFlowEndpoints();
