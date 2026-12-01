@@ -106,8 +106,6 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
                                                                                                                              .WithY(["t"])
                                                                                                                              .Build())
                                                 .Build()).Build()), HttpStatusCode.Created, HttpStatusCode.OK),
-        // Reads the caller's ledger for income: B must get a result from B's (empty) ledger and A must be unaffected.
-        ["POST /api/tax/estimate"] = Case(c => Json(c.B, HttpMethod.Post, "/api/tax/estimate", new { filingStatus = "Single" }), HttpStatusCode.OK),
         ["POST /api/query/run"] = Case(c => Json(c.B, HttpMethod.Post, "/api/query/run", new { query = "transactions | take 100" }), HttpStatusCode.OK),
         ["POST /api/connect"] = Case(c => Json(c.B, HttpMethod.Post, "/api/connect"), HttpStatusCode.OK),
         ["POST /api/sync"] = Case(c => Json(c.B, HttpMethod.Post, "/api/sync"), HttpStatusCode.OK),

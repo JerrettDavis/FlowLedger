@@ -116,7 +116,6 @@ public sealed class RouteAuthorizationSweepTests(FailClosedApiFactory factory)
         ["GET /api/integrations/quiltt/config"] = "public connector config",
         ["GET /api/query/schema"] = "static dataset schema",
         ["GET /api/status"] = "host status",
-        ["GET /api/tax/years"] = "static supported tax years, no rows",
         ["POST /api/users/resolve"] = "login bootstrap: maps an external identity to its tenant, so it cannot require one",
         ["POST /api/debt/plan"] = "pure calculation on the request body, reads no stored data",
         ["POST /api/strategies/simulate/fire"] = "pure calculation on the request body, reads no stored data",
