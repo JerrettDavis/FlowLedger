@@ -1879,11 +1879,48 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("age65_count");
 
+                    b.Property<decimal>("DependentCareExpenses")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("dependent_care_expenses");
+
+                    b.Property<decimal?>("ExpectedFederalWithholding")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("expected_federal_withholding");
+
+                    b.Property<decimal?>("ExpectedOtherIncome")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("expected_other_income");
+
+                    b.Property<decimal?>("ExpectedPreTaxRetirement")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("expected_pre_tax_retirement");
+
+                    b.Property<decimal?>("ExpectedSelfEmploymentProfit")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("expected_self_employment_profit");
+
+                    b.Property<decimal?>("ExpectedWages")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("expected_wages");
+
                     b.Property<string>("FilingStatus")
                         .IsRequired()
                         .HasMaxLength(40)
                         .HasColumnType("character varying(40)")
                         .HasColumnName("filing_status");
+
+                    b.Property<decimal?>("PriorYearAgi")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("prior_year_agi");
 
                     b.Property<decimal?>("PriorYearTotalTax")
                         .HasPrecision(18, 2)

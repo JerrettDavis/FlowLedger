@@ -22,7 +22,8 @@ internal sealed class EfTaxProfileStore(FlowLedgerDbContext db, ITenantContext t
         var row = await db.TaxProfiles.AsNoTracking().SingleOrDefaultAsync(ct);
         return row is null || !Enum.TryParse<FilingStatus>(row.FilingStatus, out var status)
             ? null
-            : new TaxProfile(status, row.StateRatePercent, row.QualifyingChildren, row.Age65Count, row.PriorYearTotalTax);
+            : new TaxProfile(status, row.StateRatePercent, row.QualifyingChildren, row.Age65Count, row.PriorYearTotalTax, row.DependentCareExpenses, row.PriorYearAgi,
+                row.ExpectedWages, row.ExpectedPreTaxRetirement, row.ExpectedSelfEmploymentProfit, row.ExpectedOtherIncome, row.ExpectedFederalWithholding);
     }
 
     public async Task SaveAsync(Guid tenantId, TaxProfile profile, CancellationToken ct = default)
@@ -35,7 +36,8 @@ internal sealed class EfTaxProfileStore(FlowLedgerDbContext db, ITenantContext t
             db.TaxProfiles.Add(row);
         }
 
-        row.Set(profile.FilingStatus.ToString(), profile.StateRatePercent, profile.QualifyingChildren, profile.Age65Count, profile.PriorYearTotalTax);
+        row.Set(profile.FilingStatus.ToString(), profile.StateRatePercent, profile.QualifyingChildren, profile.Age65Count, profile.PriorYearTotalTax, profile.DependentCareExpenses, profile.PriorYearAgi,
+            profile.ExpectedWages, profile.ExpectedPreTaxRetirement, profile.ExpectedSelfEmploymentProfit, profile.ExpectedOtherIncome, profile.ExpectedFederalWithholding);
         await db.SaveChangesAsync(ct);
     }
 }

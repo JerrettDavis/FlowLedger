@@ -31,8 +31,10 @@ public class TaxEngineTests
         var e = TaxEngine.Estimate(In(se: 100_000m), Nov30);
 
         e.SelfEmploymentTax.Should().Be(14_129.55m);
-        // AGI = 100,000 - 7,064.775; taxable = AGI - 16,100; 22% bracket tops it off.
-        e.IncomeTax.Should().Be(11_615.75m);
+        // AGI = 100,000 - 7,064.775; taxable before QBI = AGI - 16,100 = 76,835.225. The business income deduction is capped at 20% of that
+        // (15,367.045), leaving 61,468.18: 1,240 + 4,560 + 22% x 11,068.18.
+        e.QbiDeduction.Should().Be(15_367.05m);
+        e.IncomeTax.Should().Be(8_235m);
     }
 
     [Fact]

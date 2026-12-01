@@ -17,7 +17,9 @@ internal sealed record TaxInputs(
     decimal FederalPaidToDate,           // withholding + estimated payments already made toward federal income/SE tax
     decimal? PriorYearTotalTax = null,   // for the prior-year safe harbor
     int Age65Count = 0,                  // taxpayer and spouse aged 65+ (each adds to the standard deduction)
-    ItemizedCandidates? Candidates = null); // spend found in tax-relevant categories; used when ItemizedDeductions is 0
+    ItemizedCandidates? Candidates = null, // spend found in tax-relevant categories; used when ItemizedDeductions is 0
+    decimal DependentCareExpenses = 0,   // annual child / dependent care costs paid so a provider could work, for the care credit
+    decimal? PriorYearAgi = null);       // last year's AGI, which decides whether the 110% safe harbor applies
 
 /// <summary>Year-to-date spend in categories that can be itemized. State and local taxes are before the cap; medical is before the AGI floor.</summary>
 internal sealed record ItemizedCandidates(decimal MortgageInterest, decimal StateLocalTaxes, decimal Charity, decimal Medical);
@@ -54,18 +56,21 @@ internal sealed record TaxEstimate(
     IReadOnlyList<string> Assumptions,
     string Disclaimer,
     IReadOnlyList<TaxLine> ItemizedBreakdown,
-    decimal AdditionalStandardDeduction);
+    decimal AdditionalStandardDeduction,
+    decimal QbiDeduction,
+    decimal DependentCareCredit);
 
 /// <summary>
 /// Pure US federal individual income tax estimator (no I/O). Uses published IRS parameters from <see cref="TaxYearParameters"/>;
-/// it is an estimate for planning, not a return. Not modelled: QBI deduction, AMT, credits other than the child tax credit,
+/// it is an estimate for planning, not a return. Modelled beyond the basics: the qualified business income (QBI) deduction below the
+/// income threshold and the child and dependent care credit. Not modelled: AMT, credits other than those two and the child tax credit,
 /// above-the-line adjustments other than half of self-employment tax, and state specifics (a flat user-supplied rate is applied).
 /// </summary>
 internal static class TaxEngine
 {
     public const string Disclaimer =
         "Estimate for planning only, based on published IRS figures and the numbers you entered. Not tax advice and not a return. "
-        + "It omits the QBI deduction, AMT and most credits, so confirm with a tax professional or IRS Form 1040-ES worksheets before paying.";
+        + "It omits AMT and most credits, so confirm with a tax professional or IRS Form 1040-ES worksheets before paying.";
 
     private const decimal SeEarningsFactor = 0.9235m;
     private const decimal SeSocialSecurityRate = 0.124m;
@@ -106,15 +111,18 @@ internal static class TaxEngine
             : AutoItemized(p, i.FilingStatus, i.Candidates, agi);
         var itemizing = itemized > standard;
         var deduction = itemizing ? itemized : standard;
-        var taxable = Math.Max(0, agi - deduction);
+        var taxableBeforeQbi = Math.Max(0, agi - deduction);
+        var (qbi, qbiNote) = QbiDeduction(s, se - halfSe, taxableBeforeQbi, gains);
+        var taxable = Math.Max(0, taxableBeforeQbi - qbi);
 
         var preferential = Math.Min(gains, taxable);
         var ordinary = taxable - preferential;
         var ordinaryTax = BracketTax(s.Brackets, ordinary);
         var gainsTax = CapitalGainsTax(s, ordinary, preferential);
 
-        var childCredit = ChildCredit(p, s, i.QualifyingChildren, agi, ordinaryTax + gainsTax);
-        var incomeTax = ordinaryTax + gainsTax - childCredit;
+        var careCredit = DependentCareCredit(i, agi, ordinaryTax + gainsTax);
+        var childCredit = ChildCredit(p, s, i.QualifyingChildren, agi, ordinaryTax + gainsTax - careCredit);
+        var incomeTax = ordinaryTax + gainsTax - careCredit - childCredit;
 
         var addlMedicare = TaxYearParameters.AdditionalMedicareRate * Math.Max(0, wages + seEarnings - s.AdditionalMedicareThreshold);
         var niit = TaxYearParameters.NetInvestmentIncomeRate * Math.Min(other + gains, Math.Max(0, agi - s.NetInvestmentIncomeThreshold));
@@ -133,7 +141,7 @@ internal static class TaxEngine
 
         var lines = new List<TaxLine>
         {
-            new("Federal income tax", R(incomeTax), childCredit > 0 ? $"after a {Money(childCredit)} child tax credit" : null),
+            new("Federal income tax", R(incomeTax), CreditsNote(childCredit, careCredit, qbi)),
             new("Self-employment tax", R(seTax), seTax > 0 ? "Social Security + Medicare, both halves" : null),
             new("Additional Medicare tax", R(addlMedicare)),
             new("Net investment income tax", R(niit)),
@@ -146,12 +154,25 @@ internal static class TaxEngine
             $"Tax year {i.Year}, {i.FilingStatus}; {(itemizing ? "itemized" : "standard")} deduction of {Money(deduction)}"
                 + (itemizing ? $" (standard would be {Money(standard)})." : breakdown.Count > 0 ? $" (your itemizable categories total {Money(itemized)})." : "."),
             "Long-term gains and qualified dividends are taxed at 0/15/20% stacked on top of ordinary income.",
-            "Child tax credit is applied non-refundably and phased out above the statutory income threshold.",
+            "Child tax credit and child and dependent care credit are applied non-refundably; the child credit phases out above the statutory income threshold.",
             "Payroll tax is shown for the full picture but is assumed already withheld; it is not part of what is still due.",
         };
+        if (qbiNote is not null)
+        {
+            assumptions.Add(qbiNote);
+        }
+
+        if (careCredit > 0)
+        {
+            assumptions.Add($"Care credit uses up to {Money(CareCap(i))} of care costs at {CareRate(agi) * 100:0}%, assumes the children are under 13 and that both spouses earn at least that much. "
+                + (i.Year >= 2026 ? "2026 law raises the rate at lower incomes; this uses the 2025 schedule." : ""));
+        }
+
         if (i.PriorYearTotalTax is > 0)
         {
-            assumptions.Add("The 110% prior-year safe harbor applies when last year's AGI was over $150,000; this year's AGI is used as a stand-in.");
+            assumptions.Add(i.PriorYearAgi is null
+                ? "The 110% prior-year safe harbor applies when last year's AGI was over $150,000; enter last year's AGI in your tax profile (this year's AGI is used as a stand-in)."
+                : $"Prior-year safe harbor uses {(i.PriorYearAgi > HighIncomeThreshold ? "110%" : "100%")} of last year's tax because last year's AGI was {Money(i.PriorYearAgi.Value)}.");
         }
 
         if (i.StateRatePercent <= 0)
@@ -164,7 +185,65 @@ internal static class TaxEngine
             R(incomeTax), R(seTax), R(addlMedicare), R(niit), R(childCredit), R(fica), R(state),
             R(total), gross > 0 ? Math.Round(total / gross, 4, MidpointRounding.AwayFromZero) : 0m,
             R(federal), R(paid), R(remaining), R(required), R(Math.Max(0, required - paid)), due, lines, assumptions, Disclaimer,
-            breakdown, R(extraStandard));
+            breakdown, R(extraStandard), R(qbi), R(careCredit));
+    }
+
+    private static string? CreditsNote(decimal child, decimal care, decimal qbi)
+    {
+        var parts = new List<string>();
+        if (child > 0)
+        {
+            parts.Add($"a {Money(child)} child tax credit");
+        }
+
+        if (care > 0)
+        {
+            parts.Add($"a {Money(care)} child and dependent care credit");
+        }
+
+        if (qbi > 0)
+        {
+            parts.Add($"a {Money(qbi)} business income deduction");
+        }
+
+        return parts.Count == 0 ? null : "after " + string.Join(" and ", parts);
+    }
+
+    /// <summary>
+    /// Qualified business income deduction: 20% of net self-employment profit (after half of SE tax), capped at 20% of taxable income
+    /// excluding gains. Only applied at or below the income threshold, which is the start of the 32% bracket (the statutory threshold
+    /// matches it for every filing status); above it the wage and property limits apply and this estimate leaves the deduction out.
+    /// </summary>
+    private static (decimal Deduction, string? Note) QbiDeduction(StatusParameters s, decimal qbiIncome, decimal taxableBeforeQbi, decimal gains)
+    {
+        if (qbiIncome <= 0)
+        {
+            return (0m, null);
+        }
+
+        if (taxableBeforeQbi > s.Brackets[4].Floor)
+        {
+            return (0m, "Your income is above the threshold where the business income deduction needs wage and property limits; none is included.");
+        }
+
+        var deduction = Math.Min(0.20m * qbiIncome, 0.20m * Math.Max(0, taxableBeforeQbi - gains));
+        return (deduction, "Business income deduction is 20% of self-employment profit (assumes a qualifying trade, not a specified service business).");
+    }
+
+    private static decimal CareCap(TaxInputs i) => Math.Min(Math.Max(0, i.QualifyingChildren), 2) >= 2 ? 6_000m : 3_000m;
+
+    /// <summary>35% of care costs at low income, dropping 1 point per $2,000 of AGI over $15,000 to a 20% floor.</summary>
+    private static decimal CareRate(decimal agi) => Math.Max(0.20m, 0.35m - (Math.Ceiling(Math.Max(0, agi - 15_000m) / 2_000m) * 0.01m));
+
+    private static decimal DependentCareCredit(TaxInputs i, decimal agi, decimal taxBeforeCredits)
+    {
+        if (i.FilingStatus == FilingStatus.MarriedFilingSeparately || i.QualifyingChildren <= 0 || i.DependentCareExpenses <= 0)
+        {
+            return 0m;
+        }
+
+        var qualified = Math.Min(i.DependentCareExpenses, CareCap(i));
+        return Math.Min(qualified * CareRate(agi), Math.Max(0, taxBeforeCredits));
     }
 
     /// <summary>
@@ -259,7 +338,7 @@ internal static class TaxEngine
         TaxInputs i, decimal agi, decimal federal, decimal paid, DateOnly asOf)
     {
         var current = federal * SafeHarborCurrentYear;
-        var highIncome = agi > (i.FilingStatus == FilingStatus.MarriedFilingSeparately ? HighIncomeThreshold / 2 : HighIncomeThreshold);
+        var highIncome = (i.PriorYearAgi ?? agi) > (i.FilingStatus == FilingStatus.MarriedFilingSeparately ? HighIncomeThreshold / 2 : HighIncomeThreshold);
         var required = current;
         if (i.PriorYearTotalTax is { } prior && prior > 0)
         {

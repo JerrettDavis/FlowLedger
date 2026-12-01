@@ -186,6 +186,55 @@ public sealed class TaxServiceTests
         (await service.GetProfileAsync()).FilingStatus.Should().Be(FilingStatus.MarriedFilingJointly);
     }
 
+    private static TaxProfile Expected(decimal? withholding = 20_000m) =>
+        new(FilingStatus.MarriedFilingJointly, 0m, 1, 0, null, 6_000m, 150_000m, 200_000m, 10_000m, 5_000m, 100m, withholding);
+
+    [Fact]
+    public async Task Expected_income_in_the_profile_beats_ledger_deposits_and_a_typed_value_beats_the_profile()
+    {
+        var l = new Ledger();
+        await l.AddAsync(5_000m, TransactionDirection.Credit, "Paycheck", new DateOnly(2026, 3, 1));
+        var profiles = new FakeProfiles();
+        await profiles.SaveAsync(FakeTenantContext.DefaultTenantId, Expected());
+
+        var fromProfile = await l.Service(profiles).EstimateAsync(Blank with { FilingStatus = null });
+        fromProfile.Inputs.Wages.Should().Be(200_000m);
+        fromProfile.Inputs.PreTaxRetirement.Should().Be(10_000m);
+        fromProfile.Inputs.SelfEmploymentNetIncome.Should().Be(5_000m);
+        fromProfile.Inputs.OtherOrdinaryIncome.Should().Be(100m);
+        fromProfile.Inputs.DependentCareExpenses.Should().Be(6_000m);
+        fromProfile.Inputs.PriorYearAgi.Should().Be(150_000m);
+        fromProfile.IncomeFromLedger.Should().BeFalse();
+        fromProfile.Estimate.Assumptions.Should().Contain(a => a.Contains("tax profile's expected annual figures"));
+
+        var typed = await l.Service(profiles).EstimateAsync(Blank with { FilingStatus = null, Wages = 90_000m });
+        typed.Inputs.Wages.Should().Be(90_000m);
+        typed.Inputs.SelfEmploymentNetIncome.Should().Be(5_000m);   // still the profile's, since only wages were typed
+    }
+
+    [Fact]
+    public async Task Expected_withholding_counts_as_paid_in_proportion_to_the_year_and_silences_the_warning()
+    {
+        var l = new Ledger();
+        var profiles = new FakeProfiles();
+        await profiles.SaveAsync(FakeTenantContext.DefaultTenantId, Expected(withholding: 36_500m));
+
+        // The test clock sits on 31 Dec, so the whole year has elapsed.
+        var full = await l.Service(profiles).EstimateAsync(Blank with { FilingStatus = null });
+        full.Inputs.FederalPaidToDate.Should().Be(36_500m);
+        full.Warnings.Should().BeEmpty();
+
+        var typed = await l.Service(profiles).EstimateAsync(Blank with { FilingStatus = null, FederalPaidToDate = 1_000m });
+        typed.Inputs.FederalPaidToDate.Should().Be(1_000m);
+    }
+
+    [Theory]
+    [InlineData(2025, 2026, 1, 1, 1.0)]    // a finished year
+    [InlineData(2027, 2026, 6, 15, 0.0)]   // a future year
+    [InlineData(2026, 2026, 7, 2, 0.5)]    // day 183 of 365
+    public void Year_fraction_is_the_share_of_the_tax_year_that_has_elapsed(int year, int ty, int tm, int td, double expected) =>
+        ((double)TaxService.YearFraction(year, new DateOnly(ty, tm, td))).Should().BeApproximately(expected, 0.01);
+
     [Theory]
     [InlineData(-1, 0, 0)]
     [InlineData(21, 0, 0)]
@@ -195,5 +244,8 @@ public sealed class TaxServiceTests
         new TaxProfile(FilingStatus.Single, 25m, 0, 0, null).Validate().Should().NotBeNull();
         new TaxProfile(FilingStatus.Single, 0m, 0, 3, null).Validate().Should().NotBeNull();
         new TaxProfile(FilingStatus.Single, 5m, 2, 1, 0m).Validate().Should().BeNull();
+        new TaxProfile(FilingStatus.Single, 5m, 0, 0, null, ExpectedWages: -5m).Validate()!.Value.Field.Should().Be("expectedWages");
+        new TaxProfile(FilingStatus.Single, 5m, 0, 0, null, DependentCareExpenses: 2_000_000m).Validate()!.Value.Field.Should().Be("dependentCareExpenses");
+        new TaxProfile(FilingStatus.Single, 5m, 0, 0, null, ExpectedSelfEmploymentProfit: -4_000m).Validate().Should().BeNull();
     }
 }
