@@ -28,6 +28,22 @@ public sealed partial class FlowLedgerApiClient
         });
     }
 
+    /// <summary>Adds any default categories this account is missing (such as newly added Business ones). Existing categories are never touched; returns how many were added.</summary>
+    public async Task<int> AddMissingDefaultCategoriesAsync(CancellationToken ct = default)
+    {
+        return await ExecuteAsync("add default categories", async () =>
+        {
+            var response = await _http.PostAsync("/api/categories/defaults", null, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new ApiClientException($"Couldn't add default categories (server returned {(int)response.StatusCode}).", response.StatusCode);
+            }
+
+            var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(JsonOptions, ct);
+            return body.TryGetProperty("added", out var added) ? added.GetInt32() : 0;
+        });
+    }
+
     /// <summary>Renames/moves a category path (and everything under it) to <paramref name="newPath"/>; existing paths there are merged into. <paramref name="dryRun"/> only previews.</summary>
     public async Task<CategoryMoveResultDto> MoveCategoryAsync(string path, string newPath, bool dryRun, CancellationToken ct = default)
     {
