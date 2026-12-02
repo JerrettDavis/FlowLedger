@@ -76,9 +76,19 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
     {
         var stub = new
         {
-            payDate = "2026-12-02", frequency = "Weekly", grossYtd = 100_000, federalTaxableWagesYtd = 92_000, retirementYtd = 1_000, healthAndOtherPreTaxYtd = 7_000,
-            federalWithholdingYtd = 10_000, stateWithholdingYtd = 4_000, grossPerPeriod = 2_000, retirementPerPeriod = 100, healthAndOtherPreTaxPerPeriod = 150,
-            federalWithholdingPerPeriod = 120, stateWithholdingPerPeriod = 70,
+            payDate = "2026-12-02",
+            frequency = "Weekly",
+            grossYtd = 100_000,
+            federalTaxableWagesYtd = 92_000,
+            retirementYtd = 1_000,
+            healthAndOtherPreTaxYtd = 7_000,
+            federalWithholdingYtd = 10_000,
+            stateWithholdingYtd = 4_000,
+            grossPerPeriod = 2_000,
+            retirementPerPeriod = 100,
+            healthAndOtherPreTaxPerPeriod = 150,
+            federalWithholdingPerPeriod = 120,
+            stateWithholdingPerPeriod = 70,
         };
         var ok = await _client.PostAsJsonAsync("/api/tax/paystub-projection", stub);
         ok.StatusCode.Should().Be(HttpStatusCode.OK);

@@ -54,7 +54,10 @@ public class PayStubProjectorTests
     {
         var r = Stub(new DateOnly(2026, 12, 2)) with
         {
-            ExtraGrossExpected = 5_000m, OtherHouseholdWages = 60_000m, OtherHouseholdPreTax = 3_000m, OtherHouseholdFederalWithholding = 6_000m,
+            ExtraGrossExpected = 5_000m,
+            OtherHouseholdWages = 60_000m,
+            OtherHouseholdPreTax = 3_000m,
+            OtherHouseholdFederalWithholding = 6_000m,
         };
 
         var p = PayStubProjector.Project(r);
