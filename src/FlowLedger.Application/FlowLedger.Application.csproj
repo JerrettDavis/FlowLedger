@@ -16,6 +16,7 @@
     <InternalsVisibleTo Include="FlowLedger.Infrastructure.Tests" />
     <InternalsVisibleTo Include="FlowLedger.Bdd.Tests" />
     <InternalsVisibleTo Include="FlowLedger.Api.Tests" />
+    <InternalsVisibleTo Include="FlowLedger.Architecture.Tests" />
     <InternalsVisibleTo Include="FlowLedger.Worker.Tests" />
   </ItemGroup>
 
