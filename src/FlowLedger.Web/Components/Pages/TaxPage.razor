@@ -130,6 +130,13 @@
                 @if (e.Itemizing) { <span>Itemizing beats the standard deduction; deduction used: @Format.Money(e.Deduction)</span> }
                 else { <span>Itemizable total is below the standard deduction, so the standard deduction applies.</span> }
             </MudText>
+            @if (ded.BusinessExpenses > 0)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mt-2" data-testid="tax-business-hint">
+                    @Format.Money(ded.BusinessExpenses) of business spending is categorized under Business. It is not subtracted automatically, because the profit in your tax profile
+                    may already be net of it. If it is not, enter it under Additional business expenses and re-estimate. Only costs of the business itself are deductible.
+                </MudAlert>
+            }
             @foreach (var l in e.ItemizedBreakdown ?? [])
             {
                 <MudText Class="fl-num fl-muted">@l.Label: @Format.Money(l.Amount)@(l.Note is null ? "" : " — " + l.Note)</MudText>
@@ -195,7 +202,7 @@
     private static string KindLabel(string kind) => kind switch
     {
         "MortgageInterest" => "mortgage interest", "PropertyTax" => "property tax", "StateLocalIncomeTax" => "state/local tax",
-        "SalesTax" => "sales tax", "Charity" => "charity", "Medical" => "medical", _ => kind,
+        "SalesTax" => "sales tax", "Charity" => "charity", "Medical" => "medical", "BusinessExpense" => "business expense", _ => kind,
     };
 
     protected override async Task OnInitializedAsync()

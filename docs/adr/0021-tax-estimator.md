@@ -70,3 +70,8 @@ liability.
 - Savings are not a rule of thumb: each idea re-runs `TaxEngine` with the change and reports the drop in federal plus rough state tax. Ideas under $50 are dropped; the payment idea sorts first, then by savings.
 - Only the current tax year gets suggestions (a finished year cannot be acted on, a future year has no income to react to).
 - Limits used (401(k) $23,500 / $24,500, dependent care FSA $5,000 / $7,500) are public IRS figures; the 2026 ones are from the November 2025 notices and were not re-read from IRS text. The pre-tax retirement amount in the profile can include health premiums, so 401(k) room is understated rather than overstated.
+
+## Addendum: business categories
+
+- Mint is the baseline, not the limit. `DefaultCategories.Extended` adds FlowLedger-native `Business/...` defaults (Financial Advice, Professional Fees, Software & Subscriptions, Equipment, Travel, Meals, Contract Labor, Insurance, Marketing, Home Office). Seeding is additive, so existing tenants get them from Categories > restore defaults; users can still create any category of their own.
+- The estimate treats any category whose path starts with `Business/` or `Business Services/` (including user-created ones) as business spend and returns the year-to-date total as `deductions.businessExpenses`. It is shown as a hint and is not subtracted automatically, because the profit in a tax profile may already be net of those costs; the person confirms by entering it as additional business expenses.

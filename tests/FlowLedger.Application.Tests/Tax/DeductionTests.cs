@@ -27,8 +27,22 @@ public class DeductionTests
     [InlineData("Taxes/Federal Tax", "None")]
     [InlineData("Food/Groceries", "None")]
     [InlineData("Uncategorized", "None")]
+    [InlineData("Business/Financial Advice", "BusinessExpense")]
+    [InlineData("Business/Anything The User Creates", "BusinessExpense")]
+    [InlineData("Business Services/Legal", "BusinessExpense")]
+    [InlineData("Businesslike/Thing", "None")]
     public void Categories_map_to_the_deduction_they_can_support(string path, string expected) =>
         DeductionEstimator.Classify(path).ToString().Should().Be(expected);
+
+    [Fact]
+    public void Business_spend_is_totaled_separately_and_never_feeds_itemized_deductions()
+    {
+        var e = DeductionEstimator.Estimate([("Business/Financial Advice", 6_000m), ("Business Services/Legal", 250.5m), ("Business/Meals", -40m), ("Food/Groceries", 99m)]);
+
+        e.BusinessExpenses.Should().Be(6_250.5m);
+        e.Sources.Should().OnlyContain(s => s.Kind == "BusinessExpense");
+        e.Candidates.Should().Be(new ItemizedCandidates(0, 0, 0, 0));
+    }
 
     [Fact]
     public void Estimate_sums_by_kind_and_ignores_sales_tax_when_income_tax_was_paid()

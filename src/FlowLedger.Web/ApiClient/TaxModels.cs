@@ -27,7 +27,7 @@ public sealed record DeductionSourceDto(string Kind, string CategoryPath, decima
 
 public sealed record ItemizedCandidatesDto(decimal MortgageInterest, decimal StateLocalTaxes, decimal Charity, decimal Medical);
 
-public sealed record DeductionEstimateDto(List<DeductionSourceDto> Sources, ItemizedCandidatesDto Candidates);
+public sealed record DeductionEstimateDto(List<DeductionSourceDto> Sources, ItemizedCandidatesDto Candidates, decimal BusinessExpenses = 0);
 
 /// <summary>One planning idea (a payment, a contribution, a purchase to time) with the tax it would likely save.</summary>
 public sealed record TaxSuggestionDto(string Kind, string Title, string Detail, decimal? Amount = null, decimal? EstimatedSavings = null, DateOnly? By = null);
