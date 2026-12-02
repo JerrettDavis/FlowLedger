@@ -1,0 +1,255 @@
+using System.Net.Mail;
+using System.Text;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
+
+namespace FlowLedger.Identity;
+
+/// <summary>Issuer string for local accounts in the ledger's <c>(issuer, subject)</c> identity mapping. Permanent: changing it orphans every local login.</summary>
+internal static class LocalIdentityConstants
+{
+    public const string Issuer = "flowledger-local";
+}
+
+/// <summary>What the Web app needs from a local account to build the signed-in principal. The subject is the random account GUID, never the email.</summary>
+internal sealed record LocalIdentity(Guid Subject, string Email, bool EmailVerified, string? DisplayName);
+
+internal enum RegisterOutcome
+{
+    /// <summary>Always returned for a syntactically valid request with an acceptable password, whether or not the address already has an account (no enumeration).</summary>
+    Accepted,
+    InvalidEmail,
+    InvalidPassword,
+}
+
+internal sealed record RegisterResult(RegisterOutcome Outcome, IReadOnlyList<string> Errors);
+
+internal enum LoginOutcome
+{
+    Succeeded,
+    InvalidCredentials,
+    LockedOut,
+    EmailNotConfirmed,
+}
+
+internal sealed record LoginResult(LoginOutcome Outcome, LocalIdentity? Identity);
+
+internal enum ResetOutcome
+{
+    Succeeded,
+    InvalidToken,
+    InvalidPassword,
+}
+
+internal sealed record ResetResult(ResetOutcome Outcome, IReadOnlyList<string> Errors);
+
+/// <summary>
+/// Local email + password accounts: register, confirm email, login with lockout, forgot / reset. It never issues a cookie: the Web app turns a
+/// successful <see cref="LocalIdentity"/> into a principal on the shared cookie scheme after resolving the ledger tenant.
+/// </summary>
+internal sealed class LocalAccountService(
+    UserManager<ApplicationUser> users,
+    IAccountEmailSender email,
+    IOptions<SignupOptions> options)
+{
+    public const int MaxEmailLength = 254;
+    public const int MaxDisplayNameLength = 200;
+
+    public async Task<RegisterResult> RegisterAsync(string? emailAddress, string? password, string? displayName, Uri publicBase, CancellationToken ct = default)
+    {
+        var address = NormalizeEmail(emailAddress);
+        if (address is null)
+        {
+            return new RegisterResult(RegisterOutcome.InvalidEmail, ["Enter a valid email address."]);
+        }
+
+        var user = new ApplicationUser
+        {
+            UserName = address,
+            Email = address,
+            DisplayName = Clean(displayName, MaxDisplayNameLength),
+        };
+
+        // Validate the password first so a weak password is reported the same way for new and existing addresses.
+        foreach (var validator in users.PasswordValidators)
+        {
+            var verdict = await validator.ValidateAsync(users, user, password);
+            if (!verdict.Succeeded)
+            {
+                return new RegisterResult(RegisterOutcome.InvalidPassword, verdict.Errors.Select(e => e.Description).ToList());
+            }
+        }
+
+        if (string.IsNullOrEmpty(password))
+        {
+            return new RegisterResult(RegisterOutcome.InvalidPassword, ["Enter a password."]);
+        }
+
+        // Invite mode: an address that is not invited gets the same "check your email" answer but nothing is created or sent.
+        if (options.Value.Mode == FlowLedger.ServiceDefaults.PublicSignupMode.Invite && !options.Value.IsInvited(address))
+        {
+            return new RegisterResult(RegisterOutcome.Accepted, []);
+        }
+
+        var existing = await users.FindByEmailAsync(address);
+        if (existing is not null)
+        {
+            // Same answer as a new account. An unconfirmed address gets a fresh link; a confirmed one gets nothing (the owner can use "forgot password").
+            if (!existing.EmailConfirmed)
+            {
+                await SendConfirmationAsync(existing, publicBase, ct);
+            }
+
+            return new RegisterResult(RegisterOutcome.Accepted, []);
+        }
+
+        var created = await users.CreateAsync(user, password);
+        if (!created.Succeeded)
+        {
+            // A concurrent registration of the same address loses the unique-email race: still the generic answer.
+            if (created.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
+            {
+                return new RegisterResult(RegisterOutcome.Accepted, []);
+            }
+
+            return new RegisterResult(RegisterOutcome.InvalidPassword, created.Errors.Select(e => e.Description).ToList());
+        }
+
+        await SendConfirmationAsync(user, publicBase, ct);
+        return new RegisterResult(RegisterOutcome.Accepted, []);
+    }
+
+    public async Task<bool> ConfirmEmailAsync(Guid userId, string? token, CancellationToken ct = default)
+    {
+        var user = await users.FindByIdAsync(userId.ToString());
+        var raw = DecodeToken(token);
+        if (user is null || raw is null)
+        {
+            return false;
+        }
+
+        ct.ThrowIfCancellationRequested();
+        return (await users.ConfirmEmailAsync(user, raw)).Succeeded;
+    }
+
+    public async Task<LoginResult> LoginAsync(string? emailAddress, string? password)
+    {
+        var address = NormalizeEmail(emailAddress);
+        var user = address is null ? null : await users.FindByEmailAsync(address);
+        if (user is null || string.IsNullOrEmpty(password))
+        {
+            return new LoginResult(LoginOutcome.InvalidCredentials, null);
+        }
+
+        if (await users.IsLockedOutAsync(user))
+        {
+            return new LoginResult(LoginOutcome.LockedOut, null);
+        }
+
+        if (!await users.CheckPasswordAsync(user, password))
+        {
+            await users.AccessFailedAsync(user); // counts towards lockout; may lock the account right now
+            return await users.IsLockedOutAsync(user)
+                ? new LoginResult(LoginOutcome.LockedOut, null)
+                : new LoginResult(LoginOutcome.InvalidCredentials, null);
+        }
+
+        // Only someone who knows the password learns the account is unconfirmed.
+        if (!user.EmailConfirmed)
+        {
+            return new LoginResult(LoginOutcome.EmailNotConfirmed, null);
+        }
+
+        await users.ResetAccessFailedCountAsync(user);
+        return new LoginResult(LoginOutcome.Succeeded, new LocalIdentity(user.Id, user.Email!, EmailVerified: true, user.DisplayName));
+    }
+
+    /// <summary>Sends a reset link when the address has a confirmed account. Returns nothing, so the response cannot reveal whether it does.</summary>
+    public async Task RequestPasswordResetAsync(string? emailAddress, Uri publicBase, CancellationToken ct = default)
+    {
+        var address = NormalizeEmail(emailAddress);
+        var user = address is null ? null : await users.FindByEmailAsync(address);
+        if (user is null || !user.EmailConfirmed)
+        {
+            return;
+        }
+
+        var token = EncodeToken(await users.GeneratePasswordResetTokenAsync(user));
+        await email.SendPasswordResetAsync(user.Email!, Link(publicBase, "/auth/reset-password", user.Id, token), ct);
+    }
+
+    public async Task<ResetResult> ResetPasswordAsync(Guid userId, string? token, string? newPassword)
+    {
+        var user = await users.FindByIdAsync(userId.ToString());
+        var raw = DecodeToken(token);
+        if (user is null || raw is null)
+        {
+            return new ResetResult(ResetOutcome.InvalidToken, ["This reset link is invalid or has expired."]);
+        }
+
+        var result = await users.ResetPasswordAsync(user, raw, newPassword ?? string.Empty);
+        if (result.Succeeded)
+        {
+            await users.SetLockoutEndDateAsync(user, null);
+            await users.ResetAccessFailedCountAsync(user);
+            return new ResetResult(ResetOutcome.Succeeded, []);
+        }
+
+        return result.Errors.Any(e => e.Code == "InvalidToken")
+            ? new ResetResult(ResetOutcome.InvalidToken, ["This reset link is invalid or has expired."])
+            : new ResetResult(ResetOutcome.InvalidPassword, result.Errors.Select(e => e.Description).ToList());
+    }
+
+    private async Task SendConfirmationAsync(ApplicationUser user, Uri publicBase, CancellationToken ct)
+    {
+        var token = EncodeToken(await users.GenerateEmailConfirmationTokenAsync(user));
+        await email.SendConfirmationAsync(user.Email!, Link(publicBase, "/auth/confirm-email", user.Id, token), ct);
+    }
+
+    internal static Uri Link(Uri publicBase, string path, Guid userId, string token) =>
+        new(publicBase, $"{path}?uid={userId:D}&token={Uri.EscapeDataString(token)}");
+
+    internal static string EncodeToken(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+
+    internal static string? DecodeToken(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token));
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Trimmed, bounded, syntactically valid address, or null.</summary>
+    internal static string? NormalizeEmail(string? value)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed) || trimmed.Length > MaxEmailLength || !MailAddress.TryCreate(trimmed, out var parsed) || parsed.Address != trimmed)
+        {
+            return null;
+        }
+
+        return trimmed;
+    }
+
+    private static string? Clean(string? value, int max)
+    {
+        var trimmed = value?.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+            return null;
+        }
+
+        var clean = new string(trimmed.Where(c => !char.IsControl(c)).ToArray());
+        return clean.Length > max ? clean[..max] : clean;
+    }
+}

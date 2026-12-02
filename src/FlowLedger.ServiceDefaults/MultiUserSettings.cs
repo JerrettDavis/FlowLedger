@@ -50,6 +50,13 @@ public static partial class MultiUserSettings
     public static bool OidcEnabled(IConfiguration cfg) =>
         !string.IsNullOrWhiteSpace(cfg["Auth:Oidc:Authority"]) && !string.IsNullOrWhiteSpace(cfg["Auth:Oidc:ClientId"]);
 
+    /// <summary>
+    /// True when users sign in at all: the OIDC provider is configured OR FlowLedger's own sign-up (<c>Signup:Mode</c> not Closed) is on. Anything that
+    /// protects a multi-user deployment (signed tenant assertion, household-tenant checks) keys off this, not off OIDC alone, so local-only installs
+    /// get the same guarantees. With <c>Signup:Mode</c> unset it equals <see cref="OidcEnabled"/>.
+    /// </summary>
+    public static bool SignInEnabled(IConfiguration cfg) => OidcEnabled(cfg) || PublicSignup.Enabled(cfg);
+
     public static bool HasAllowlist(IConfiguration cfg) =>
         Values(cfg, "Auth:Oidc:AllowedEmails").Any() || Values(cfg, "Auth:Oidc:AllowedEmailDomains").Any();
 
@@ -108,7 +115,7 @@ public static partial class MultiUserSettings
     public static bool RequireSignedTenant(IConfiguration cfg, IHostEnvironment env) =>
         bool.TryParse(cfg[RequireSignedTenantKey], out var explicitValue)
             ? explicitValue
-            : !env.IsDevelopment() && OidcEnabled(cfg);
+            : !env.IsDevelopment() && SignInEnabled(cfg);
 
     /// <summary>Effective household tenant id as configured (same precedence as <c>TenancySettings.Legacy</c>).</summary>
     public static Guid ConfiguredLegacyTenant(IConfiguration cfg)
@@ -135,12 +142,16 @@ public static partial class MultiUserSettings
     {
         // An explicit Api:RequireSignedTenant=true without a key must fail even when this host does not know OIDC is on.
         ValidateSigning(cfg, env, logger);
-        if (!OidcEnabled(cfg))
+        if (!SignInEnabled(cfg))
         {
             return;
         }
 
-        ValidateSignUp(cfg, env, logger);
+        if (OidcEnabled(cfg))
+        {
+            ValidateSignUp(cfg, env, logger);
+        }
+
         ValidateHouseholdTenant(cfg, env, logger);
     }
 
@@ -189,7 +200,7 @@ public static partial class MultiUserSettings
                     $"`openssl rand -hex 32`). To keep the old unsigned behaviour deliberately set {RequireSignedTenantKey}=false (not recommended).");
             }
         }
-        else if (OidcEnabled(cfg) && !env.IsDevelopment())
+        else if (SignInEnabled(cfg) && !env.IsDevelopment())
         {
             LogSigningNotRequired(logger);
         }

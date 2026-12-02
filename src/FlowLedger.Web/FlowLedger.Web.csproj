@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FlowLedger.Contracts\FlowLedger.Contracts.csproj" />
+    <ProjectReference Include="..\FlowLedger.Identity\FlowLedger.Identity.csproj" />
     <ProjectReference Include="..\FlowLedger.ServiceDefaults\FlowLedger.ServiceDefaults.csproj" />
   </ItemGroup>
 

@@ -32,6 +32,20 @@
   </ItemGroup>
 
   <!-- ============================================================
+       Identity / social sign-in (ADR 0022, FlowLedger.Identity)
+  ============================================================ -->
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.Facebook" Version="10.0.15" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.MicrosoftAccount" Version="10.0.15" />
+    <!-- Community aspnet-contrib providers (net10.0 builds, actively released). Apple and X are config-gated like the first-party ones. -->
+    <PackageVersion Include="AspNet.Security.OAuth.Apple" Version="10.1.0" />
+    <PackageVersion Include="AspNet.Security.OAuth.Twitter" Version="10.1.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.15" />
+  </ItemGroup>
+
+  <!-- ============================================================
        MudBlazor
   ============================================================ -->
   <ItemGroup>
