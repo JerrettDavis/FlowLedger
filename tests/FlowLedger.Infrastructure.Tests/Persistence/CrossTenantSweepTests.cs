@@ -404,7 +404,7 @@ public sealed class CrossTenantSweepTests(IntegrationTestFixture fixture, ITestO
 
         bleeds.Should().BeEmpty("no store method may expose or change another tenant's rows");
         swept.Count.Should().BeGreaterThanOrEqualTo(20, $"the sweep must keep covering the stores (not constructible: {string.Join(", ", unconstructible)})");
-        positiveControls.Count.Should().BeGreaterThanOrEqualTo(15, "the sweep must be able to see tenant data through the stores it checks, or an empty result proves nothing");
+        positiveControls.Count.Should().BeGreaterThanOrEqualTo(25, "the sweep must be able to see tenant data through the stores it checks, or an empty result proves nothing");
     }
 
     private static bool Supplies(Type t) =>
