@@ -50,7 +50,7 @@ public class TaxSuggestionsTests
     [Fact]
     public void Owing_suggests_extra_weekly_withholding_over_the_weeks_left()
     {
-        var s = For(In(paid: 5_000m, prior: 1_000m));
+        var s = For(In(paid: 5_000m, prior: 1_000m), new DateOnly(2026, 10, 1));
 
         var w = s.Single(x => x.Kind == "Withholding");
         w.Title.Should().Contain("Raise paycheck withholding");
@@ -60,10 +60,14 @@ public class TaxSuggestionsTests
     [Fact]
     public void A_big_refund_suggests_lowering_withholding()
     {
-        var s = For(In(paid: 60_000m));
+        var s = For(In(paid: 60_000m), new DateOnly(2026, 10, 1));
 
         s.Should().Contain(x => x.Kind == "Withholding" && x.Title.Contains("refund"));
     }
+
+    [Fact]
+    public void No_withholding_idea_in_the_last_eight_weeks_of_the_year() =>
+        For(In(paid: 5_000m, prior: 1_000m)).Should().NotContain(x => x.Kind == "Withholding");
 
     [Fact]
     public void Retirement_idea_has_savings_that_match_a_rerun_of_the_estimate()
