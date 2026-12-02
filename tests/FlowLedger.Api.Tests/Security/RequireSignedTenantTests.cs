@@ -61,13 +61,24 @@ public sealed class RequireSignedTenantTests(FailClosedApiFactory factory) : IAs
     }
 
     [Fact]
-    public void Explicit_opt_out_lets_the_legacy_unsigned_setup_start()
+    public void Explicit_opt_out_is_refused_when_oidc_is_on_outside_development()
     {
+        // #271: the signed tenant assertion is mandatory in multi-user mode; there is no unsigned escape hatch any more.
         using var host = Host([.. Oidc, (MultiUserSettings.RequireSignedTenantKey, "false"), ("Auth:SignUp:Mode", "Closed")]);
 
         var act = () => host.CreateClient();
 
-        act.Should().NotThrow();
+        act.Should().Throw<InvalidOperationException>().WithMessage("*RequireSignedTenant=false is not allowed*");
+    }
+
+    [Fact]
+    public void Explicit_opt_out_is_refused_even_with_a_signing_key_configured()
+    {
+        using var host = Host([.. Oidc, ("Api:TenantSigningKey", SigningKey), (MultiUserSettings.RequireSignedTenantKey, "false"), ("Auth:SignUp:Mode", "Closed")]);
+
+        var act = () => host.CreateClient();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*RequireSignedTenant=false is not allowed*");
     }
 
     [Fact]
