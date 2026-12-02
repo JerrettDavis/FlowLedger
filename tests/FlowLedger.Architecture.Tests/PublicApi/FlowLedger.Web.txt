@@ -203,6 +203,7 @@ sealed class FlowLedger.Web.ApiClient.TaxInputsDto
 sealed class FlowLedger.Web.ApiClient.TaxLineDto
 sealed class FlowLedger.Web.ApiClient.TaxProfileDto
 sealed class FlowLedger.Web.ApiClient.TaxRequestDto
+sealed class FlowLedger.Web.ApiClient.TaxSuggestionDto
 sealed class FlowLedger.Web.ApiClient.TrajectoryPointDto
 sealed class FlowLedger.Web.ApiClient.TransactionColumnFilter
 sealed class FlowLedger.Web.ApiClient.TransactionPage

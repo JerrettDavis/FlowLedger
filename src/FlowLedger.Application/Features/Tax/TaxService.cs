@@ -30,7 +30,7 @@ internal sealed record LedgerTaxFacts(
 
 internal sealed record TaxEstimateResponse(
     TaxEstimate Estimate, LedgerTaxFacts Ledger, TaxInputs Inputs, bool IncomeFromLedger, IReadOnlyList<string> Warnings, IReadOnlyList<int> SupportedYears,
-    TaxProfile Profile, DeductionEstimate Deductions, bool ProfileSaved);
+    TaxProfile Profile, DeductionEstimate Deductions, bool ProfileSaved, IReadOnlyList<TaxSuggestion> Suggestions);
 
 /// <summary>Reads the ledger for a tax year, fills in whatever the caller left blank, and runs <see cref="TaxEngine"/>.</summary>
 internal sealed class TaxService(
@@ -91,7 +91,7 @@ internal sealed class TaxService(
                 + "under 'Federal withholding + estimated payments so far'; otherwise the amount still due and the quarterly payments are overstated.");
         }
 
-        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings, SupportedYears, profile, deductions, saved is not null);
+        return new TaxEstimateResponse(estimate, facts, inputs, !hasIncomeInput, warnings, SupportedYears, profile, deductions, saved is not null, TaxSuggestions.Build(inputs, estimate, today));
     }
 
     /// <summary>Share of the tax year that has elapsed: 1 for a finished year, 0 for a future one.</summary>

@@ -39,6 +39,8 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
          "ledger":{"year":2026,"asOf":"2026-11-30","incomeToDate":91000,"projectedIncome":100000,"federalTaxPaid":5000,"stateTaxPaid":0,"transactionsRead":40},
          "inputs":{"wages":100000,"selfEmploymentNetIncome":0,"federalPaidToDate":5000},"incomeFromLedger":true,"warnings":["No federal tax payments found."],"supportedYears":[2025,2026],
          "profile":{"filingStatus":"HeadOfHousehold","stateRatePercent":4.5,"qualifyingChildren":2,"age65Count":1,"priorYearTotalTax":null},"profileSaved":true,
+         "suggestions":[{"kind":"Payment","title":"Make an estimated payment of $6,853 by Jan 15","detail":"You still need $6,853 to reach the safe harbor.","amount":6853,"estimatedSavings":null,"by":"2027-01-15"},
+          {"kind":"Retirement","title":"Consider $5,000 more into a 401(k) or other pre-tax plan","detail":"Each pre-tax dollar saves about 26.5% in tax.","amount":5000,"estimatedSavings":1325,"by":"2026-12-31"}],
          "deductions":{"sources":[{"kind":"Charity","categoryPath":"Giving/Church Donations","amount":1500}],"candidates":{"mortgageInterest":0,"stateLocalTaxes":0,"charity":1500,"medical":0}}}
         """;
 
@@ -51,6 +53,16 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
             new HttpClient(_handler) { BaseAddress = new Uri("http://localhost") }, NullLogger<FlowLedgerApiClient>.Instance));
         JSInterop.Mode = JSRuntimeMode.Loose;
         return Render<TaxPage>();
+    }
+
+    [Fact]
+    public void Shows_suggestions_with_estimated_savings()
+    {
+        var cut = RenderPage();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=tax-suggestions]"));
+        cut.FindAll("[data-testid=tax-suggestion]").Should().HaveCount(2);
+        cut.Markup.Should().Contain("Make an estimated payment of $6,853 by Jan 15").And.Contain("Could save about $1,325.00");
     }
 
     [Fact]
