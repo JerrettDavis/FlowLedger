@@ -40,7 +40,7 @@ public sealed record TaxEstimateResponseDto(
 public sealed record TaxRequestDto(
     int? Year, string? FilingStatus, decimal? Wages, decimal? PreTaxRetirement, decimal? SelfEmploymentNetIncome, decimal? OtherOrdinaryIncome,
     decimal? LongTermCapitalGains, decimal? ItemizedDeductions, int? QualifyingChildren, decimal? StateRatePercent, decimal? FederalPaidToDate,
-    decimal? PriorYearTotalTax);
+    decimal? PriorYearTotalTax, decimal? BusinessExpenses = null);
 
 /// <summary>One pay stub's year-to-date and per-paycheck figures. Sent for a projection and never stored.</summary>
 public sealed record PayStubRequestDto(
