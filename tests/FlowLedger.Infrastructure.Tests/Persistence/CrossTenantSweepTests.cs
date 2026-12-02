@@ -78,7 +78,7 @@ public sealed class CrossTenantSweepTests(IntegrationTestFixture fixture, ITestO
             seed.Amount = seed.Preferred;
             var guidsBefore = seed.Guids.ToDictionary(kv => kv.Key, kv => kv.Value.Count);
             var textsBefore = seed.Texts.Count;
-          retry:
+        retry:
             var columns = new List<(string Name, object Value, string? ColumnType)>();
             foreach (var type in model.GetEntityTypes().Where(e => e.GetTableName() == table && e.GetSchema() == schema))
             {
