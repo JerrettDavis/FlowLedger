@@ -58,6 +58,39 @@ else
                                  Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment" HelperText="@field.Help"
                                  Error="@_feedback.Has(field.Key)" ErrorText="@_feedback.For(field.Key)" aria-label="@field.Label" />
             }
+            <MudExpansionPanels Class="mt-2">
+                <MudExpansionPanel Text="Fill expected income from a pay stub">
+                    <MudText Typo="Typo.caption" Class="fl-muted mb-2">
+                        Type the figures from your latest pay stub (the year-to-date column and one regular paycheck). They are projected to the end of the year and are not stored;
+                        only the three figures you choose to use are saved, with the profile.
+                    </MudText>
+                    <div class="d-flex flex-column gap-2">
+                        <MudDatePicker @bind-Date="_stubDate" Label="Pay date of this stub" Margin="Margin.Dense" aria-label="Pay date of this stub" />
+                        <MudSelect T="string" @bind-Value="_stubFrequency" Label="Pay frequency" Margin="Margin.Dense" aria-label="Pay frequency">
+                            <MudSelectItem T="string" Value="@("Weekly")">Weekly</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("BiWeekly")">Every two weeks</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("SemiMonthly")">Twice a month</MudSelectItem>
+                            <MudSelectItem T="string" Value="@("Monthly")">Monthly</MudSelectItem>
+                        </MudSelect>
+                        @foreach (var f in StubFields)
+                        {
+                            var key = f.Key;
+                            <MudNumericField T="decimal" Value="@_stub[key]" ValueChanged="@(v => _stub[key] = v)" Label="@f.Label" Margin="Margin.Dense" Format="@Format.MoneyInputFormat"
+                                             Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment" HelperText="@f.Help" aria-label="@f.Label" />
+                        }
+                        <MudButton Variant="Variant.Outlined" OnClick="ProjectStub" Disabled="_busy || _stubDate is null" aria-label="Project from pay stub">Project to year end</MudButton>
+                        @if (_projection is { } pr)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true" role="status">
+                                @pr.PaychecksRemaining more paycheck(s) this year. Projected: gross @Format.Money(pr.ProjectedGross), federal taxable wages @Format.Money(pr.ProjectedFederalTaxableWages),
+                                federal withholding @Format.Money(pr.ProjectedFederalWithholding), state withholding @Format.Money(pr.ProjectedStateWithholding).
+                                <ul>@foreach (var n in pr.Notes) { <li>@n</li> }</ul>
+                            </MudAlert>
+                            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UseProjection" aria-label="Use projected figures">Use these figures in the profile</MudButton>
+                        }
+                    </div>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
             <MudText Typo="Typo.subtitle2" Class="mt-2">Last year's return</MudText>
             <MudNumericField T="decimal?" @bind-Value="_prior" Label="Last year's total federal tax" Min="0" Margin="Margin.Dense" Format="@Format.MoneyInputFormat"
                              Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment"
@@ -98,6 +131,62 @@ else
         new("expectedFederalWithholding", "Federal tax withheld over a full year", () => _expWithholding, v => _expWithholding = v, "W-2 box 2, both jobs. Counted as paid in proportion to the year elapsed"),
     ];
     private readonly FormFeedback _feedback = new();
+    private DateTime? _stubDate;
+    private string _stubFrequency = "Weekly";
+    private PayStubProjectionDto? _projection;
+    private readonly Dictionary<string, decimal> _stub = StubFields.ToDictionary(f => f.Key, _ => 0m);
+
+    private sealed record StubField(string Key, string Label, string? Help = null);
+
+    private static readonly StubField[] StubFields =
+    [
+        new("grossYtd", "Gross pay, year to date"),
+        new("federalTaxableWagesYtd", "Federal taxable earnings, year to date", "The 'taxable earnings' line for federal withholding"),
+        new("retirementYtd", "401(k) / HSA contributions, year to date"),
+        new("healthAndOtherPreTaxYtd", "Health and other pre-tax benefits, year to date", "Insurance premiums and similar pre-tax deductions"),
+        new("federalWithholdingYtd", "Federal withholding, year to date"),
+        new("stateWithholdingYtd", "State withholding, year to date"),
+        new("grossPerPeriod", "Gross per regular paycheck", "Leave bonuses out"),
+        new("retirementPerPeriod", "401(k) / HSA per paycheck"),
+        new("healthAndOtherPreTaxPerPeriod", "Health and other pre-tax per paycheck"),
+        new("federalWithholdingPerPeriod", "Federal withholding per paycheck"),
+        new("stateWithholdingPerPeriod", "State withholding per paycheck"),
+        new("extraGrossExpected", "Bonuses still expected this year"),
+        new("otherHouseholdWages", "Other household gross wages for the year", "A spouse's or second job"),
+        new("otherHouseholdPreTax", "Other household pre-tax deductions for the year"),
+        new("otherHouseholdFederalWithholding", "Other household federal withholding for the year"),
+    ];
+
+    private async Task ProjectStub()
+    {
+        _busy = true;
+        try
+        {
+            decimal V(string k) => _stub[k];
+            _projection = await ApiClient.ProjectPayStubAsync(new FlowLedger.Web.ApiClient.PayStubRequestDto(
+                DateOnly.FromDateTime(_stubDate!.Value), _stubFrequency, V("grossYtd"), V("federalTaxableWagesYtd"), V("retirementYtd"), V("healthAndOtherPreTaxYtd"),
+                V("federalWithholdingYtd"), V("stateWithholdingYtd"), V("grossPerPeriod"), V("retirementPerPeriod"), V("healthAndOtherPreTaxPerPeriod"),
+                V("federalWithholdingPerPeriod"), V("stateWithholdingPerPeriod"), V("extraGrossExpected"), V("otherHouseholdWages"), V("otherHouseholdPreTax"),
+                V("otherHouseholdFederalWithholding")));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void UseProjection()
+    {
+        if (_projection is { } p)
+        {
+            (_expWages, _expRetirement, _expWithholding) = (p.Suggested.ExpectedWages, p.Suggested.ExpectedPreTaxRetirement, p.Suggested.ExpectedFederalWithholding);
+            Snackbar.Add("Income figures filled in. Review them, then Save.", Severity.Info);
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {

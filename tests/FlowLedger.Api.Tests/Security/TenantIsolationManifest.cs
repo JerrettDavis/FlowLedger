@@ -181,6 +181,7 @@ internal static class TenantIsolationManifest
         ["POST /api/strategies/simulate/refinance"] = Global("pure calculation on the request body"),
         ["POST /api/sync"] = Written(),
         ["POST /api/tax/estimate"] = Written(),
+        ["POST /api/tax/paystub-projection"] = Global("stateless projection of the posted figures; reads and writes nothing"),
         ["PUT /api/tax/profile"] = Written(),
         ["POST /api/transactions"] = Written(),
         ["POST /api/transactions/bulk-category"] = Written(),

@@ -72,6 +72,27 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
     }
 
     [Fact]
+    public async Task Paystub_projection_suggests_profile_income_and_rejects_bad_input()
+    {
+        var stub = new
+        {
+            payDate = "2026-12-02", frequency = "Weekly", grossYtd = 100_000, federalTaxableWagesYtd = 92_000, retirementYtd = 1_000, healthAndOtherPreTaxYtd = 7_000,
+            federalWithholdingYtd = 10_000, stateWithholdingYtd = 4_000, grossPerPeriod = 2_000, retirementPerPeriod = 100, healthAndOtherPreTaxPerPeriod = 150,
+            federalWithholdingPerPeriod = 120, stateWithholdingPerPeriod = 70,
+        };
+        var ok = await _client.PostAsJsonAsync("/api/tax/paystub-projection", stub);
+        ok.StatusCode.Should().Be(HttpStatusCode.OK);
+        using var doc = JsonDocument.Parse(await ok.Content.ReadAsStringAsync());
+        doc.RootElement.GetProperty("paychecksRemaining").GetInt32().Should().Be(4);
+        var suggested = doc.RootElement.GetProperty("suggested");
+        suggested.GetProperty("expectedWages").GetDecimal().Should().Be(108_000m);
+        suggested.GetProperty("expectedFederalWithholding").GetDecimal().Should().Be(10_480m);
+
+        var bad = await _client.PostAsJsonAsync("/api/tax/paystub-projection", new { stub.payDate, frequency = "Weekly", grossYtd = -5 });
+        bad.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Profile_defaults_then_round_trips_and_feeds_the_estimate()
     {
         var before = await _client.GetFromJsonAsync<JsonElement>("/api/tax/profile");

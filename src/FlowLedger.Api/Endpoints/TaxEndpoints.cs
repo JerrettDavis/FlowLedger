@@ -40,6 +40,18 @@ internal static class TaxEndpoints
             .WithName("EstimateTax")
             .WithSummary("Estimate federal income, self-employment and payroll tax, what is still due, and quarterly payments");
 
+        group.MapPost("/paystub-projection", ([FromBody] PayStubProjectionRequest r) =>
+            {
+                if (r.Validate() is { } problem)
+                {
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { [problem.Field] = [problem.Message] });
+                }
+
+                return Results.Ok(PayStubProjector.Project(r));
+            })
+            .WithName("ProjectPayStub")
+            .WithSummary("Project a pay stub's year-to-date figures to year end and suggest the tax profile's expected income and withholding");
+
         return app;
     }
 
