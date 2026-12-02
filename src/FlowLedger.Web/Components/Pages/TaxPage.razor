@@ -165,7 +165,7 @@
 
     private List<int> _years = [2025, 2026];
     private int _year = DateTime.UtcNow.Year is 2025 ? 2025 : 2026;
-    private decimal? _wages, _retirement, _se, _other, _gains, _itemized, _paid, _prior;
+    private decimal? _wages, _retirement, _se, _other, _gains, _itemized, _paid, _prior, _bizExpenses;
     private bool _busy;
     private readonly FormFeedback _feedback = new();
     private FlowLedger.Web.ApiClient.TaxEstimateResponseDto? _result;
@@ -175,6 +175,7 @@
         new("Gross wages", () => _wages, v => _wages = v, "Blank = use ledger deposits"),
         new("Pre-tax retirement", () => _retirement, v => _retirement = v, "401(k) / HSA deferrals"),
         new("Self-employment profit", () => _se, v => _se = v, "Net of business expenses"),
+        new("Additional business expenses", () => _bizExpenses, v => _bizExpenses = v, "Planned or unrecorded costs of the business, subtracted from the profit above. Personal investment advice is not deductible"),
         new("Interest & other income", () => _other, v => _other = v),
         new("Long-term gains & qualified dividends", () => _gains, v => _gains = v),
         new("Itemized deductions", () => _itemized, v => _itemized = v, "Only used if above standard"),
@@ -224,7 +225,7 @@
         try
         {
             _result = await ApiClient.EstimateTaxAsync(new FlowLedger.Web.ApiClient.TaxRequestDto(
-                _year, null, _wages, _retirement, _se, _other, _gains, _itemized, null, null, _paid, null));
+                _year, null, _wages, _retirement, _se, _other, _gains, _itemized, null, null, _paid, null, BusinessExpenses: _bizExpenses));
             if (_result?.SupportedYears is { Count: > 0 } years)
             {
                 _years = years;

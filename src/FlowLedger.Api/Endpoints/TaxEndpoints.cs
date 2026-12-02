@@ -72,7 +72,7 @@ internal static class TaxEndpoints
         {
             ("wages", r.Wages), ("preTaxRetirement", r.PreTaxRetirement), ("otherOrdinaryIncome", r.OtherOrdinaryIncome),
             ("longTermCapitalGains", r.LongTermCapitalGains), ("itemizedDeductions", r.ItemizedDeductions),
-            ("federalPaidToDate", r.FederalPaidToDate), ("priorYearTotalTax", r.PriorYearTotalTax),
+            ("federalPaidToDate", r.FederalPaidToDate), ("priorYearTotalTax", r.PriorYearTotalTax), ("businessExpenses", r.BusinessExpenses),
         })
         {
             if (value is < 0 or > ApiLimits.SimulationAnnualCeiling)

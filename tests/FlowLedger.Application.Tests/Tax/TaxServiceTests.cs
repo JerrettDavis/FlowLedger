@@ -72,6 +72,32 @@ public sealed class TaxServiceTests
     private static readonly TaxEstimateRequest Blank = new(2026, FilingStatus.Single, null, null, null, null, null, null, null, null, null, null);
 
     [Fact]
+    public async Task Business_expenses_reduce_self_employment_profit_and_carry_a_deductibility_caveat()
+    {
+        var svc = new Ledger().Service();
+        var without = await svc.EstimateAsync(Blank with { Wages = 100_000m, SelfEmploymentNetIncome = 10_000m });
+        var with = await svc.EstimateAsync(Blank with { Wages = 100_000m, SelfEmploymentNetIncome = 10_000m, BusinessExpenses = 6_000m });
+
+        with.Inputs.SelfEmploymentNetIncome.Should().Be(4_000m);
+        with.Estimate.SelfEmploymentTax.Should().BeLessThan(without.Estimate.SelfEmploymentTax);
+        with.Estimate.FederalLiability.Should().BeLessThan(without.Estimate.FederalLiability);
+        with.Estimate.Assumptions.Should().Contain(a => a.Contains("personal investment advice"));
+        without.Estimate.Assumptions.Should().NotContain(a => a.Contains("personal investment advice"));
+    }
+
+    [Fact]
+    public async Task Business_expenses_alone_do_not_switch_income_away_from_the_ledger()
+    {
+        var ledger = new Ledger();
+        await ledger.AddAsync(5_000m, TransactionDirection.Credit, "Payroll", new DateOnly(2026, 6, 1));
+
+        var r = await ledger.Service().EstimateAsync(Blank with { BusinessExpenses = 1_000m });
+
+        r.IncomeFromLedger.Should().BeTrue();
+        r.Inputs.Wages.Should().Be(5_000m);
+    }
+
+    [Fact]
     public async Task Deposits_are_income_but_a_tax_refund_is_not_and_federal_debits_count_as_paid()
     {
         var l = new Ledger();

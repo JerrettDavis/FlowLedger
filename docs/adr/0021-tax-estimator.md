@@ -75,3 +75,7 @@ liability.
 
 - Mint is the baseline, not the limit. `DefaultCategories.Extended` adds FlowLedger-native `Business/...` defaults (Financial Advice, Professional Fees, Software & Subscriptions, Equipment, Travel, Meals, Contract Labor, Insurance, Marketing, Home Office). Seeding is additive, so existing tenants get them from Categories > restore defaults; users can still create any category of their own.
 - The estimate treats any category whose path starts with `Business/` or `Business Services/` (including user-created ones) as business spend and returns the year-to-date total as `deductions.businessExpenses`. It is shown as a hint and is not subtracted automatically, because the profit in a tax profile may already be net of those costs; the person confirms by entering it as additional business expenses.
+
+## Addendum: business expenses
+
+- `POST /api/tax/estimate` accepts `businessExpenses`: costs of the business that are not yet netted out of the self-employment profit (a planned or unrecorded expense). It is subtracted from the profit before SE tax and the QBI deduction, and the estimate adds an assumption that only costs of the business itself qualify. Personal investment advice and money management fees are not deductible (the miscellaneous itemized deduction was suspended and then made permanent); only the part that is a cost of the business, such as setting up a SEP-IRA or solo 401(k) for it, can be.

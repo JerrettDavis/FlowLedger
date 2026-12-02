@@ -22,7 +22,8 @@ internal sealed record TaxEstimateRequest(
     decimal? StateRatePercent,
     decimal? FederalPaidToDate,
     decimal? PriorYearTotalTax,
-    int? Age65Count = null);
+    int? Age65Count = null,
+    decimal? BusinessExpenses = null);   // business costs not yet netted out of the self-employment profit (a planned or unrecorded expense)
 
 /// <summary>Income and tax payments the ledger already shows for a year, plus a full-year projection of the income.</summary>
 internal sealed record LedgerTaxFacts(
@@ -57,8 +58,10 @@ internal sealed class TaxService(
         var (facts, deductions) = await LoadFactsAsync(year, today, ct);
         // Precedence for income: what was typed for this estimate, then the profile's expected annual figures, then ledger deposits.
         var wagesGiven = r.Wages ?? profile.ExpectedWages;
-        var seGiven = r.SelfEmploymentNetIncome ?? profile.ExpectedSelfEmploymentProfit;
-        var hasIncomeInput = wagesGiven is not null || seGiven is not null;
+        var businessExpenses = Math.Max(0m, r.BusinessExpenses ?? 0m);
+        var seBase = r.SelfEmploymentNetIncome ?? profile.ExpectedSelfEmploymentProfit;
+        decimal? seGiven = seBase is null && businessExpenses == 0 ? null : (seBase ?? 0m) - businessExpenses;
+        var hasIncomeInput = wagesGiven is not null || seBase is not null;
         var fromProfile = r.Wages is null && r.SelfEmploymentNetIncome is null && hasIncomeInput;
         var wages = wagesGiven ?? (hasIncomeInput ? 0m : facts.ProjectedIncome);
         var withholdingToDate = profile.ExpectedFederalWithholding is { } annualWithholding ? annualWithholding * YearFraction(year, today) : 0m;
@@ -73,6 +76,19 @@ internal sealed class TaxService(
         if (fromProfile)
         {
             estimate = estimate with { Assumptions = [.. estimate.Assumptions, "Income, retirement deferrals and withholding come from your tax profile's expected annual figures."] };
+        }
+
+        if (businessExpenses > 0)
+        {
+            estimate = estimate with
+            {
+                Assumptions =
+                [
+                    .. estimate.Assumptions,
+                    $"{businessExpenses:C0} of business expenses were subtracted from self-employment profit. Only costs of the business itself qualify; personal investment advice or money management fees are not deductible, "
+                    + "although the part that is a cost of the business (for example setting up a SEP-IRA or solo 401(k) for it) can be. Confirm with a tax professional.",
+                ],
+            };
         }
 
         if (!hasIncomeInput && facts.ProjectedIncome > 0)
