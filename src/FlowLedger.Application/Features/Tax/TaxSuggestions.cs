@@ -29,6 +29,7 @@ internal static class TaxSuggestions
     };
 
     private const decimal MinMeaningfulSavings = 50m;
+    private const int MinWithholdingDaysLeft = 56;
     private const decimal FicaEmployeeRate = 0.0765m;
 
     public static IReadOnlyList<TaxSuggestion> Build(TaxInputs i, TaxEstimate e, DateOnly today)
@@ -83,7 +84,8 @@ internal static class TaxSuggestions
 
     private static void AddWithholding(List<TaxSuggestion> list, TaxInputs i, TaxEstimate e, int daysLeft, DateOnly yearEnd)
     {
-        if (i.Wages <= 0 || daysLeft < 7)
+        // Too few paychecks left and the per-week amount is absurd; an estimated payment (above) is the right tool then.
+        if (i.Wages <= 0 || daysLeft < MinWithholdingDaysLeft)
         {
             return;
         }
