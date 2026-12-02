@@ -41,7 +41,7 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
          "profile":{"filingStatus":"HeadOfHousehold","stateRatePercent":4.5,"qualifyingChildren":2,"age65Count":1,"priorYearTotalTax":null},"profileSaved":true,
          "suggestions":[{"kind":"Payment","title":"Make an estimated payment of $6,853 by Jan 15","detail":"You still need $6,853 to reach the safe harbor.","amount":6853,"estimatedSavings":null,"by":"2027-01-15"},
           {"kind":"Retirement","title":"Consider $5,000 more into a 401(k) or other pre-tax plan","detail":"Each pre-tax dollar saves about 26.5% in tax.","amount":5000,"estimatedSavings":1325,"by":"2026-12-31"}],
-         "deductions":{"sources":[{"kind":"Charity","categoryPath":"Giving/Church Donations","amount":1500}],"candidates":{"mortgageInterest":0,"stateLocalTaxes":0,"charity":1500,"medical":0}}}
+         "deductions":{"sources":[{"kind":"Charity","categoryPath":"Giving/Church Donations","amount":1500}],"candidates":{"mortgageInterest":0,"stateLocalTaxes":0,"charity":1500,"medical":0},"businessExpenses":6000}}
         """;
 
     private readonly Handler _handler = new();
@@ -63,6 +63,15 @@ public sealed class TaxPageTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => cut.Find("[data-testid=tax-suggestions]"));
         cut.FindAll("[data-testid=tax-suggestion]").Should().HaveCount(2);
         cut.Markup.Should().Contain("Make an estimated payment of $6,853 by Jan 15").And.Contain("Could save about $1,325.00");
+    }
+
+    [Fact]
+    public void Hints_at_business_spend_found_in_categories_without_applying_it()
+    {
+        var cut = RenderPage();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=tax-business-hint]"));
+        cut.Find("[data-testid=tax-business-hint]").TextContent.Should().Contain("$6,000.00").And.Contain("not subtracted automatically");
     }
 
     [Fact]

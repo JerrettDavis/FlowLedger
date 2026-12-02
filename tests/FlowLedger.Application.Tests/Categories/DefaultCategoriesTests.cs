@@ -21,4 +21,12 @@ public class DefaultCategoriesTests
         DefaultCategories.Paths.Should().Contain(new[] { "Food/Groceries", "Transport/Fuel", "Bills/Utilities", "Transfer", "Income/Paycheck" });
         DefaultCategories.Paths.Should().OnlyHaveUniqueItems(); // no duplicate mapped paths
     }
+
+    [Fact]
+    public void Extends_the_mint_baseline_with_business_categories_the_tax_estimate_recognises()
+    {
+        DefaultCategories.Extended.Should().Contain("Business/Financial Advice").And.OnlyHaveUniqueItems();
+        DefaultCategories.Paths.Should().Contain(DefaultCategories.Extended);
+        DefaultCategories.Extended.Should().OnlyContain(p => FlowLedger.Application.Features.Tax.DeductionEstimator.Classify(p) == FlowLedger.Application.Features.Tax.DeductionKind.BusinessExpense);
+    }
 }

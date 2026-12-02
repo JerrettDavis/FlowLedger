@@ -3,7 +3,9 @@ namespace FlowLedger.Application.Features.Categories;
 /// <summary>
 /// The default category set: every original Mint category, each mapped to FlowLedger's closest established path where one
 /// exists (the paths <see cref="AutoCategorizer"/> already emits, e.g. Mint "Groceries" -> "Food/Groceries"), otherwise
-/// to a new "Group/Name" path using Mint's own names. Seeding is additive and idempotent: existing paths are never touched.
+/// to a new "Group/Name" path using Mint's own names. Mint is only the baseline: <see cref="Extended"/> adds FlowLedger's own
+/// categories for things Mint never had (self-employment costs), and users can create more of their own. Seeding is additive and
+/// idempotent: existing paths are never touched, so adding a default here reaches existing tenants through "restore defaults".
 /// </summary>
 internal static class DefaultCategories
 {
@@ -140,9 +142,20 @@ internal static class DefaultCategories
         "Housing/Rent", "Income/Deposits", "Other/Peer Payments", "Subscriptions", "Entertainment", "Shopping", "Travel", "Uncategorized",
     ];
 
+    /// <summary>
+    /// Business (Schedule C) costs. The tax estimate recognises any category whose path starts with "Business/", including ones the
+    /// user creates, and offers that spend as business expenses to subtract from self-employment profit.
+    /// </summary>
+    public static readonly IReadOnlyList<string> Extended =
+    [
+        "Business/Financial Advice", "Business/Professional Fees", "Business/Software & Subscriptions", "Business/Equipment",
+        "Business/Travel", "Business/Meals", "Business/Contract Labor", "Business/Insurance", "Business/Marketing", "Business/Home Office",
+    ];
+
     /// <summary>Distinct FlowLedger paths making up the default set.</summary>
     public static IReadOnlyList<string> Paths { get; } = Mint.Select(m => m.Path)
         .Concat(Native)
+        .Concat(Extended)
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToList();
 }

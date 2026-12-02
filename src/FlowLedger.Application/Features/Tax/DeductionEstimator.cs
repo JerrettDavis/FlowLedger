@@ -1,11 +1,12 @@
 namespace FlowLedger.Application.Features.Tax;
 
-internal enum DeductionKind { None, MortgageInterest, PropertyTax, StateLocalIncomeTax, SalesTax, Charity, Medical }
+internal enum DeductionKind { None, MortgageInterest, PropertyTax, StateLocalIncomeTax, SalesTax, Charity, Medical, BusinessExpense }
 
 /// <summary>A category (default or one the user created) that fed a deduction, with what was spent in it.</summary>
 internal sealed record DeductionSource(string Kind, string CategoryPath, decimal Amount);
 
-internal sealed record DeductionEstimate(IReadOnlyList<DeductionSource> Sources, ItemizedCandidates Candidates);
+/// <param name="BusinessExpenses">Spend in "Business/..." or "Business Services/..." categories this year. Not applied automatically: the profit in a tax profile may already be net of it.</param>
+internal sealed record DeductionEstimate(IReadOnlyList<DeductionSource> Sources, ItemizedCandidates Candidates, decimal BusinessExpenses = 0);
 
 /// <summary>
 /// Pure: maps spending categories to the itemized deductions they can support. Matching is by name so categories the user creates
@@ -26,6 +27,11 @@ internal static class DeductionEstimator
 
         var lower = path.ToLowerInvariant();
         var leaf = lower[(lower.LastIndexOf('/') + 1)..].Trim();
+
+        if (lower.StartsWith("business/", StringComparison.Ordinal) || lower.StartsWith("business services/", StringComparison.Ordinal))
+        {
+            return DeductionKind.BusinessExpense;
+        }
 
         if (lower.Contains("mortgage interest", StringComparison.Ordinal))
         {
@@ -84,6 +90,7 @@ internal static class DeductionEstimator
 
         return new DeductionEstimate(
             sources,
-            new ItemizedCandidates(Sum(DeductionKind.MortgageInterest), salt, Sum(DeductionKind.Charity), Sum(DeductionKind.Medical)));
+            new ItemizedCandidates(Sum(DeductionKind.MortgageInterest), salt, Sum(DeductionKind.Charity), Sum(DeductionKind.Medical)),
+            Math.Round(Sum(DeductionKind.BusinessExpense), 2, MidpointRounding.AwayFromZero));
     }
 }
