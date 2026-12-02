@@ -81,6 +81,6 @@ public sealed class MarginCalculatorTests
         FluentActions.Invoking(() => MarginCalculator.Calculate(Enabled(), Quiltt(), -1)).Should().Throw<ArgumentOutOfRangeException>();
         FluentActions.Invoking(() => MarginCalculator.ProviderCost(Quiltt(), -1)).Should().Throw<ArgumentOutOfRangeException>();
         FluentActions.Invoking(() => MarginCalculator.Calculate(Enabled(), Quiltt(), 1, new Dictionary<string, int> { ["plus"] = -1 }))
-            .Should().Throw<ArgumentOutOfRangeException>();
+            .Should().Throw<ArgumentOutOfRangeException>().WithParameterName("addOnSubscribers");
     }
 }

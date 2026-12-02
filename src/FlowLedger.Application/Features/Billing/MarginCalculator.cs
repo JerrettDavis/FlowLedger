@@ -28,7 +28,7 @@ internal static class MarginCalculator
         {
             if (addOn.Id is { } id && addOnSubscribers is not null && addOnSubscribers.TryGetValue(id, out var count))
             {
-                ArgumentOutOfRangeException.ThrowIfNegative(count);
+                ArgumentOutOfRangeException.ThrowIfNegative(count, nameof(addOnSubscribers));
                 revenue += count * addOn.MonthlyPrice;
             }
         }
