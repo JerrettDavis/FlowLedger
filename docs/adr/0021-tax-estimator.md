@@ -63,3 +63,10 @@ liability.
 - `POST /api/tax/paystub-projection` takes one pay stub's year-to-date and per-paycheck figures (pay date, frequency, gross, federal taxable earnings, 401(k), health and other pre-tax, federal and state withholding) and projects them to December 31 at the current run rate. It returns suggested `expectedWages`, `expectedPreTaxRetirement` and `expectedFederalWithholding` for the profile. Stateless: stub figures are never stored, only the three profile fields the user chooses to save.
 - Section 125 premiums are folded into pre-tax deductions; suggested wages are box 1 plus deductions so imputed income (such as excess group life) is kept. Bonuses and their withholding are not projected unless entered.
 - Settings > Tax profile has a "Fill expected income from a pay stub" panel; `scripts/tax-private.ps1 -Action Paystub [-Apply]` does the same from the git-ignored `private/paystub.json`.
+
+## Addendum: suggestions
+
+- `TaxSuggestions` (pure, Application) turns an estimate into ordered planning ideas returned as `suggestions` on `POST /api/tax/estimate`: make the next estimated payment (or set money aside when the safe harbor is already met), raise or lower paycheck withholding, extra pre-tax retirement, a SEP-IRA / solo 401(k) and timing business purchases for self-employed profit, a dependent care FSA, and gift bunching when close to itemizing.
+- Savings are not a rule of thumb: each idea re-runs `TaxEngine` with the change and reports the drop in federal plus rough state tax. Ideas under $50 are dropped; the payment idea sorts first, then by savings.
+- Only the current tax year gets suggestions (a finished year cannot be acted on, a future year has no income to react to).
+- Limits used (401(k) $23,500 / $24,500, dependent care FSA $5,000 / $7,500) are public IRS figures; the 2026 ones are from the November 2025 notices and were not re-read from IRS text. The pre-tax retirement amount in the profile can include health premiums, so 401(k) room is understated rather than overstated.

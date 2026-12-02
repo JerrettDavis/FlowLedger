@@ -29,9 +29,12 @@ public sealed record ItemizedCandidatesDto(decimal MortgageInterest, decimal Sta
 
 public sealed record DeductionEstimateDto(List<DeductionSourceDto> Sources, ItemizedCandidatesDto Candidates);
 
+/// <summary>One planning idea (a payment, a contribution, a purchase to time) with the tax it would likely save.</summary>
+public sealed record TaxSuggestionDto(string Kind, string Title, string Detail, decimal? Amount = null, decimal? EstimatedSavings = null, DateOnly? By = null);
+
 public sealed record TaxEstimateResponseDto(
     TaxEstimateDto Estimate, LedgerTaxFactsDto Ledger, TaxInputsDto Inputs, bool IncomeFromLedger, List<string>? Warnings = null, List<int>? SupportedYears = null,
-    TaxProfileDto? Profile = null, DeductionEstimateDto? Deductions = null, bool ProfileSaved = false);
+    TaxProfileDto? Profile = null, DeductionEstimateDto? Deductions = null, bool ProfileSaved = false, List<TaxSuggestionDto>? Suggestions = null);
 
 /// <summary>Null amounts mean "use the ledger" (income, payments) or "none".</summary>
 public sealed record TaxRequestDto(

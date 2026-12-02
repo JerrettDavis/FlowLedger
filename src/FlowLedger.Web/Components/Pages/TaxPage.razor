@@ -86,6 +86,29 @@
             </MudSimpleTable>
         </MudPaper>
     </div>
+    @if (r.Suggestions is { Count: > 0 } ideas)
+    {
+        <MudPaper Class="pa-4 mb-4" Outlined="true" data-testid="tax-suggestions">
+            <MudText Typo="Typo.subtitle1">What you could do</MudText>
+            <MudText Typo="Typo.caption" Class="fl-muted">Ideas to consider, biggest first. Savings are estimates from re-running this calculation with the change; they are not advice.</MudText>
+            <div class="d-flex flex-column gap-3 mt-3">
+                @foreach (var idea in ideas)
+                {
+                    <div class="d-flex gap-3 align-start" data-testid="tax-suggestion">
+                        <MudIcon Icon="@SuggestionIcon(idea.Kind)" Class="mt-1" />
+                        <div>
+                            <MudText Typo="Typo.subtitle2">@idea.Title</MudText>
+                            <MudText Typo="Typo.body2" Class="fl-muted">@idea.Detail</MudText>
+                            @if (idea.EstimatedSavings is > 0)
+                            {
+                                <MudText Typo="Typo.body2" Class="fl-num">Could save about @Format.Money(idea.EstimatedSavings.Value)</MudText>
+                            }
+                        </div>
+                    </div>
+                }
+            </div>
+        </MudPaper>
+    }
     <MudPaper Class="pa-4 mb-4" Outlined="true">
         <MudText Typo="Typo.subtitle2">From your ledger (@r.Ledger.Year, through @r.Ledger.AsOf.ToString("MMM d"))</MudText>
         <MudText Class="fl-num fl-muted">
@@ -157,6 +180,17 @@
         + (p.QualifyingChildren > 0 ? $", {p.QualifyingChildren} child{(p.QualifyingChildren == 1 ? "" : "ren")}" : "")
         + (p.Age65Count > 0 ? $", {p.Age65Count} aged 65+" : "")
         + (p.StateRatePercent > 0 ? $", state {p.StateRatePercent:0.##}%" : "") + ".";
+
+    private static string SuggestionIcon(string kind) => kind switch
+    {
+        "Payment" => Icons.Material.Filled.Payments,
+        "Withholding" => Icons.Material.Filled.Tune,
+        "Retirement" or "SelfEmployedRetirement" => Icons.Material.Filled.Savings,
+        "DependentCare" => Icons.Material.Filled.ChildCare,
+        "BusinessPurchase" => Icons.Material.Filled.ShoppingCart,
+        "Charity" => Icons.Material.Filled.VolunteerActivism,
+        _ => Icons.Material.Filled.Lightbulb,
+    };
 
     private static string KindLabel(string kind) => kind switch
     {
