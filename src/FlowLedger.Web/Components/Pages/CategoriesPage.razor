@@ -9,6 +9,9 @@
         @if (!_loading && _nodes.Count > 0)
         {
             <div class="d-flex align-center" style="gap:8px;flex-wrap:wrap">
+                <MudTooltip Text="Adds any default categories you don't have yet, such as the Business ones. Nothing you have is changed.">
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="AddMissingDefaults" Disabled="_addingDefaults" aria-label="Add missing default categories">Add missing defaults</MudButton>
+                </MudTooltip>
                 <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Immediate="true" DebounceInterval="120"
                               Placeholder="Search categories" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                               Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" Style="width:min(260px,100%)" aria-label="Search categories" />
@@ -91,8 +94,31 @@ else
     private string _search = "";
     private bool _loading = true;
     private string? _error;
+    private bool _addingDefaults;
 
     protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task AddMissingDefaults()
+    {
+        _addingDefaults = true;
+        try
+        {
+            var added = await ApiClient.AddMissingDefaultCategoriesAsync();
+            Snackbar.Add(added == 0 ? "You already have every default category" : $"Added {added} default categor{(added == 1 ? "y" : "ies")}", Severity.Success);
+            if (added > 0)
+            {
+                await LoadAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+        finally
+        {
+            _addingDefaults = false;
+        }
+    }
 
     private async Task LoadAsync()
     {
