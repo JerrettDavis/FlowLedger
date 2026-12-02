@@ -47,6 +47,15 @@ public sealed class TaxSettingsPageTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public void Offers_to_fill_expected_income_from_a_pay_stub()
+    {
+        var cut = RenderPage();
+
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Fill expected income from a pay stub"));
+        cut.Markup.Should().Contain("Pay date of this stub").And.Contain("Federal taxable earnings, year to date");
+    }
+
+    [Fact]
     public void Save_puts_the_profile()
     {
         var cut = RenderPage();

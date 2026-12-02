@@ -15,4 +15,7 @@ public sealed partial class FlowLedgerApiClient
 
     public Task<TaxEstimateResponseDto?> EstimateTaxAsync(TaxRequestDto request, CancellationToken ct = default) =>
         StrategyCallAsync<TaxEstimateResponseDto>("estimate your taxes", HttpMethod.Post, "/api/tax/estimate", request, ct);
+
+    public Task<PayStubProjectionDto?> ProjectPayStubAsync(PayStubRequestDto request, CancellationToken ct = default) =>
+        StrategyCallAsync<PayStubProjectionDto>("project your pay stub", HttpMethod.Post, "/api/tax/paystub-projection", request, ct);
 }

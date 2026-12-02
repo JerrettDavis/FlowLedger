@@ -57,3 +57,9 @@ liability.
   $6,000 cost caps; the 2026 law raises the rate at lower incomes and is not modelled.
 - **Calibration.** `scripts/tax-private.ps1 -Action Validate` replays a filed return from the git-ignored `private/` folder through the API;
   with QBI and the care credit the estimator reproduced a real 2025 joint return to within a dollar.
+
+## Addendum: pay stub projection
+
+- `POST /api/tax/paystub-projection` takes one pay stub's year-to-date and per-paycheck figures (pay date, frequency, gross, federal taxable earnings, 401(k), health and other pre-tax, federal and state withholding) and projects them to December 31 at the current run rate. It returns suggested `expectedWages`, `expectedPreTaxRetirement` and `expectedFederalWithholding` for the profile. Stateless: stub figures are never stored, only the three profile fields the user chooses to save.
+- Section 125 premiums are folded into pre-tax deductions; suggested wages are box 1 plus deductions so imputed income (such as excess group life) is kept. Bonuses and their withholding are not projected unless entered.
+- Settings > Tax profile has a "Fill expected income from a pay stub" panel; `scripts/tax-private.ps1 -Action Paystub [-Apply]` does the same from the git-ignored `private/paystub.json`.

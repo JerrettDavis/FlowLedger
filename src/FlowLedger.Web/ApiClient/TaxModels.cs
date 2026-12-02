@@ -38,3 +38,16 @@ public sealed record TaxRequestDto(
     int? Year, string? FilingStatus, decimal? Wages, decimal? PreTaxRetirement, decimal? SelfEmploymentNetIncome, decimal? OtherOrdinaryIncome,
     decimal? LongTermCapitalGains, decimal? ItemizedDeductions, int? QualifyingChildren, decimal? StateRatePercent, decimal? FederalPaidToDate,
     decimal? PriorYearTotalTax);
+
+/// <summary>One pay stub's year-to-date and per-paycheck figures. Sent for a projection and never stored.</summary>
+public sealed record PayStubRequestDto(
+    DateOnly PayDate, string Frequency, decimal GrossYtd, decimal FederalTaxableWagesYtd, decimal RetirementYtd, decimal HealthAndOtherPreTaxYtd,
+    decimal FederalWithholdingYtd, decimal StateWithholdingYtd, decimal GrossPerPeriod, decimal RetirementPerPeriod, decimal HealthAndOtherPreTaxPerPeriod,
+    decimal FederalWithholdingPerPeriod, decimal StateWithholdingPerPeriod, decimal ExtraGrossExpected = 0, decimal OtherHouseholdWages = 0,
+    decimal OtherHouseholdPreTax = 0, decimal OtherHouseholdFederalWithholding = 0);
+
+public sealed record PayStubSuggestionDto(decimal ExpectedWages, decimal ExpectedPreTaxRetirement, decimal ExpectedFederalWithholding);
+
+public sealed record PayStubProjectionDto(
+    int Year, int PaychecksRemaining, decimal ProjectedGross, decimal ProjectedFederalTaxableWages, decimal ProjectedRetirement,
+    decimal ProjectedHealthAndOtherPreTax, decimal ProjectedFederalWithholding, decimal ProjectedStateWithholding, PayStubSuggestionDto Suggested, List<string> Notes);

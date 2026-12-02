@@ -121,6 +121,7 @@ public sealed class RouteAuthorizationSweepTests(FailClosedApiFactory factory)
         ["POST /api/strategies/simulate/fire"] = "pure calculation on the request body, reads no stored data",
         ["POST /api/strategies/simulate/growth"] = "pure calculation on the request body, reads no stored data",
         ["POST /api/strategies/simulate/refinance"] = "pure calculation on the request body, reads no stored data",
+        ["POST /api/tax/paystub-projection"] = "pure calculation on the request body, reads no stored data",
         // Keyed deletes: the required key is a query-string value, so the bare probe is rejected by parameter binding (400) before any
         // handler runs. With the key present the request goes through the tenant-scoped store (see TenantIsolationMatrixTests).
         ["DELETE /api/budgets/"] = "binding rejects the missing key before the handler",

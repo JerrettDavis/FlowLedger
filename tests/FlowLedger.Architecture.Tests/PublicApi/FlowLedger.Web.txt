@@ -172,6 +172,9 @@ sealed class FlowLedger.Web.ApiClient.MyConnectionDto
 sealed class FlowLedger.Web.ApiClient.OverdraftWarningDto
 sealed class FlowLedger.Web.ApiClient.PastPointDto
 sealed class FlowLedger.Web.ApiClient.PastWhatIfDto
+sealed class FlowLedger.Web.ApiClient.PayStubProjectionDto
+sealed class FlowLedger.Web.ApiClient.PayStubRequestDto
+sealed class FlowLedger.Web.ApiClient.PayStubSuggestionDto
 sealed class FlowLedger.Web.ApiClient.PayoffPlanDto
 sealed class FlowLedger.Web.ApiClient.PeriodPerformanceDto
 sealed class FlowLedger.Web.ApiClient.ProblemDocument
