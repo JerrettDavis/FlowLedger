@@ -25,6 +25,9 @@ superseding ADR named). Add a new ADR as the next number and add it to this tabl
 | [0019](0019-fluentassertions-licensing.md) | FluentAssertions licensing: pin to 7.x | Accepted |
 | [0020](0020-provider-interface-stays-single.md) | IFinancialDataProvider stays one interface (no per-capability split yet) | Accepted |
 | [0021](0021-tax-estimator.md) | Tax liability estimator (published IRS figures, no stored personal data) | Accepted and implemented |
+| [0022](0022-public-signup-identity.md) | Public sign-up: local accounts + social providers | Proposed |
+| [0023](0023-tenant-data-protection.md) | Tenant data protection: encryption, RLS, sharding, decoupled identity | Proposed |
+| [0024](0024-billing-and-licensing.md) | Billing, entitlements and fallback-version licensing | Proposed |
 
 ## Decisions with no ADR yet
 
