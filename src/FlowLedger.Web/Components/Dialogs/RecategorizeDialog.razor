@@ -43,7 +43,7 @@
     <DialogActions>
         <MudButton OnClick="Cancel">Cancel</MudButton>
         <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save" Disabled="@(_selected is null)"
-                   aria-label="Apply category">@(_applyToAll ? "Move all matching" : "Move transaction")</MudButton>
+                   aria-label="@(_applyToAll ? "Move all matching" : "Move transaction")">@(_applyToAll ? "Move all matching" : "Move transaction")</MudButton>
     </DialogActions>
 </MudDialog>
 

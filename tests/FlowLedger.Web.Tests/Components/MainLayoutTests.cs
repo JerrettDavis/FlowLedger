@@ -108,10 +108,11 @@ public sealed class MainLayoutTests : BunitContext, IAsyncLifetime
         var handler = Arrange("demo");
 
         var cut = RenderLayout();
-        cut.WaitForState(() => cut.Markup.Contains("Connect and sync demo data"));
+        cut.WaitForState(() => cut.Markup.Contains("Connect &amp; Sync"));
 
         handler.Calls.Should().Be(2);
         cut.Markup.Should().NotContain("Connect bank");
+        cut.Find("button[aria-label='Connect & Sync']").TextContent.Should().Contain("Connect & Sync");
     }
 
     [Fact]
@@ -122,7 +123,7 @@ public sealed class MainLayoutTests : BunitContext, IAsyncLifetime
         var cut = RenderLayout();
         cut.WaitForState(() => cut.Markup.Contains("Connect bank"));
 
-        cut.Markup.Should().NotContain("Connect and sync demo data");
+        cut.Markup.Should().NotContain("Connect &amp; Sync");
     }
 
     private static readonly FlowLedger.Web.Auth.OidcOptions Oidc = new() { Authority = "https://idp.test/", ClientId = "fl" };

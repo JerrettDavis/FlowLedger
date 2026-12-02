@@ -15,14 +15,14 @@
                    Variant="Variant.Outlined"
                    Disabled="_busy"
                    OnClick="DetectNow"
-                   aria-label="Re-run recurring detection">
+                   aria-label="Detect now (re-run recurring detection)">
             Detect now
         </MudButton>
         <MudButton StartIcon="@Icons.Material.Filled.Add"
                    Color="Color.Primary"
                    Variant="Variant.Filled"
                    OnClick="OpenCreateDialog"
-                   aria-label="Add recurring flow">
+                   aria-label="Add Flow">
             Add Flow
         </MudButton>
         </div>
@@ -41,7 +41,7 @@
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                        StartIcon="@Icons.Material.Filled.PlaylistAddCheck"
                        Disabled="_busy" OnClick="AcceptAllSuggestions"
-                       aria-label="Add all suggested recurring flows">
+                       aria-label="@($"Add all ({_suggestions.Count}) suggested recurring flows")">
                 Add all (@_suggestions.Count)
             </MudButton>
         </div>
@@ -88,7 +88,7 @@
                        Color="Color.Primary"
                        Variant="Variant.Filled"
                        OnClick="OpenCreateDialog"
-                       aria-label="Add recurring flow">
+                       aria-label="Add Flow">
                 Add Flow
             </MudButton>
         </Action>

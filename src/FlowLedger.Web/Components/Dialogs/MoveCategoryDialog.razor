@@ -61,7 +61,7 @@
         <MudButton OnClick="Cancel">Cancel</MudButton>
         <MudButton Color="@(_preview is { Merged: > 0 } ? Color.Warning : Color.Primary)" Variant="Variant.Filled" OnClick="Apply"
                    Disabled="@(_preview is null || _error is not null || _loading)"
-                   aria-label="Apply change">@ActionLabel</MudButton>
+                   aria-label="@ActionLabel">@ActionLabel</MudButton>
     </DialogActions>
 </MudDialog>
 

@@ -39,8 +39,8 @@ public sealed class CategoriesPageTests : BunitContext, IAsyncLifetime
         JSInterop.Mode = JSRuntimeMode.Loose;
         var cut = Render<CategoriesPage>();
 
-        cut.WaitForAssertion(() => cut.Find("button[aria-label='Add missing default categories']"));
-        cut.Find("button[aria-label='Add missing default categories']").Click();
+        cut.WaitForAssertion(() => cut.Find("button[aria-label='Add missing defaults to categories']"));
+        cut.Find("button[aria-label='Add missing defaults to categories']").Click();
 
         cut.WaitForAssertion(() => _handler.Calls.Should().Contain((HttpMethod.Post, "/api/categories/defaults")));
     }

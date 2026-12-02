@@ -54,6 +54,7 @@ public sealed class AccountsCurrencyTests : BunitContext, IAsyncLifetime
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Sparkasse"));
         cut.Markup.Should().Contain("€1,234.50");
         cut.Markup.Should().NotContain("$");
+        cut.Find("button[aria-label='Add Account']").TextContent.Should().Contain("Add Account");
     }
 
     [Fact]
