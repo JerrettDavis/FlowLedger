@@ -1,0 +1,601 @@
+@page "/setup"
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Setup — FlowLedger</PageTitle>
+
+<PageHeader Title="Setup" Subtitle="Connect payments, email, sign-in providers and keys, step by step. Only the household owner sees this." />
+
+@if (!_household)
+{
+    <MudAlert Severity="Severity.Info">
+        Setup covers the whole installation and is only available to the household owner.
+        If you are the owner and signed in before this was added, sign in again to refresh your access.
+    </MudAlert>
+}
+else if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" aria-label="Loading setup" />
+}
+else if (_overview is null)
+{
+    <MudAlert Severity="Severity.Info">The setup wizard is not available (it may be switched off for this deployment with Setup:Enabled=false).</MudAlert>
+}
+else
+{
+    <MudPaper Class="pa-4 mb-4" Outlined="true">
+        <div class="d-flex align-center" style="gap:12px; flex-wrap:wrap">
+            <MudText Typo="Typo.subtitle1" HtmlTag="h2">Progress</MudText>
+            <MudText Typo="Typo.body2" id="setup-progress-text">
+                @_overview.VerifiedCount of @_overview.TotalCount required steps verified
+            </MudText>
+            @if (_overview.RestartRequired)
+            {
+                <MudChip T="string" Size="Size.Small" Color="Color.Warning">Restart needed to apply saved values</MudChip>
+            }
+        </div>
+        <MudProgressLinear Class="mt-2" Color="Color.Primary" Value="@Percent" Max="100" aria-label="Setup progress" />
+        @if (!_overview.CanStoreSecrets)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                This server has no encryption key, so secrets cannot be saved. Generate a <strong>Secrets encryption key</strong> in the keys step, set it in the environment, and restart.
+            </MudAlert>
+        }
+    </MudPaper>
+
+    <MudGrid>
+        <MudItem xs="12" md="4">
+            <nav aria-label="Setup steps">
+                @foreach (var group in _overview.Steps.GroupBy(s => s.Group))
+                {
+                    <MudText Typo="Typo.overline" HtmlTag="h2" Class="mt-2">@group.Key</MudText>
+                    <ol class="fl-setup-steps" style="list-style:none; padding:0; margin:0">
+                        @foreach (var step in group)
+                        {
+                            var selected = step.Id == _selectedId;
+                            <li>
+                                <MudButton Variant="@(selected ? Variant.Filled : Variant.Text)" Color="@(selected ? Color.Primary : Color.Default)" FullWidth="true"
+                                           Class="justify-start mb-1" OnClick="@(() => Select(step.Id))" aria-current="@(selected ? "step" : null)">
+                                    <MudIcon Icon="@StatusIcon(step)" Size="Size.Small" Class="mr-2" />
+                                    <span>@step.Title</span>
+                                    <span class="ml-2 fl-muted" style="font-size:0.75rem">@StatusText(step)@(step.Optional ? ", optional" : "")</span>
+                                </MudButton>
+                            </li>
+                        }
+                    </ol>
+                }
+            </nav>
+        </MudItem>
+
+        <MudItem xs="12" md="8">
+            @if (Current is { } step)
+            {
+                <MudPaper Class="pa-4" Outlined="true">
+                    <div class="d-flex align-center" style="gap:8px; flex-wrap:wrap">
+                        <MudText Typo="Typo.h5" HtmlTag="h2">@step.Title</MudText>
+                        <MudChip T="string" Size="Size.Small" Color="@StatusColor(step)">@StatusText(step)</MudChip>
+                        @if (step.Optional)
+                        {
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Optional</MudChip>
+                        }
+                        @if (step.Mode is { } mode)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="@(mode == "live" ? Color.Error : Color.Info)">@(mode == "live" ? "Live mode" : "Test mode")</MudChip>
+                        }
+                    </div>
+                    <MudText Typo="Typo.body2" Class="mt-2">@step.Summary</MudText>
+                    @if (step.Help.Count > 0)
+                    {
+                        <ul class="mt-2" style="padding-left:1.25rem">
+                            @foreach (var line in step.Help)
+                            {
+                                <li><MudText Typo="Typo.body2">@line</MudText></li>
+                            }
+                        </ul>
+                    }
+
+                    @if (step.Blocked)
+                    {
+                        <MudAlert Severity="Severity.Normal" Dense="true" Class="mt-3">
+                            Verify <strong>@string.Join(", ", step.Requires.Select(TitleOf))</strong> first; this step builds on it.
+                        </MudAlert>
+                    }
+
+                    @if (step.Links.Count > 0)
+                    {
+                        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4">Where to do it</MudText>
+                        <ul style="padding-left:1.25rem">
+                            @foreach (var link in step.Links)
+                            {
+                                <li><a href="@link.Url" target="_blank" rel="noopener noreferrer">@link.Label<span class="mud-visually-hidden"> (opens in a new tab)</span></a></li>
+                            }
+                        </ul>
+                    }
+
+                    @foreach (var display in step.Displays)
+                    {
+                        <div class="mt-3">
+                            <MudTextField T="string" Label="@display.Label" Value="@display.Value" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy" OnAdornmentClick="@(() => CopyAsync(display.Value))"
+                                          AdornmentAriaLabel="@($"Copy {display.Label}")" Class="fl-mono" HelperText="@display.Help" />
+                        </div>
+                    }
+
+                    @if (step.Kind == "Keys")
+                    {
+                        @KeysPanel(step)
+                    }
+                    else if (step.Kind == "GoLive")
+                    {
+                        @GoLivePanel(step)
+                    }
+                    else
+                    {
+                        @FieldsPanel(step)
+                    }
+
+                    @if (_result is { } result && result.StepId == step.Id)
+                    {
+                        <MudAlert Severity="@(result.Ok ? Severity.Success : Severity.Error)" Class="mt-3" aria-live="polite">@result.Message</MudAlert>
+                    }
+                    @if (step.Status == "Failed" && step.Message is { Length: > 0 } && (_result is null || _result.StepId != step.Id))
+                    {
+                        <MudAlert Severity="Severity.Error" Class="mt-3">Last check failed: @step.Message</MudAlert>
+                    }
+                    @if (step.LastVerifiedUtc is { } at)
+                    {
+                        <MudText Typo="Typo.caption" Class="d-block mt-2 fl-muted">Last verified @at.ToLocalTime().ToString("g")</MudText>
+                    }
+                </MudPaper>
+            }
+        </MudItem>
+    </MudGrid>
+}
+
+@code {
+    private RenderFragment FieldsPanel(FlowLedger.Web.ApiClient.SetupStepDto step) => __builder =>
+    {
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4">Values</MudText>
+        @foreach (var f in step.Fields)
+        {
+            <div class="mt-2">
+                @if (f.Kind == "Choice")
+                {
+                    <MudSelect T="string" Label="@f.Label" Value="@Input(f)" ValueChanged="@(v => _inputs[f.Key] = v)" Disabled="@f.Locked" Variant="Variant.Outlined" Margin="Margin.Dense"
+                               HelperText="@HelperFor(f)">
+                        @foreach (var choice in f.Choices ?? [])
+                        {
+                            <MudSelectItem T="string" Value="@choice">@choice</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
+                else
+                {
+                    <MudTextField T="string" Label="@(f.Required ? f.Label + " (required)" : f.Label)" Value="@Input(f)" ValueChanged="@(v => _inputs[f.Key] = v)" Disabled="@f.Locked"
+                                  InputType="@(f.IsSecret ? InputType.Password : InputType.Text)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                  Placeholder="@(f.IsSecret && f.IsSet ? "Set. Leave blank to keep it." : f.Placeholder)" HelperText="@HelperFor(f)"
+                                  autocomplete="off" spellcheck="false" />
+                }
+            </div>
+        }
+
+        <div class="d-flex mt-4" style="gap:8px; flex-wrap:wrap">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _inputs.Count == 0)" OnClick="SaveAsync">Save</MudButton>
+            @if (step.Id != "go-live")
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_busy" OnClick="VerifyAsync">Verify</MudButton>
+            }
+            @if (_busy)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" aria-label="Working" />
+            }
+        </div>
+
+        @if (step.Id == "stripe")
+        {
+            @LivePanel(step)
+        }
+
+        @if (step.Fields.Any(f => f.Applies == "environment"))
+        {
+            @EnvironmentBlock(step)
+        }
+        else if (step.RestartRequired)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">Saved. These values are applied by the API when it next starts: restart it to use them.</MudAlert>
+        }
+    };
+
+    private RenderFragment LivePanel(FlowLedger.Web.ApiClient.SetupStepDto step) => __builder =>
+    {
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3">Live mode</MudText>
+        @if (step.LiveConfirmed)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Live keys are allowed. Real customers will be charged.</MudAlert>
+            <MudButton Variant="Variant.Outlined" Class="mt-2" Disabled="@_busy" OnClick="WithdrawLiveAsync">Go back to test mode only</MudButton>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mt-1">Test-mode keys work as they are. To use live keys, confirm that you mean to take real money.</MudText>
+            <MudTextField T="string" Label="Type USE LIVE KEYS to confirm" @bind-Value="_livePhrase" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" autocomplete="off" />
+            <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="mt-2" Disabled="@(_busy || _livePhrase != "USE LIVE KEYS")" OnClick="ConfirmLiveAsync">Allow live keys</MudButton>
+        }
+    };
+
+    private RenderFragment EnvironmentBlock(FlowLedger.Web.ApiClient.SetupStepDto step) => __builder =>
+    {
+        var lines = EnvironmentLines(step);
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3">Put these in the environment</MudText>
+        <MudText Typo="Typo.body2" Class="mt-1">
+            The web and API hosts read these from their environment (compose file, secret store). FlowLedger keeps what you entered so you can resume and verify,
+            but it does not apply these values to the web host for you. Secrets are shown as a placeholder: paste the value you entered.
+        </MudText>
+        <MudTextField T="string" Label="Environment variables" Value="@string.Join("\n", lines)" ReadOnly="true" Lines="@Math.Max(2, lines.Count)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy" OnAdornmentClick="@(() => CopyAsync(string.Join("\n", lines)))"
+                      AdornmentAriaLabel="Copy environment variables" Class="fl-mono mt-2" />
+    };
+
+    private RenderFragment KeysPanel(FlowLedger.Web.ApiClient.SetupStepDto step) => __builder =>
+    {
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4">Keys</MudText>
+        @foreach (var key in step.Keys)
+        {
+            <MudPaper Class="pa-3 mt-2" Outlined="true">
+                <MudText Typo="Typo.subtitle2" HtmlTag="h4">@key.Label @(key.Optional ? "(optional)" : "")</MudText>
+                <MudText Typo="Typo.body2">@key.Description</MudText>
+                <MudText Typo="Typo.caption" Class="d-block fl-muted" style="overflow-wrap:anywhere">Environment variable: <code>@key.EnvironmentName</code></MudText>
+                @if (key.PresentOnHost)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="mt-1">Set on this host</MudChip>
+                }
+                else if (_generated is { } g && g.Purpose == key.Id)
+                {
+                    <MudAlert Severity="Severity.Warning" Class="mt-2">
+                        Shown once. Copy or download it now and put it in <code>@g.EnvironmentName</code>; FlowLedger keeps only its fingerprint (<code>@g.KeyId</code>).
+                    </MudAlert>
+                    <MudTextField T="string" Label="@($"{key.Label} (shown once)")" Value="@g.Value" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="fl-mono mt-2"
+                                  Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy" OnAdornmentClick="@(() => CopyAsync(g.Value))" AdornmentAriaLabel="@($"Copy {key.Label}")" />
+                    <div class="d-flex mt-2" style="gap:8px; flex-wrap:wrap; align-items:center">
+                        <a class="mud-button-root mud-button mud-button-outlined mud-button-outlined-default mud-button-outlined-size-medium mud-ripple" download="@($"flowledger-{key.Id}.txt")"
+                           href="@DownloadHref(g)">Download as a file</a>
+                        <MudCheckBox T="bool" @bind-Value="_savedIt" Label="I saved this key somewhere safe" />
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!_savedIt || _busy)" OnClick="ConfirmBackupAsync">Confirm backup</MudButton>
+                    </div>
+                }
+                else if (key.GeneratedKeyId is not null)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="@(key.BackupConfirmed ? Color.Success : Color.Warning)" Class="mt-1">
+                        @(key.BackupConfirmed ? "Generated and backup confirmed" : "Generated, backup not confirmed") (id @key.GeneratedKeyId)
+                    </MudChip>
+                }
+                else
+                {
+                    <MudButton Variant="Variant.Outlined" Class="mt-2" Disabled="@_busy" OnClick="@(() => GenerateAsync(key.Id))">Generate</MudButton>
+                }
+            </MudPaper>
+        }
+
+        <div class="d-flex mt-4" style="gap:8px">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="VerifyAsync">Check keys and databases</MudButton>
+            @if (_busy)
+            {
+                <MudProgressCircular Size="Size.Small" Indeterminate="true" aria-label="Working" />
+            }
+        </div>
+    };
+
+    private RenderFragment GoLivePanel(FlowLedger.Web.ApiClient.SetupStepDto step) => __builder =>
+    {
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4">Readiness</MudText>
+        <ul style="padding-left:1.25rem">
+            @foreach (var gate in _overview!.Gates)
+            {
+                <li>
+                    <MudText Typo="Typo.body2">
+                        <strong>@gate.Label</strong>:
+                        @if (gate.Ready)
+                        {
+                            <span>ready</span>
+                        }
+                        else
+                        {
+                            <span>not ready. @string.Join("; ", gate.Missing)</span>
+                        }
+                    </MudText>
+                </li>
+            }
+        </ul>
+        <MudSelect T="string" Label="Sign-up mode" @bind-Value="_signupMode" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Disabled="@(step.Fields.First(f => f.Key == "signup-mode").Locked)"
+                   HelperText="@HelperFor(step.Fields.First(f => f.Key == "signup-mode"))">
+            <MudSelectItem T="string" Value="@("Closed")">Closed</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Invite")">Invite (allowlist)</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Open")">Open</MudSelectItem>
+        </MudSelect>
+        <MudSelect T="string" Label="Billing mode" @bind-Value="_billingMode" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Disabled="@(step.Fields.First(f => f.Key == "billing-mode").Locked)"
+                   HelperText="@HelperFor(step.Fields.First(f => f.Key == "billing-mode"))">
+            <MudSelectItem T="string" Value="@("Disabled")">Disabled</MudSelectItem>
+            <MudSelectItem T="string" Value="@("Enabled")">Enabled</MudSelectItem>
+        </MudSelect>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" Disabled="@_busy" OnClick="SaveModesAsync">Save modes</MudButton>
+        @if (_modeLines.Count > 0)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-3">Billing applies when the API restarts. Sign-up mode is read by the web and API hosts from the environment; set it there:</MudAlert>
+            <MudTextField T="string" Label="Environment variables" Value="@string.Join("\n", _modeLines)" ReadOnly="true" Lines="@Math.Max(2, _modeLines.Count)" Variant="Variant.Outlined" Margin="Margin.Dense"
+                          Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy" OnAdornmentClick="@(() => CopyAsync(string.Join("\n", _modeLines)))"
+                          AdornmentAriaLabel="Copy environment variables" Class="fl-mono mt-2" />
+        }
+    };
+
+    private sealed record ResultNote(string StepId, bool Ok, string Message);
+
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    [Inject] private FlowLedger.Web.Auth.OidcOptions Oidc { get; set; } = default!;
+
+    private FlowLedger.Web.ApiClient.SetupOverviewDto? _overview;
+    private FlowLedger.Web.ApiClient.SetupGeneratedKeyDto? _generated;
+    private readonly Dictionary<string, string?> _inputs = [];
+    private readonly List<string> _modeLines = [];
+    private ResultNote? _result;
+    private string? _selectedId;
+    private string? _signupMode;
+    private string? _billingMode;
+    private string _livePhrase = "";
+    private bool _household;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _savedIt;
+
+    private FlowLedger.Web.ApiClient.SetupStepDto? Current => _overview?.Steps.FirstOrDefault(s => s.Id == _selectedId);
+
+    private double Percent => _overview is { TotalCount: > 0 } o ? 100.0 * o.VerifiedCount / o.TotalCount : 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // UI gate only; the API refuses every /api/setup route for any non-household tenant regardless (403).
+        _household = FlowLedger.Web.Auth.HouseholdAccess.IsHousehold(AuthState is null ? null : (await AuthState).User, Oidc);
+        if (_household)
+        {
+            await LoadAsync(resume: true);
+        }
+        else
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync(bool resume)
+    {
+        _loading = true;
+        try
+        {
+            _overview = await ApiClient.GetSetupAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+            _overview = null;
+        }
+
+        if (_overview is not null && (resume || Current is null))
+        {
+            // Resume where the operator left off: the first required step that is not verified.
+            _selectedId = _overview.NextStepId ?? _overview.Steps.FirstOrDefault()?.Id;
+        }
+
+        SyncModes();
+        _loading = false;
+    }
+
+    private void Apply(FlowLedger.Web.ApiClient.SetupStepDto updated)
+    {
+        if (_overview is null)
+        {
+            return;
+        }
+
+        var steps = _overview.Steps.Select(s => s.Id == updated.Id ? updated : s).ToList();
+        _overview = new FlowLedger.Web.ApiClient.SetupOverviewDto
+        {
+            Steps = steps,
+            VerifiedCount = steps.Count(s => !s.Optional && s.Status == "Verified"),
+            TotalCount = _overview.TotalCount,
+            NextStepId = steps.FirstOrDefault(s => !s.Optional && s.Status != "Verified")?.Id,
+            CanStoreSecrets = _overview.CanStoreSecrets,
+            RestartRequired = steps.Any(s => s.RestartRequired),
+            PublicBaseUrl = _overview.PublicBaseUrl,
+            Gates = _overview.Gates,
+        };
+    }
+
+    private void Select(string id)
+    {
+        _selectedId = id;
+        _inputs.Clear();
+        _result = null;
+        _generated = null;
+        _savedIt = false;
+        _livePhrase = "";
+        SyncModes();
+    }
+
+    private void SyncModes()
+    {
+        if (Current?.Id == "go-live")
+        {
+            _signupMode ??= Current.Fields.FirstOrDefault(f => f.Key == "signup-mode")?.Value;
+            _billingMode ??= Current.Fields.FirstOrDefault(f => f.Key == "billing-mode")?.Value;
+        }
+    }
+
+    private string? Input(FlowLedger.Web.ApiClient.SetupFieldDto f) =>
+        _inputs.TryGetValue(f.Key, out var v) ? v : f.IsSecret ? null : f.Value;
+
+    private static string? HelperFor(FlowLedger.Web.ApiClient.SetupFieldDto f)
+    {
+        if (f.Locked)
+        {
+            return $"Locked by environment ({f.EnvironmentName}). Change it there.";
+        }
+
+        var applies = f.Applies == "api" ? "Applied by the API after a restart." : $"Set {f.EnvironmentName} in the environment.";
+        return string.IsNullOrEmpty(f.Help) ? applies : f.Help + " " + applies;
+    }
+
+    private string TitleOf(string id) => _overview?.Steps.FirstOrDefault(s => s.Id == id)?.Title ?? id;
+
+    private static string StatusText(FlowLedger.Web.ApiClient.SetupStepDto s) => s.Status switch
+    {
+        "Verified" => "Verified",
+        "Failed" => "Needs attention",
+        "InProgress" => "In progress",
+        _ => "Not started",
+    };
+
+    private static string StatusIcon(FlowLedger.Web.ApiClient.SetupStepDto s) => s.Status switch
+    {
+        "Verified" => Icons.Material.Filled.CheckCircle,
+        "Failed" => Icons.Material.Filled.ErrorOutline,
+        "InProgress" => Icons.Material.Filled.PendingActions,
+        _ => Icons.Material.Filled.RadioButtonUnchecked,
+    };
+
+    private static Color StatusColor(FlowLedger.Web.ApiClient.SetupStepDto s) => s.Status switch
+    {
+        "Verified" => Color.Success,
+        "Failed" => Color.Error,
+        "InProgress" => Color.Warning,
+        _ => Color.Default,
+    };
+
+    private static List<string> EnvironmentLines(FlowLedger.Web.ApiClient.SetupStepDto step) =>
+    [
+        .. step.Fields.Where(f => f.Applies == "environment" && f.IsSet && f.Source != "environment")
+            .Select(f => f.IsSecret ? $"{f.EnvironmentName}=<the {f.Label.ToLowerInvariant()} you entered>" : $"{f.EnvironmentName}={f.Value}")
+    ];
+
+    private static string DownloadHref(FlowLedger.Web.ApiClient.SetupGeneratedKeyDto key) =>
+        "data:text/plain;charset=utf-8," + Uri.EscapeDataString($"{key.EnvironmentName}={key.Value}\n# key id {key.KeyId}\n");
+
+    private async Task SaveAsync()
+    {
+        if (Current is not { } step)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            // Only what the operator touched is sent: an untouched secret stays as it is.
+            var values = _inputs.Where(kv => step.Fields.Any(f => f.Key == kv.Key && !f.Locked))
+                .ToDictionary(kv => kv.Key, kv => (string?)(kv.Value ?? string.Empty), StringComparer.Ordinal);
+            Apply(await ApiClient.SaveSetupStepAsync(step.Id, values));
+            _inputs.Clear();
+            _result = new ResultNote(step.Id, true, "Saved. Run Verify to check it.");
+        });
+    }
+
+    private async Task VerifyAsync()
+    {
+        if (Current is not { } step)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            var outcome = await ApiClient.VerifySetupStepAsync(step.Id);
+            Apply(outcome.Step);
+            _result = new ResultNote(step.Id, outcome.Ok, outcome.Message);
+            await RefreshGatesAsync();
+        });
+    }
+
+    private async Task RefreshGatesAsync()
+    {
+        var fresh = await ApiClient.GetSetupAsync();
+        if (fresh is not null)
+        {
+            _overview = fresh;
+        }
+    }
+
+    private async Task ConfirmLiveAsync() => await RunAsync(async () =>
+    {
+        Apply(await ApiClient.ConfirmSetupLiveAsync(true, _livePhrase));
+        _livePhrase = "";
+        _result = new ResultNote("stripe", true, "Live keys are allowed. Save the live key and verify it.");
+    });
+
+    private async Task WithdrawLiveAsync() => await RunAsync(async () =>
+    {
+        Apply(await ApiClient.ConfirmSetupLiveAsync(false, null));
+        _result = new ResultNote("stripe", true, "Live keys are no longer allowed. A saved live key will fail verification.");
+    });
+
+    private async Task GenerateAsync(string purpose) => await RunAsync(async () =>
+    {
+        _generated = await ApiClient.GenerateSetupKeyAsync(purpose);
+        _savedIt = false;
+    });
+
+    private async Task ConfirmBackupAsync()
+    {
+        if (_generated is not { } generated)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            Apply(await ApiClient.ConfirmSetupKeyBackupAsync(generated.Purpose, generated.KeyId));
+            _generated = null; // the value is dropped from memory: it was shown once
+            _savedIt = false;
+            _result = new ResultNote(SetupKeysStep, true, "Backup confirmed. Set the key in the environment, restart, then check the keys.");
+        });
+    }
+
+    private const string SetupKeysStep = "keys";
+
+    private async Task SaveModesAsync() => await RunAsync(async () =>
+    {
+        var outcome = await ApiClient.SetSetupModeAsync(_signupMode, _billingMode);
+        _overview = outcome.Overview;
+        _modeLines.Clear();
+        _modeLines.AddRange(outcome.EnvironmentLines);
+        _result = new ResultNote("go-live", true, outcome.RestartRequired ? "Modes saved. Restart the API to apply billing." : "Modes saved.");
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task CopyAsync(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            Snackbar.Add("Copied.", Severity.Success);
+        }
+        catch (JSException)
+        {
+            Snackbar.Add("Couldn't copy. Select the text and copy it manually.", Severity.Warning);
+        }
+    }
+}

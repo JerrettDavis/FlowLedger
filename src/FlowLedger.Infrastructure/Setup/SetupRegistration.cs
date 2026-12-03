@@ -1,0 +1,31 @@
+using FlowLedger.Application.Features.Setup;
+using FlowLedger.Infrastructure.Persistence;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace FlowLedger.Infrastructure.Setup;
+
+internal static class SetupRegistration
+{
+    /// <summary>Wires the setup wizard's store, host facts and probes. The probes are the only code that talks to Stripe, Cloudflare or an SMTP server, and only when the operator presses Verify.</summary>
+    internal static void AddSetupWizard(this IServiceCollection services, IConfiguration configuration)
+    {
+        services.AddSingleton<ISetupStore>(sp => new EfSetupStore(
+            sp.GetRequiredService<HostDb>(),
+            DependencyInjection.SecretsKeyRing(configuration, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey"),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.AddSingleton<ISetupHost, SetupHost>();
+        services.AddSingleton<IDatabaseProbe>(sp => new DatabaseRoleProbe(sp.GetRequiredService<HostDb>()));
+        services.AddSingleton<ISmtpProbe, SmtpProbe>();
+        services.AddHttpClient<IStripeReadClient, StripeReadClient>(client =>
+        {
+            client.BaseAddress = new Uri(configuration["Setup:Stripe:BaseUrl"] ?? "https://api.stripe.com/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddHttpClient<ITurnstileProbe, TurnstileProbe>(client =>
+        {
+            client.BaseAddress = new Uri("https://challenges.cloudflare.com/");
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+    }
+}

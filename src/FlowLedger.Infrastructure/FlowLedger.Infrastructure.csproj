@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
     <!-- EF Core + PostgreSQL -->
@@ -17,6 +17,8 @@
     <PackageReference Include="Stripe.net" />
     <PackageReference Include="Quartz" />
     <PackageReference Include="Quartz.AspNetCore" />
+    <!-- Setup wizard (#297): SMTP connect + authenticate check (sends no mail) -->
+    <PackageReference Include="MailKit" />
   </ItemGroup>
 
   <ItemGroup>

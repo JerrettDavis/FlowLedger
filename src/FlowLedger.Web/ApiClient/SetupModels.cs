@@ -1,0 +1,115 @@
+namespace FlowLedger.Web.ApiClient;
+
+/// <summary>One wizard field. A secret never has a <see cref="Value"/>: only <see cref="IsSet"/>.</summary>
+public sealed class SetupFieldDto
+{
+    public string Key { get; init; } = "";
+    public string Label { get; init; } = "";
+    public string Kind { get; init; } = "Text";
+    public string ConfigKey { get; init; } = "";
+    public string EnvironmentName { get; init; } = "";
+    public bool Required { get; init; }
+    public string? Help { get; init; }
+    public IReadOnlyList<string>? Choices { get; init; }
+    public string? Placeholder { get; init; }
+    public string? Value { get; init; }
+    public bool IsSet { get; init; }
+    public string Source { get; init; } = "none";
+    public bool Locked { get; init; }
+    public string Applies { get; init; } = "environment";
+
+    public bool IsSecret => Kind == "Secret";
+}
+
+public sealed class SetupKeyDto
+{
+    public string Id { get; init; } = "";
+    public string Label { get; init; } = "";
+    public string ConfigKey { get; init; } = "";
+    public string EnvironmentName { get; init; } = "";
+    public string Description { get; init; } = "";
+    public bool PresentOnHost { get; init; }
+    public string? GeneratedKeyId { get; init; }
+    public bool BackupConfirmed { get; init; }
+    public bool Optional { get; init; }
+}
+
+public sealed class SetupLinkDto
+{
+    public string Label { get; init; } = "";
+    public string Url { get; init; } = "";
+}
+
+public sealed class SetupDisplayDto
+{
+    public string Label { get; init; } = "";
+    public string Value { get; init; } = "";
+    public string? Help { get; init; }
+}
+
+public sealed class SetupStepDto
+{
+    public string Id { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Group { get; init; } = "";
+    public string Summary { get; init; } = "";
+    public IReadOnlyList<string> Help { get; init; } = [];
+    public string Kind { get; init; } = "Standard";
+    public bool Optional { get; init; }
+    public IReadOnlyList<string> Requires { get; init; } = [];
+    public bool Blocked { get; init; }
+    public string Status { get; init; } = "NotStarted";
+    public DateTimeOffset? LastVerifiedUtc { get; init; }
+    public string? Message { get; init; }
+    public DateTimeOffset? UpdatedUtc { get; init; }
+    public bool RestartRequired { get; init; }
+    public IReadOnlyList<SetupFieldDto> Fields { get; init; } = [];
+    public IReadOnlyList<SetupLinkDto> Links { get; init; } = [];
+    public IReadOnlyList<SetupDisplayDto> Displays { get; init; } = [];
+    public string? Mode { get; init; }
+    public bool LiveConfirmed { get; init; }
+    public IReadOnlyList<SetupKeyDto> Keys { get; init; } = [];
+}
+
+public sealed class SetupGateDto
+{
+    public string Id { get; init; } = "";
+    public string Label { get; init; } = "";
+    public bool Ready { get; init; }
+    public IReadOnlyList<string> Missing { get; init; } = [];
+}
+
+public sealed class SetupOverviewDto
+{
+    public IReadOnlyList<SetupStepDto> Steps { get; init; } = [];
+    public int VerifiedCount { get; init; }
+    public int TotalCount { get; init; }
+    public string? NextStepId { get; init; }
+    public bool CanStoreSecrets { get; init; }
+    public bool RestartRequired { get; init; }
+    public string? PublicBaseUrl { get; init; }
+    public IReadOnlyList<SetupGateDto> Gates { get; init; } = [];
+}
+
+public sealed class SetupVerifyOutcomeDto
+{
+    public SetupStepDto Step { get; init; } = new();
+    public bool Ok { get; init; }
+    public string Message { get; init; } = "";
+}
+
+/// <summary>A generated key, returned exactly once by the API. Hold it only as long as the operator needs to save it.</summary>
+public sealed class SetupGeneratedKeyDto
+{
+    public string Purpose { get; init; } = "";
+    public string EnvironmentName { get; init; } = "";
+    public string Value { get; init; } = "";
+    public string KeyId { get; init; } = "";
+}
+
+public sealed class SetupModeOutcomeDto
+{
+    public SetupOverviewDto Overview { get; init; } = new();
+    public bool RestartRequired { get; init; }
+    public IReadOnlyList<string> EnvironmentLines { get; init; } = [];
+}

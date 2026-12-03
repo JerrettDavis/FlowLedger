@@ -95,5 +95,15 @@ public static class DependencyInjection
         services.AddScoped<FlowLedger.Application.Features.HomeAssistant.IAlertEventSource>(
             sp => sp.GetRequiredService<FlowLedger.Application.Features.HomeAssistant.HomeAssistantService>());
         services.AddScoped<FlowLedger.Application.Features.Alerts.AlertDeliveryService>();
+
+        // Operator setup wizard (#297): the verifiers are read-only checks behind ports that Infrastructure implements.
+        services.AddScoped<FlowLedger.Application.Features.Setup.SetupService>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.PublicBaseUrlVerifier>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.KeysSetupVerifier>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.SmtpSetupVerifier>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.TurnstileSetupVerifier>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.StripeSetupVerifier>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.PresenceSetupVerifier>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.SocialSetupVerifier>();
     }
 }

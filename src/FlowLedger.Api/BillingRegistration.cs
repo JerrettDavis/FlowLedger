@@ -21,6 +21,7 @@ internal static class BillingRegistration
             .BindConfiguration(BillingOptions.SectionName)
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<BillingOptions>, BillingOptionsValidation>();
+        services.AddSingleton<FlowLedger.Application.Features.Setup.ISetupBillingCheck>(sp => new SetupBillingCheck(sp.GetRequiredService<IOptions<BillingOptions>>(), configuration));
 
         if (configuration.GetSection(BillingOptions.SectionName).Get<BillingOptions>() is not { Mode: not BillingMode.Disabled } options)
         {
@@ -52,6 +53,18 @@ internal static class BillingRegistration
 
     private static EntitlementService NewEntitlements(IServiceProvider sp) =>
         new(sp.GetRequiredService<IOptions<BillingOptions>>().Value, sp.GetRequiredService<ILicenceProvider>(), sp.GetRequiredService<TimeProvider>());
+
+    /// <summary>What startup would say if Billing:Mode were Enabled (the setup wizard asks before it saves Enabled), including the directory-store requirement.</summary>
+    private sealed class SetupBillingCheck(IOptions<BillingOptions> options, IConfiguration configuration) : FlowLedger.Application.Features.Setup.ISetupBillingCheck
+    {
+        public IReadOnlyList<string> ProblemsIfEnabled()
+        {
+            var errors = BillingOptionsValidator.Validate(options.Value.WithModeEnabled());
+            return configuration.GetValue<bool>(DirectoryFlag)
+                ? errors
+                : [.. errors, $"{DirectoryFlag} must be true when Billing:Mode is Enabled: billing tables live in the tenant directory store."];
+        }
+    }
 
     private sealed class BillingOptionsValidation : IValidateOptions<BillingOptions>
     {

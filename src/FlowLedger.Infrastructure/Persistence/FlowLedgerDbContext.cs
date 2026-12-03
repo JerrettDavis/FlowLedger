@@ -78,6 +78,8 @@ public sealed class FlowLedgerDbContext : DbContext
     internal DbSet<AppUserRecord> AppUsers => Set<AppUserRecord>();
     internal DbSet<AppUserLinkCodeRecord> AppUserLinkCodes => Set<AppUserLinkCodeRecord>();
     internal DbSet<SystemSettingRecord> SystemSettings => Set<SystemSettingRecord>();
+    internal DbSet<SetupStepRecord> SetupSteps => Set<SetupStepRecord>();
+    internal DbSet<SetupValueRecord> SetupValues => Set<SetupValueRecord>();
 
     // ── Constructors ─────────────────────────────────────────────────────────
 
@@ -147,6 +149,8 @@ public sealed class FlowLedgerDbContext : DbContext
         modelBuilder.ApplyConfiguration(new AppUserRecordConfiguration());
         modelBuilder.ApplyConfiguration(new AppUserLinkCodeRecordConfiguration());
         modelBuilder.ApplyConfiguration(new SystemSettingRecordConfiguration());
+        modelBuilder.ApplyConfiguration(new SetupStepRecordConfiguration());
+        modelBuilder.ApplyConfiguration(new SetupValueRecordConfiguration());
 
         // ── Global query filters (PLAN §13) ──────────────────────────────────
         // Always built (never conditional on the tenant context). The tenant is read from the

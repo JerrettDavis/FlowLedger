@@ -145,6 +145,7 @@ public sealed class TenantScopeGuardTests
         ["ReadinessChecks.cs"] = "host-wide readiness probes (migration history, backup freshness); no tenant data is returned",
         ["HouseholdTenantBootstrap.cs"] = "host-wide household tenant id in system_settings (#135); the id itself is the tenant",
         ["JobFireMarks.cs"] = "host-wide last cron fire time per background job (#187); no tenant data",
+        ["SetupProbes.cs"] = "setup wizard (#297): reads the ledger connection's own role from pg_roles (catalog, no tenant data)",
     };
 
     /// <summary>Literal fragments that are not complete statements: (file, text in the literal, reason).</summary>

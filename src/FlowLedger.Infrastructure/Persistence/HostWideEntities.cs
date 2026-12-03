@@ -18,6 +18,8 @@ internal static class HostWideEntities
         ["tenants"] = "the tenant registry itself (#169), keyed by id; erasure keeps its row as the audit record",
         ["app_users"] = "the login directory: resolves a login to its tenant, so it spans tenants by design",
         ["system_settings"] = "host-wide key/value settings (the data-environment marker)",
+        ["setup_steps"] = "operator setup wizard step state (#297): status, last verified, last error; no secrets, no tenant data",
+        ["setup_values"] = "operator setup wizard values (#297): installation-wide configuration, secrets sealed under Secrets:EncryptionKey (SecretBox v2); no tenant data",
         ["app_user_link_codes"] = "one-time codes (hashed) that join a login to a tenant; part of the login directory",
     };
 }
