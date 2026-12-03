@@ -73,29 +73,52 @@ internal sealed partial class FinancialSyncService
                 var fingerprintMap = page.Items
                     .Where(pt => pt.Amount.Amount != 0m
                         && string.Equals(pt.Amount.Currency.Code, accountCurrency, StringComparison.OrdinalIgnoreCase))
-                    .Select(pt => (
-                        ProviderTx: pt,
-                        Fingerprint: BuildFingerprint(account.AccountId, pt)))
+                    .Select(pt =>
+                    {
+                        // The clear fingerprint stays in memory; what is stored is the blind form when that is on, and every form a row may be stored in is matched.
+                        var raw = BuildFingerprint(account.AccountId, pt).Value;
+                        return (
+                            ProviderTx: pt,
+                            Raw: raw,
+                            Fingerprint: TransactionFingerprint.FromStored(_fingerprints.Stored(tenantId.Value, raw)),
+                            Forms: _fingerprints.Forms(tenantId.Value, raw));
+                    })
                     .ToList();
 
                 // One page can repeat a transaction (overlapping backfill windows, a bank listing it twice). Keep a single
                 // copy per fingerprint, preferring the posted version over the pending one.
                 var distinct = fingerprintMap
-                    .GroupBy(x => x.Fingerprint.Value)
+                    .GroupBy(x => x.Raw)
                     .Select(g => g.FirstOrDefault(x => !x.ProviderTx.IsPending) is { ProviderTx: not null } posted ? posted : g.First())
                     .ToList();
                 var repeatedInPage = fingerprintMap.Count - distinct.Count;
                 fingerprintMap = distinct;
 
                 var candidateFingerprints = fingerprintMap
-                    .Select(x => x.Fingerprint.Value)
+                    .SelectMany(x => x.Forms)
+                    .Distinct()
                     .ToList();
 
                 // Batch-load existing rows (tracked) so pending rows can be settled in place.
                 var existingRows = await _db.Transactions
                     .Where(t => t.Fingerprint != null && candidateFingerprints.Contains(t.Fingerprint.Value))
                     .ToListAsync(ct);
-                var existingByFp = existingRows.ToDictionary(t => t.Fingerprint!.Value);
+                // A logical transaction can be stored clear or blind (even both, if a duplicate slipped in during a rollout): key by the clear value.
+                var rawOfForm = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (var x in fingerprintMap)
+                {
+                    foreach (var form in x.Forms)
+                    {
+                        rawOfForm.TryAdd(form, x.Raw);
+                    }
+                }
+
+                var existingByFp = new Dictionary<string, Transaction>(StringComparer.Ordinal);
+                foreach (var existing in existingRows)
+                {
+                    existingByFp.TryAdd(rawOfForm[existing.Fingerprint!.Value], existing);
+                }
+
                 // Rows merged away as duplicates are never re-created from the provider.
                 var mergedAway = await FlowLedger.Infrastructure.Persistence.Repositories.DuplicateStore.TombstonedAsync(_db, candidateFingerprints, ct);
 
@@ -106,13 +129,13 @@ internal sealed partial class FinancialSyncService
                 // and must never be absorbed by a different posted row (#104).
                 foreach (var live in fingerprintMap.Where(f => f.ProviderTx.IsPending))
                 {
-                    seenPending.Add(live.Fingerprint.Value);
+                    seenPending.UnionWith(live.Forms);
                 }
 
                 foreach (var x in fingerprintMap)
                 {
 
-                    if (mergedAway.Contains(x.Fingerprint.Value))
+                    if (x.Forms.Any(mergedAway.Contains))
                     {
                         continue;
                     }
@@ -127,7 +150,7 @@ internal sealed partial class FinancialSyncService
                         continue;
                     }
 
-                    if (existingByFp.TryGetValue(x.Fingerprint.Value, out var row))
+                    if (existingByFp.TryGetValue(x.Raw, out var row))
                     {
                         // Same provider id seen before: pending -> posted transition in place.
                         if (!x.ProviderTx.IsPending && row.Settle(x.ProviderTx.PostedDate) && _changed.Track(row))
@@ -256,6 +279,7 @@ internal sealed partial class FinancialSyncService
         }
     }
 
+    /// <summary>The clear (in memory) fingerprint of a provider row: what every dedupe form is derived from.</summary>
     private static TransactionFingerprint BuildFingerprint(AccountId accountId, ProviderTransaction pt)
     {
         var normalizedDesc = TransactionFingerprint.NormalizeDescription(pt.RawDescription);

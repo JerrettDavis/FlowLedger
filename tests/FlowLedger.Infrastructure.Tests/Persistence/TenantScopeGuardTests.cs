@@ -144,6 +144,7 @@ public sealed class TenantScopeGuardTests
         ["DataRetention.cs"] = "host-wide maintenance: blanks old merge snapshots and deletes expired link codes across all tenants (#181)",
         ["ReadinessChecks.cs"] = "host-wide readiness probes (migration history, backup freshness); no tenant data is returned",
         ["HouseholdTenantBootstrap.cs"] = "host-wide household tenant id in system_settings (#135); the id itself is the tenant",
+        ["ProtectionStateGuard.cs"] = "ADR 0023 P4: startup EXISTS probe over the whole table, unscoped, to find ciphertext or blind fingerprints behind a switched-off flag; returns no tenant data",
         ["JobFireMarks.cs"] = "host-wide last cron fire time per background job (#187); no tenant data",
     };
 

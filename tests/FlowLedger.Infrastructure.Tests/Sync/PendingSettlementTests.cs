@@ -1,5 +1,6 @@
 using FlowLedger.Domain.Aggregates;
 using FlowLedger.Domain.ValueObjects;
+using FlowLedger.Infrastructure.Encryption.Columns;
 using FlowLedger.Infrastructure.Sync;
 using FlowLedger.Infrastructure.Tests.Helpers;
 using FlowLedger.Integrations.Abstractions;
@@ -24,11 +25,14 @@ public sealed class PendingSettlementTests : IAsyncLifetime
     private static ProviderTransaction Tx(string id, bool pending, DateOnly date) =>
         new(id, "acct-1", date, pending, new Money(-42.50m, new Currency("USD")), "COFFEE SHOP", "Coffee", null);
 
-    private async Task<(int Added, int Rows)> RunAsync(TestTenantContext tenant, params ProviderTransaction[] txs)
+    private Task<(int Added, int Rows)> RunAsync(TestTenantContext tenant, params ProviderTransaction[] txs) => RunWithAsync(null, tenant, txs);
+
+    /// <summary>Runs one sync with an explicit fingerprint protector (null: the suite default), so a test can mix clear and blind stages.</summary>
+    private async Task<(int Added, int Rows)> RunWithAsync(FlowLedger.Application.Abstractions.IFingerprintProtector? protector, TestTenantContext tenant, params ProviderTransaction[] txs)
     {
         await using var db = _fixture.CreateDbContext(tenant);
         var svc = new FinancialSyncService(new ScriptedProvider(txs), db, tenant,
-            new EfSyncCursorStore(db, tenant), NullLogger<FinancialSyncService>.Instance, clock: TestClock.Provider);
+            new EfSyncCursorStore(db, tenant), NullLogger<FinancialSyncService>.Instance, clock: TestClock.Provider, fingerprints: protector);
         var r = await svc.SyncAsync();
         await using var v = _fixture.CreateDbContext(tenant);
         return (r.TransactionsAdded, await v.Transactions.CountAsync());
@@ -104,6 +108,64 @@ public sealed class PendingSettlementTests : IAsyncLifetime
 
         await using var v = _fixture.CreateDbContext(tenant);
         (await v.Transactions.SingleAsync(t => t.Description == "HOTEL HOLD")).Status.Should().Be(TransactionStatus.Pending);
+    }
+
+    // ── rollout stages: rows stored in one form must be found, settled and kept alive by a sync running in the other ──
+
+    private static FlowLedger.Application.Abstractions.IFingerprintProtector Clear => FlowLedger.Application.Abstractions.PassthroughFingerprintProtector.Instance;
+
+    private static readonly BlindFingerprintRig Keys = new();
+
+    private static FlowLedger.Application.Abstractions.IFingerprintProtector Blind(BlindFingerprintMode mode) => Keys.Protector(mode);
+
+    [DockerFact]
+    public async Task Pending_row_stored_clear_settles_in_place_when_the_posted_record_arrives_under_the_blind_fingerprint()
+    {
+        var tenant = TestTenantContext.New();
+        var blind = Blind(BlindFingerprintMode.WriteBlind);
+        (await RunWithAsync(Clear, tenant, Tx("t1", true, Today))).Should().Be((1, 1));
+
+        (await RunWithAsync(blind, tenant, Tx("t1", false, Today.AddDays(1)))).Should().Be((0, 1), "the clear row and the blind lookup are the same transaction");
+
+        await using var v = _fixture.CreateDbContext(tenant);
+        (await v.Transactions.SingleAsync()).Status.Should().Be(TransactionStatus.Posted);
+    }
+
+    [DockerFact]
+    public async Task Pending_row_stored_blind_settles_in_place_for_a_sync_that_still_writes_clear()
+    {
+        var tenant = TestTenantContext.New();
+        (await RunWithAsync(Blind(BlindFingerprintMode.WriteBlind), tenant, Tx("t1", true, Today))).Should().Be((1, 1));
+
+        (await RunWithAsync(Blind(BlindFingerprintMode.ReadBoth), tenant, Tx("t1", false, Today.AddDays(1)))).Should().Be((0, 1));
+    }
+
+    [DockerFact]
+    public async Task Posted_record_with_a_new_id_absorbs_a_pending_row_stored_in_the_other_form_and_adopts_its_fingerprint()
+    {
+        var tenant = TestTenantContext.New();
+        var blind = Blind(BlindFingerprintMode.WriteBlind);
+        await RunWithAsync(Clear, tenant, Tx("pending-1", true, Today));
+
+        (await RunWithAsync(blind, tenant, Tx("posted-1", false, Today.AddDays(2)))).Should().Be((0, 1));
+        (await RunWithAsync(blind, tenant, Tx("posted-1", false, Today.AddDays(2)))).Should().Be((0, 1), "the adopted fingerprint is the blind one and dedupes");
+        (await RunWithAsync(Blind(BlindFingerprintMode.ReadBoth), tenant, Tx("posted-1", false, Today.AddDays(2)))).Should().Be((0, 1), "even a sync still writing clear finds it through the dual lookup");
+
+        await using var v = _fixture.CreateDbContext(tenant);
+        (await v.Transactions.SingleAsync()).Fingerprint!.IsBlind.Should().BeTrue();
+    }
+
+    [DockerFact]
+    public async Task A_pending_hold_stored_clear_that_the_provider_still_reports_is_not_retired_by_a_blind_sync()
+    {
+        var tenant = TestTenantContext.New();
+        var old = TestClock.Today.AddDays(-20);
+        await RunWithAsync(Clear, tenant, TxAmount("HOLD", true, old, 100m, "FUEL PREAUTH"));
+
+        await RunWithAsync(Blind(BlindFingerprintMode.WriteBlind), tenant, TxAmount("HOLD", true, old, 100m, "FUEL PREAUTH"));
+
+        await using var v = _fixture.CreateDbContext(tenant);
+        (await v.Transactions.SingleAsync()).Status.Should().Be(TransactionStatus.Pending, "the report seen in the other form keeps the hold alive");
     }
 
     private sealed class ScriptedProvider(ProviderTransaction[] txs) : IFinancialDataProvider

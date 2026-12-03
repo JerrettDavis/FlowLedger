@@ -48,6 +48,7 @@ internal sealed class ImportTransactionsHandler
     private readonly MatchingEngine _matcher;
     private readonly TimeProvider _clock;
     private readonly IOutbox? _outbox;
+    private readonly IFingerprintProtector _fingerprints;
 
     public ImportTransactionsHandler(
         ITransactionRepository txRepo,
@@ -56,8 +57,10 @@ internal sealed class ImportTransactionsHandler
         ITenantContext tenant,
         MatchingEngine matcher,
         TimeProvider clock,
-        IOutbox? outbox = null)
+        IOutbox? outbox = null,
+        IFingerprintProtector? fingerprints = null)
     {
+        _fingerprints = fingerprints ?? FingerprintProtectorDefault.Current;
         _clock = clock;
         _outbox = outbox;
         _txRepo = txRepo;
@@ -100,7 +103,7 @@ internal sealed class ImportTransactionsHandler
         var batchId = Guid.NewGuid();
 
         var rowErrors = new List<RowErrorDto>();
-        var uniqueTransactions = new List<(Transaction Tx, string Fp, string? LegacyFp)>();
+        var uniqueTransactions = new List<(Transaction Tx, IReadOnlyList<string> Fp, IReadOnlyList<string>? LegacyFp)>();
         var seenProviderIds = new HashSet<string>(StringComparer.Ordinal);
         // Identical same-day rows are genuine repeats (two transit fares), so each repeat gets an occurrence ordinal.
         var occurrences = new Dictionary<string, int>();
@@ -119,7 +122,7 @@ internal sealed class ImportTransactionsHandler
 
             try
             {
-                var (tx, fp, legacyFp) = ParseRow(fields, rowNumber, tenantId, accountId, account.CurrentBalance.Currency, mapping, dateFormats, occurrences, seenProviderIds, _clock);
+                var (tx, fp, legacyFp) = ParseRow(fields, rowNumber, tenantId, accountId, account.CurrentBalance.Currency, mapping, dateFormats, occurrences, seenProviderIds, _clock, _fingerprints);
 
                 uniqueTransactions.Add((tx, fp, legacyFp));
             }
@@ -140,14 +143,16 @@ internal sealed class ImportTransactionsHandler
         // Against-DB dedup
         // A row anchored to a bank id (OFX FITID) is also a duplicate when the same transaction was imported earlier under the
         // description-based fingerprint (files imported before the id was used), so re-importing an old file adds nothing (#128).
-        var allFps = uniqueTransactions.Select(x => x.Fp)
-            .Concat(uniqueTransactions.Where(x => x.LegacyFp is not null).Select(x => x.LegacyFp!))
+        // Each fingerprint is looked up in every form it can be stored in (the old clear text and the blind-index form), so rows stored
+        // before the blind fingerprint rollout still dedupe against rows imported after it, and the other way round.
+        var allFps = uniqueTransactions.SelectMany(x => x.Fp)
+            .Concat(uniqueTransactions.Where(x => x.LegacyFp is not null).SelectMany(x => x.LegacyFp!))
             .Distinct().ToList();
         var existingFps = await _txRepo.GetExistingFingerprintsAsync(allFps, ct);
 
         var toInsert = uniqueTransactions
-            .Where(x => !existingFps.Contains(x.Fp) && (x.LegacyFp is null || !existingFps.Contains(x.LegacyFp)))
-            .Select(x => (x.Tx, x.Fp)).ToList();
+            .Where(x => !x.Fp.Any(existingFps.Contains) && (x.LegacyFp is null || !x.LegacyFp.Any(existingFps.Contains)))
+            .Select(x => (x.Tx, Fp: x.Fp[0])).ToList();
         int dbDuplicates = uniqueTransactions.Count - toInsert.Count;
         int totalDuplicates = inFileDupCount + dbDuplicates;
 
@@ -254,7 +259,7 @@ internal sealed class ImportTransactionsHandler
 
     private delegate bool TryParseDelegate<T>(string raw, out T result);
 
-    private static (Transaction Tx, string FingerprintValue, string? LegacyFingerprintValue) ParseRow(
+    private static (Transaction Tx, IReadOnlyList<string> FingerprintForms, IReadOnlyList<string>? LegacyFingerprintForms) ParseRow(
         List<string> fields,
         int rowNumber,
         TenantId tenantId,
@@ -264,7 +269,8 @@ internal sealed class ImportTransactionsHandler
         string[] dateFormats,
         Dictionary<string, int> occurrences,
         HashSet<string> seenProviderIds,
-        TimeProvider clock)
+        TimeProvider clock,
+        IFingerprintProtector protector)
     {
         // Date
         bool TryParseDateForCoalesce(string raw, out DateOnly d) =>
@@ -345,9 +351,11 @@ internal sealed class ImportTransactionsHandler
         // description fingerprint rather than colliding on the unique index (#128).
         var providerId = mapping.ProviderIdColumnIndex is { } pidIdx ? GetShifted(pidIdx) : string.Empty;
         var useProviderId = !string.IsNullOrWhiteSpace(providerId) && seenProviderIds.Add(providerId);
-        var fingerprint = useProviderId
+        var rawFingerprint = useProviderId
             ? TransactionFingerprint.FromRawDescription(accountId, date, absAmount.Amount, description, providerTransactionId: "ofx:" + providerId)
             : legacyFingerprint;
+        // The raw value above is only ever held in memory (and in the old-form lookup); the stored one is the blind-index form when that is on.
+        var fingerprint = TransactionFingerprint.FromStored(protector.Stored(tenantId.Value, rawFingerprint.Value));
 
         var tx = Transaction.RecordActual(
             tenantId,
@@ -366,7 +374,10 @@ internal sealed class ImportTransactionsHandler
             tx.SetMerchantName(merchant);
         }
 
-        return (tx, fingerprint.Value, useProviderId ? legacyFingerprint.Value : null);
+        return (
+            tx,
+            protector.Forms(tenantId.Value, rawFingerprint.Value),
+            useProviderId ? protector.Forms(tenantId.Value, legacyFingerprint.Value) : null);
     }
 
     private static bool TryParseDate(string raw, string[] formats, out DateOnly result)
