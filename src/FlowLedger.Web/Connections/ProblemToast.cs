@@ -1,16 +1,22 @@
 using FlowLedger.Web.ApiClient;
+using FlowLedger.Web.Shared;
 using MudBlazor;
 
 namespace FlowLedger.Web.Connections;
 
 /// <summary>A consistent, actionable message for a failed call.</summary>
-public sealed record ToastModel(string Message, Severity Severity, bool OfferReconnect);
+public sealed record ToastModel(string Message, Severity Severity, bool OfferReconnect, bool OfferSubscribe = false);
 
 public static class ProblemToast
 {
     /// <summary>Builds the toast for <paramref name="ex"/>; <paramref name="action"/> is a verb phrase such as "Sync".</summary>
     public static ToastModel From(Exception ex, string action, DateTimeOffset now)
     {
+        if (BillingUi.IsSubscriptionRequired(ex))
+        {
+            return new(BillingUi.SubscriptionRequiredMessage, Severity.Warning, false, OfferSubscribe: true);
+        }
+
         var problem = (ex as ApiClientException)?.Problem;
         var view = ConnectionHealth.Describe(problem, now);
         switch (view.Category)
@@ -35,11 +41,24 @@ public static class ProblemToast
 public static class SnackbarProblemExtensions
 {
     /// <summary>Shows <see cref="ProblemToast"/> for <paramref name="ex"/>; the Reconnect button invokes <paramref name="onReconnect"/>.</summary>
-    public static void AddProblem(this ISnackbar snackbar, Exception ex, string action, Action? onReconnect = null)
+    public static void AddProblem(this ISnackbar snackbar, Exception ex, string action, Action? onReconnect = null, Action? onSubscribe = null)
     {
         var toast = ProblemToast.From(ex, action, DateTimeOffset.UtcNow);
         snackbar.Add(toast.Message, toast.Severity, config =>
         {
+            if (toast.OfferSubscribe && onSubscribe is not null)
+            {
+                config.RequireInteraction = true;
+                config.ShowCloseIcon = true;
+                config.Action = "Open Subscription";
+                config.ActionVariant = Variant.Filled;
+                config.OnClick = _ =>
+                {
+                    onSubscribe();
+                    return Task.CompletedTask;
+                };
+            }
+
             if (toast.OfferReconnect && onReconnect is not null)
             {
                 config.Action = "Reconnect";

@@ -43,6 +43,10 @@
             }
         }
         <MudNavLink Href="account/logins" Icon="@Icons.Material.Filled.ManageAccounts">Linked logins</MudNavLink>
+        @if (BillingUi.IsEnabled(Config))
+        {
+            <MudNavLink Href="account/subscription" Icon="@Icons.Material.Filled.CreditCard">Subscription</MudNavLink>
+        }
         <MudNavLink Href="settings/display" Icon="@Icons.Material.Filled.Language">Display</MudNavLink>
     </MudNavGroup>
 </MudNavMenu>

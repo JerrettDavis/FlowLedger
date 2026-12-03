@@ -55,6 +55,22 @@ public static class SnackbarExtensions
         };
     }
 
+    /// <summary>
+    /// Explains a 402 (an active subscription is needed to link a bank) and offers a button to the Subscription page; the existing data is untouched.
+    /// </summary>
+    public static Snackbar? AddSubscriptionRequired(this ISnackbar snackbar, Action openSubscription)
+        => snackbar.Add(BillingUi.SubscriptionRequiredMessage, Severity.Warning, o =>
+        {
+            ConfigureProblem(o);
+            o.Action = "Open Subscription";
+            o.ActionVariant = Variant.Filled;
+            o.OnClick = _ =>
+            {
+                openSubscription();
+                return Task.CompletedTask;
+            };
+        });
+
     /// <summary>Errors stay on screen with a close button instead of auto-dismissing.</summary>
     public static void ConfigureProblem(SnackbarOptions o)
     {

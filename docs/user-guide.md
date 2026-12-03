@@ -268,3 +268,13 @@ Columns are matched by header name, an `x` under a month becomes a paid mark, a 
 API: `GET /api/sheet`, `POST /api/sheet/refresh`, `POST /api/sheet/import`, rows under `/api/sheet/bills`.
 
 **Auto-build.** You don't have to import anything: whenever the sheet refreshes (after a sync, an import, or when you open the page) FlowLedger scans your transactions for expenses that repeat monthly (3+ months, at most twice a month, with a steady amount or a steady day) and adds a row for each under **Detected**, with the due day, estimated amount and the months already paid. Rows already on your sheet are not duplicated, and a detected row you delete stays deleted. Frequent purchases like groceries or fuel are ignored; if something borderline slips in (a restaurant you visit monthly), just delete it.
+
+## Subscription (only when your host turns billing on)
+
+Most self-hosted installs never show this page. When the operator enables billing, **Subscription** appears under Settings (`/account/subscription`).
+
+- **Your plan.** The base plan, each add-on and bank connectivity, with what each costs per month and whether you have it.
+- **What your licence covers.** While you are subscribed every feature of this version is included. If your subscription lapses you keep the features of the newest release your paid time covered (for example: "Your licence covers features up to release 2025.2; newer releases need an active subscription."). Bug fixes and security updates are always included. Every paid feature is listed with the release it first shipped in and whether you can use it.
+- **Bank sync.** Linking or syncing a bank needs an active subscription that includes connectivity. When it is off the page says why. If you try to link a bank without one, a notice with an **Open Subscription** button appears instead of a plain error.
+- **Subscribe or change.** Without a subscription, pick add-ons and press **Subscribe**: you go to the payment processor's secure checkout and come back. With one, **Change plan** and **Manage billing** open the processor's billing portal (payment method, plan, cancel). Card details never reach FlowLedger.
+- **Your data is yours.** Nothing is deleted when a subscription ends and export is always available. The household owner exports from **Data & Backups**.

@@ -1,0 +1,379 @@
+@page "/account/subscription"
+@using System.Net
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
+@inject NavigationManager Nav
+@inject IConfiguration Config
+@inject FlowLedger.Web.Auth.OidcOptions Oidc
+
+<PageTitle>Subscription — FlowLedger</PageTitle>
+
+<PageHeader Title="Subscription" Subtitle="Your plan, what it covers, and how to change it." />
+
+@if (!BillingUi.IsEnabled(Config))
+{
+    <MudAlert Severity="Severity.Info" data-testid="subscription-disabled">
+        Subscriptions are not turned on for this installation, so every feature is available and there is nothing to manage here.
+    </MudAlert>
+}
+else if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" aria-label="Loading your subscription" />
+}
+else if (_status is null)
+{
+    <MudAlert Severity="Severity.Error" data-testid="subscription-unavailable">
+        @(_loadError ?? "Subscriptions are not available right now.")
+        <MudButton Variant="Variant.Outlined" Size="Size.Small" Class="ml-2" OnClick="LoadAsync">Try again</MudButton>
+    </MudAlert>
+}
+else
+{
+    var s = _status;
+    var lapsed = s.State == "lapsed";
+    var active = s.State == "active";
+
+    @if (active)
+    {
+        <MudAlert Severity="Severity.Success" Class="mb-4" data-testid="subscription-state-active">
+            Your subscription is active@(s.PaidThrough is { } through ? $" and paid through {Date(through)}" : "").
+        </MudAlert>
+    }
+    else if (lapsed)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4" data-testid="subscription-state-lapsed">
+            Your subscription@(s.Lapse.LapsedOn is { } endedOn ? $" ended on {Date(endedOn)}" : " is not active"). @s.CoverageNote
+            Bank sync is paused until you subscribe again.
+        </MudAlert>
+    }
+    else
+    {
+        <MudAlert Severity="Severity.Info" Class="mb-4" data-testid="subscription-state-never">
+            You do not have a subscription yet. @s.CoverageNote
+        </MudAlert>
+    }
+
+    @if (_notice is not null)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4" data-testid="subscription-notice">@_notice</MudAlert>
+    }
+
+    @if (_error is not null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mb-4" data-testid="subscription-error">@_error</MudAlert>
+    }
+
+    <MudGrid>
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Outlined="true" data-testid="subscription-plan">
+                <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Plan and add-ons</MudText>
+                <MudText Typo="Typo.body1">
+                    @s.Plan.Name plan, @Format.Money(s.Plan.MonthlyPrice) a month:
+                    <strong>@(s.Plan.Held ? "active" : "not active")</strong>
+                </MudText>
+                <MudSimpleTable Dense="true" Class="mt-3">
+                    <thead><tr><th>Add-on</th><th class="text-right">Per month</th><th>On your licence</th></tr></thead>
+                    <tbody>
+                        @foreach (var a in s.AddOns)
+                        {
+                            <tr data-testid="subscription-addon">
+                                <td>@a.Name</td>
+                                <td class="fl-num text-right">@Format.Money(a.MonthlyPrice)</td>
+                                <td>@(a.Held ? "Yes" : "No")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12" md="6">
+            <MudPaper Class="pa-4" Outlined="true" data-testid="subscription-connectivity">
+                <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Bank connectivity</MudText>
+                <MudText Typo="Typo.body1">
+                    @(s.Connectivity.Included
+                        ? "Connectivity is included in your plan."
+                        : $"Connectivity is a separate line, from {Format.Money(s.Connectivity.MonthlyMinimum)} a month.")
+                </MudText>
+                <MudText Typo="Typo.body1" Class="mt-2">
+                    Bank sync is <strong>@(s.Connectivity.SyncAllowed ? "on" : "paused")</strong>.
+                </MudText>
+                @if (!s.Connectivity.SyncAllowed && s.Connectivity.Reason is { Length: > 0 } reason)
+                {
+                    <MudText Typo="Typo.body2" Class="fl-muted mt-1" data-testid="subscription-connectivity-reason">@reason</MudText>
+                }
+                @if (_pausedReason is { Length: > 0 } paused)
+                {
+                    <MudText Typo="Typo.body2" Class="fl-muted mt-1" data-testid="subscription-sync-paused">Sync status: @paused</MudText>
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Outlined="true" data-testid="subscription-coverage">
+                <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">What your licence covers</MudText>
+                <MudText Typo="Typo.body1" data-testid="subscription-coverage-note">@s.CoverageNote</MudText>
+                <MudText Typo="Typo.body2" Class="fl-muted mt-1">
+                    This version is release @s.AppReleaseTrain@(s.CoveredTrain is { } covered ? $"; your licence covers up to release {covered}" : "").
+                    Bug fixes and security updates are always included.
+                </MudText>
+                <MudSimpleTable Dense="true" Class="mt-3">
+                    <thead><tr><th>Feature</th><th>First released in</th><th>Status</th></tr></thead>
+                    <tbody>
+                        @foreach (var f in s.Features)
+                        {
+                            <tr data-testid="subscription-feature">
+                                <td>@f.Name</td>
+                                <td class="fl-num">@f.IntroducedInTrain</td>
+                                <td>@(f.Allowed ? "Allowed" : "Not available")@(f.Reason is { Length: > 0 } why ? $": {why}" : "")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </MudSimpleTable>
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Outlined="true" data-testid="subscription-actions">
+                <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">@(active ? "Manage your subscription" : lapsed ? "Subscribe again" : "Subscribe")</MudText>
+                @if (active)
+                {
+                    <MudText Typo="Typo.body2" Class="fl-muted mb-3">
+                        Change your plan or add-ons, add connectivity, update your card or cancel in the secure billing portal.
+                        @(s.Connectivity.Included || s.Connectivity.Paid ? "" : "Your plan does not include bank connectivity yet; add it there to link banks.")
+                    </MudText>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mr-2" Disabled="_busy" OnClick="ManageAsync" data-testid="subscription-change">
+                        @(s.Connectivity.SyncAllowed ? "Change plan" : "Change plan or add connectivity")
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="ManageAsync" data-testid="subscription-manage">Manage billing</MudButton>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Class="fl-muted mb-3">
+                        Choose your add-ons, then continue to the secure checkout. Card details go to the payment processor, never to FlowLedger.
+                    </MudText>
+                    @foreach (var a in s.AddOns)
+                    {
+                        var id = a.Id;
+                        <div>
+                            <MudCheckBox T="bool" Dense="true" Value="@_addOns.Contains(id)" ValueChanged="@(v => ToggleAddOn(id, v))"
+                                         Label="@($"{a.Name} add-on ({Format.Money(a.MonthlyPrice)} a month)")" />
+                        </div>
+                    }
+                    @if (!s.Connectivity.Included)
+                    {
+                        <div>
+                            <MudCheckBox T="bool" Dense="true" @bind-Value="_includeConnectivity"
+                                         Label="@($"Bank connectivity (from {Format.Money(s.Connectivity.MonthlyMinimum)} a month)")" />
+                        </div>
+                    }
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3 mr-2" Disabled="_busy" OnClick="SubscribeAsync" data-testid="subscription-subscribe">
+                        @(lapsed ? "Subscribe again" : "Subscribe")
+                    </MudButton>
+                    @if (lapsed)
+                    {
+                        <MudButton Variant="Variant.Outlined" Class="mt-3" Disabled="_busy" OnClick="ManageAsync" data-testid="subscription-manage">Manage billing</MudButton>
+                    }
+                }
+            </MudPaper>
+        </MudItem>
+
+        <MudItem xs="12">
+            <MudPaper Class="pa-4" Outlined="true" data-testid="subscription-data-note">
+                <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Your data</MudText>
+                <MudText Typo="Typo.body1">
+                    @s.Lapse.DataNote
+                    @if (_household)
+                    {
+                        <MudLink Href="data" Underline="Underline.Always" data-testid="subscription-export-link">Export your data</MudLink>
+                    }
+                    else
+                    {
+                        <span>The household owner can export everything from Data &amp; Backups.</span>
+                    }
+                </MudText>
+            </MudPaper>
+        </MudItem>
+        @if (_household && _margin is { Months.Count: > 0 } margin)
+        {
+            <MudItem xs="12">
+                <MudPaper Class="pa-4" Outlined="true" data-testid="subscription-margin">
+                    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Operator view: connectivity margin</MudText>
+                    <MudText Typo="Typo.body2" Class="fl-muted mb-2">Read-only, host-wide, at list prices. Only the household operator sees this.</MudText>
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>Month</th><th class="text-right">Paying</th><th class="text-right">Active users</th><th class="text-right">Revenue</th><th class="text-right">Provider cost</th><th class="text-right">Margin</th></tr></thead>
+                        <tbody>
+                            @foreach (var m in margin.Months)
+                            {
+                                <tr data-testid="subscription-margin-row">
+                                    <td>@m.Month</td>
+                                    <td class="fl-num text-right">@m.PayingTenants</td>
+                                    <td class="fl-num text-right">@m.ActiveUsers</td>
+                                    <td class="fl-num text-right">@Format.Money(m.Revenue)</td>
+                                    <td class="fl-num text-right">@Format.Money(m.ProviderCost)</td>
+                                    <td class="fl-num text-right">@Format.Money(m.Margin)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </MudPaper>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? AuthState { get; set; }
+
+    private SubscriptionStatusDto? _status;
+    private bool _loading = true;
+    private bool _busy;
+    private bool _household;
+    private bool _includeConnectivity = true;
+    private string? _loadError;
+    private string? _pausedReason;
+    private BillingMarginReportDto? _margin;
+    private string? _error;
+    private string? _notice;
+    private readonly HashSet<string> _addOns = new(StringComparer.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = AuthState is null ? null : (await AuthState).User;
+        _household = FlowLedger.Web.Auth.HouseholdAccess.IsHousehold(user, Oidc);
+
+        if (BillingUi.IsEnabled(Config))
+        {
+            await LoadAsync();
+        }
+        else
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _loadError = null;
+        try
+        {
+            _status = await ApiClient.GetSubscriptionStatusAsync();
+            await LoadExtrasAsync();
+            _addOns.Clear();
+            foreach (var held in _status?.AddOns.Where(a => a.Held) ?? [])
+            {
+                _addOns.Add(held.Id);
+            }
+        }
+        catch (ApiClientException ex)
+        {
+            _status = null;
+            _loadError = SnackbarExtensions.ProblemText(ex);
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    /// <summary>Best effort: the sync pause reason and, for the household operator only, the margin report. Neither failing blocks the page.</summary>
+    private async Task LoadExtrasAsync()
+    {
+        try
+        {
+            var sync = await ApiClient.GetSyncStatusAsync();
+            _pausedReason = sync is { Paused: true } ? sync.PausedReason : null;
+            _margin = _household ? await ApiClient.GetBillingMarginAsync() : null;
+        }
+        catch (ApiClientException)
+        {
+            _pausedReason = null;
+            _margin = null;
+        }
+    }
+
+    private void ToggleAddOn(string id, bool on)
+    {
+        if (on)
+        {
+            _addOns.Add(id);
+        }
+        else
+        {
+            _addOns.Remove(id);
+        }
+    }
+
+    private async Task SubscribeAsync()
+    {
+        if (_status is null)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            try
+            {
+                var url = await ApiClient.StartCheckoutAsync([.. _addOns], _includeConnectivity && !_status.Connectivity.Included);
+                Redirect(url);
+            }
+            catch (ApiClientException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
+            {
+                // A subscription already exists, so a second checkout would double-bill: changes go through the portal.
+                _notice = "You already have a billing account, so changes are made in the billing portal. Opening it now.";
+                await OpenPortalAsync();
+            }
+        });
+    }
+
+    private Task ManageAsync() => RunAsync(OpenPortalAsync);
+
+    private async Task OpenPortalAsync()
+    {
+        try
+        {
+            Redirect(await ApiClient.OpenBillingPortalAsync());
+        }
+        catch (ApiClientException ex) when (ex.StatusCode == HttpStatusCode.Conflict)
+        {
+            _notice = null;
+            _error = "There is no billing account to manage yet. Choose Subscribe first.";
+        }
+    }
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        _error = null;
+        _notice = null;
+        try
+        {
+            await action();
+        }
+        catch (ApiClientException ex)
+        {
+            _notice = null;
+            _error = ex.StatusCode == HttpStatusCode.BadGateway
+                ? "The payment service is not reachable right now. Please try again in a few minutes."
+                : SnackbarExtensions.ProblemText(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void Redirect(string? url)
+    {
+        if (!BillingUi.IsSafeRedirect(url))
+        {
+            _error = "The payment page address was not recognised, so nothing was opened. Please try again.";
+            return;
+        }
+
+        Nav.NavigateTo(url!, forceLoad: true);
+    }
+
+    private static string Date(DateTimeOffset when) => when.ToLocalTime().ToString("MMM d, yyyy", System.Globalization.CultureInfo.CurrentCulture);
+}

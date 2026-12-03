@@ -1,5 +1,6 @@
 using FlowLedger.Web.ApiClient;
 using FlowLedger.Web.Shared;
+using Microsoft.AspNetCore.Components;
 using Microsoft.JSInterop;
 using MudBlazor;
 
@@ -16,6 +17,7 @@ public sealed partial class SyncCoordinator(
     ISnackbar snackbar,
     IJSRuntime js,
     IDialogService dialogs,
+    NavigationManager nav,
     ILogger<SyncCoordinator> logger) : IDisposable
 {
     private static readonly TimeSpan AutoSyncInterval = TimeSpan.FromHours(1);
@@ -145,7 +147,7 @@ public sealed partial class SyncCoordinator(
         catch (Exception ex)
         {
             LogConnectBankFailed(ex);
-            snackbar.AddFailure(ex, "Connect failed");
+            ReportConnectFailure(ex);
         }
     }
 
@@ -175,8 +177,20 @@ public sealed partial class SyncCoordinator(
         catch (Exception ex)
         {
             LogQuilttConnectFailed(ex);
-            snackbar.AddFailure(ex, "Connect failed");
+            ReportConnectFailure(ex);
         }
+    }
+
+    /// <summary>A 402 means the account needs an active subscription to link a bank: say so and point at the Subscription page instead of a generic failure.</summary>
+    private void ReportConnectFailure(Exception ex)
+    {
+        if (BillingUi.IsSubscriptionRequired(ex))
+        {
+            snackbar.AddSubscriptionRequired(() => nav.NavigateTo(BillingUi.SubscriptionPath));
+            return;
+        }
+
+        snackbar.AddFailure(ex, "Connect failed");
     }
 
     private async Task RunLoopAsync(CancellationToken ct)
