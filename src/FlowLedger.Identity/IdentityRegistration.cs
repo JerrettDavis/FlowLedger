@@ -88,6 +88,7 @@ internal static class IdentityRegistration
 
         services.TryAddSingleton<IAccountEmailSender, LoggingAccountEmailSender>();
         services.AddScoped<LocalAccountService>();
+        services.AddHostedService<IdentityStartupGuard>();
         services.AddHostedService<IdentityStoreMigrationService>();
         return services;
     }
@@ -113,6 +114,27 @@ internal sealed partial class IdentityStoreMigrationService(IServiceScopeFactory
         }
 
         LogUpToDate(logger);
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+/// <summary>
+/// Fails startup, fail closed, when sign-up is on outside Development but only the logging email sender is registered: nobody could confirm an
+/// account or reset a password, and the stub must never be the thing that "works" in production.
+/// </summary>
+internal sealed class IdentityStartupGuard(IAccountEmailSender sender, IHostEnvironment env) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        if (!env.IsDevelopment() && sender is LoggingAccountEmailSender)
+        {
+            throw new InvalidOperationException(
+                "Signup:Mode is not Closed but no real IAccountEmailSender is registered (only the Development logging stub exists). " +
+                "Register an implementation that sends mail, or set Signup:Mode=Closed.");
+        }
+
+        return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

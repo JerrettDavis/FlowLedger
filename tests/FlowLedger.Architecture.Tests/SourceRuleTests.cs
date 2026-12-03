@@ -351,6 +351,7 @@ public sealed class SourceRuleTests
     {
         "src/FlowLedger.Infrastructure/Persistence/DatabaseDataSource.cs", // DatabaseConnectionOptions.From(configuration): new + Bind
         "src/FlowLedger.Web/Auth/AuthSetup.cs", // OIDC options are read from configuration before the host is built
+        "src/FlowLedger.Identity/IdentityRegistration.cs", // Signup options are read from configuration at registration time (which breach checker, public base URL, invite list)
     };
 
     private static readonly HashSet<string> FrameworkOptionsTypes = new(StringComparer.Ordinal)

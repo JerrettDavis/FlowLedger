@@ -13,7 +13,8 @@ internal static class LocalIdentityConstants
 }
 
 /// <summary>What the Web app needs from a local account to build the signed-in principal. The subject is the random account GUID, never the email.</summary>
-internal sealed record LocalIdentity(Guid Subject, string Email, bool EmailVerified, string? DisplayName);
+/// <param name="SecurityStamp">The account's current security stamp. The Web app stores it in the session cookie and rejects the session once the stamp changes (password reset or change).</param>
+internal sealed record LocalIdentity(Guid Subject, string Email, bool EmailVerified, string? DisplayName, string SecurityStamp);
 
 internal enum RegisterOutcome
 {
@@ -98,6 +99,11 @@ internal sealed class LocalAccountService(
             // Same answer as a new account. An unconfirmed address gets a fresh link; a confirmed one gets nothing (the owner can use "forgot password").
             if (!existing.EmailConfirmed)
             {
+                // Pre-registration takeover: whoever registered the address first must not keep a password the real owner never chose. The newest
+                // attempt wins, and the new security stamp invalidates every earlier confirmation link.
+                existing.PasswordHash = users.PasswordHasher.HashPassword(existing, password);
+                existing.DisplayName = user.DisplayName ?? existing.DisplayName;
+                await users.UpdateSecurityStampAsync(existing);
                 await SendConfirmationAsync(existing, publicBase, ct);
             }
 
@@ -162,7 +168,22 @@ internal sealed class LocalAccountService(
         }
 
         await users.ResetAccessFailedCountAsync(user);
-        return new LoginResult(LoginOutcome.Succeeded, new LocalIdentity(user.Id, user.Email!, EmailVerified: true, user.DisplayName));
+        return new LoginResult(LoginOutcome.Succeeded,
+            new LocalIdentity(user.Id, user.Email!, EmailVerified: true, user.DisplayName, await users.GetSecurityStampAsync(user)));
+    }
+
+    /// <summary>
+    /// True while a signed-in local session is still valid: the account exists, is not locked out, and its security stamp is unchanged since sign-in. A password
+    /// reset or change rotates the stamp, which ends every session issued before it.
+    /// </summary>
+    public async Task<bool> IsSessionCurrentAsync(Guid userId, string? stamp)
+    {
+        if (string.IsNullOrEmpty(stamp) || await users.FindByIdAsync(userId.ToString()) is not { } user)
+        {
+            return false;
+        }
+
+        return string.Equals(stamp, user.SecurityStamp, StringComparison.Ordinal) && !await users.IsLockedOutAsync(user);
     }
 
     /// <summary>Sends a reset link when the address has a confirmed account. Returns nothing, so the response cannot reveal whether it does.</summary>
@@ -176,7 +197,7 @@ internal sealed class LocalAccountService(
         }
 
         var token = EncodeToken(await users.GeneratePasswordResetTokenAsync(user));
-        await email.SendPasswordResetAsync(user.Email!, Link(publicBase, "/auth/reset-password", user.Id, token), ct);
+        await email.SendPasswordResetAsync(user.Id, user.Email!, Link(publicBase, "/auth/reset-password", user.Id, token), ct);
     }
 
     public async Task<ResetResult> ResetPasswordAsync(Guid userId, string? token, string? newPassword)
@@ -204,7 +225,7 @@ internal sealed class LocalAccountService(
     private async Task SendConfirmationAsync(ApplicationUser user, Uri publicBase, CancellationToken ct)
     {
         var token = EncodeToken(await users.GenerateEmailConfirmationTokenAsync(user));
-        await email.SendConfirmationAsync(user.Email!, Link(publicBase, "/auth/confirm-email", user.Id, token), ct);
+        await email.SendConfirmationAsync(user.Id, user.Email!, Link(publicBase, "/auth/confirm-email", user.Id, token), ct);
     }
 
     internal static Uri Link(Uri publicBase, string path, Guid userId, string token) =>

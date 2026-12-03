@@ -9,9 +9,9 @@ var builder = DistributedApplication.CreateBuilder(args);
 // FlowLedger:PostgresVolume names the data volume explicitly. Use a NEW name for real data so it never inherits
 // the password/contents of an older demo volume (a persistent volume keeps the password it was first created with).
 var pgVolume = builder.Configuration["FlowLedger:PostgresVolume"];
-var postgres = builder.AddPostgres("postgres")
-    .WithDataVolume(string.IsNullOrWhiteSpace(pgVolume) ? null : pgVolume, isReadOnly: false)
-    .AddDatabase("flowledger", builder.Configuration["FlowLedger:DatabaseName"] ?? "flowledger");
+var postgresServer = builder.AddPostgres("postgres")
+    .WithDataVolume(string.IsNullOrWhiteSpace(pgVolume) ? null : pgVolume, isReadOnly: false);
+var postgres = postgresServer.AddDatabase("flowledger", builder.Configuration["FlowLedger:DatabaseName"] ?? "flowledger");
 
 var redis = builder.AddRedis("redis")
     .WithDataVolume(isReadOnly: false);
@@ -188,6 +188,61 @@ var worker = builder.AddDotnetProject("worker", "../FlowLedger.Worker/FlowLedger
 
 WithMxConfig(worker, builder.Configuration);
 worker.WithEnvironment("ObjectStorage__RootPath", objectsDir);
+
+// ── Public sign-up (ADR 0022): OFF unless the AppHost config sets Signup:Mode to Invite or Open ───────────────
+// Local accounts live in their OWN database ("identity", never the ledger database) that only the web app references. Nothing is created or
+// forwarded while Signup:Mode is unset/Closed, so existing setups are unchanged. Provider credentials live in AppHost user-secrets, for example:
+//   dotnet user-secrets set "Signup:Mode" "Open"
+//   dotnet user-secrets set "Signup:PublicBaseUrl" "https://app.example.com"
+//   dotnet user-secrets set "Auth:External:Google:ClientId" "<client id>"   (and :ClientSecret)
+var signupMode = builder.Configuration["Signup:Mode"];
+if (!string.IsNullOrWhiteSpace(signupMode) && !string.Equals(signupMode.Trim(), "Closed", StringComparison.OrdinalIgnoreCase))
+{
+    var identityDb = postgresServer.AddDatabase("identity", builder.Configuration["FlowLedger:IdentityDatabaseName"] ?? "flowledger_identity");
+    web.WithReference(identityDb).WaitFor(identityDb);
+
+    // The API only needs to know sign-up is on (it still refuses tenant creation for Closed); the web app decides who is invited.
+    api.WithEnvironment("Signup__Mode", signupMode.Trim());
+    web.WithEnvironment("Signup__Mode", signupMode.Trim());
+    foreach (var key in new[] { "PublicBaseUrl", "BreachCheck" })
+    {
+        if (!string.IsNullOrEmpty(builder.Configuration[$"Signup:{key}"]))
+        {
+            web.WithEnvironment($"Signup__{key}", builder.Configuration[$"Signup:{key}"]!);
+        }
+    }
+
+    foreach (var listKey in new[] { "AllowedEmails", "AllowedEmailDomains" })
+    {
+        var entries = builder.Configuration.GetSection($"Signup:{listKey}").GetChildren().Select(c => c.Value).Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+        for (var i = 0; i < entries.Count; i++)
+        {
+            web.WithEnvironment($"Signup__{listKey}__{i}", entries[i]!);
+            api.WithEnvironment($"Signup__{listKey}__{i}", entries[i]!); // the API enforces the same invite list on its own
+        }
+    }
+
+    foreach (var provider in new[] { "Google", "Facebook", "Microsoft", "Apple", "X" })
+    {
+        foreach (var key in new[] { "ClientId", "ClientSecret", "TeamId", "KeyId", "PrivateKey" })
+        {
+            var value = builder.Configuration[$"Auth:External:{provider}:{key}"];
+            if (!string.IsNullOrEmpty(value))
+            {
+                web.WithEnvironment($"Auth__External__{provider}__{key}", value);
+            }
+        }
+    }
+
+    foreach (var key in new[] { "ShowOnHosts__0", "ShowOnHosts__1", "ShowOnHosts__2" })
+    {
+        var value = builder.Configuration[$"Auth:Oidc:{key.Replace("__", ":", StringComparison.Ordinal)}"];
+        if (!string.IsNullOrEmpty(value))
+        {
+            web.WithEnvironment($"Auth__Oidc__{key}", value);
+        }
+    }
+}
 
 // Tenancy (multi-user / multi-login): forwarded to every service that resolves identities or fans out over tenants,
 // so they all agree on which tenant is the legacy household and who owns it. Pin LegacyTenantId explicitly so a

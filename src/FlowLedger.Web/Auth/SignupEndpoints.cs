@@ -151,6 +151,7 @@ internal static class SignupEndpoints
         identity.AddClaim(new Claim("email_verified", "true"));
         identity.AddClaim(new Claim("name", string.IsNullOrWhiteSpace(local.DisplayName) ? local.Email : local.DisplayName));
         SessionClaims.Add(identity, user, SessionClaims.Local, now);
+        identity.AddClaim(new Claim(SessionClaims.StampClaim, local.SecurityStamp));
 
         var props = new AuthenticationProperties { RedirectUri = target };
         // Just resolved: the first periodic mapping re-check is due one interval from now.

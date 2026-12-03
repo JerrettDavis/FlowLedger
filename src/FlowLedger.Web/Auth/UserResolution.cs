@@ -60,6 +60,9 @@ internal static class SessionClaims
     /// <summary>Which source signed the session in: <see cref="Oidc"/>, <see cref="Local"/>, or a social provider scheme (Google, Apple, ...). Absent on sessions issued before ADR 0022 (treated as OIDC).</summary>
     public const string LoginSourceClaim = "fl_login_source";
 
+    /// <summary>The account's security stamp at sign-in (local sessions only). A different current stamp (password reset or change) ends the session.</summary>
+    public const string StampClaim = "fl_stamp";
+
     public const string Oidc = "oidc";
     public const string Local = "local";
 
@@ -74,6 +77,24 @@ internal static class SessionClaims
         {
             identity.AddClaim(new Claim(HouseholdAccess.Claim, "true"));
         }
+    }
+
+    /// <summary>
+    /// False only for a local-account session whose security stamp no longer matches its account (password reset or change, deletion, lockout), or when the
+    /// identity store is not available at all (sign-up was switched off). Sessions from other sources are not judged here.
+    /// </summary>
+    public static async Task<bool> IsLocalSessionCurrentAsync(ClaimsPrincipal? principal, IServiceProvider services)
+    {
+        if (principal?.Identity?.IsAuthenticated != true
+            || !string.Equals(principal.FindFirst(LoginSourceClaim)?.Value, Local, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var accounts = services.GetService<FlowLedger.Identity.LocalAccountService>();
+        return accounts is not null
+            && Guid.TryParse(principal.FindFirst("sub")?.Value, out var id)
+            && await accounts.IsSessionCurrentAsync(id, principal.FindFirst(StampClaim)?.Value);
     }
 
     /// <summary>True for a session that must end at the OIDC provider on logout (OIDC sessions and pre-ADR-0022 sessions with no source claim).</summary>

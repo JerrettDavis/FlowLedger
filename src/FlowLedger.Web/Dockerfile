@@ -19,6 +19,7 @@ COPY src/FlowLedger.Web/FlowLedger.Web.csproj src/FlowLedger.Web/packages.lock.j
 COPY src/FlowLedger.Application/FlowLedger.Application.csproj src/FlowLedger.Application/packages.lock.json src/FlowLedger.Application/
 COPY src/FlowLedger.Infrastructure/FlowLedger.Infrastructure.csproj src/FlowLedger.Infrastructure/packages.lock.json src/FlowLedger.Infrastructure/
 COPY src/FlowLedger.Contracts/FlowLedger.Contracts.csproj src/FlowLedger.Contracts/packages.lock.json src/FlowLedger.Contracts/
+COPY src/FlowLedger.Identity/FlowLedger.Identity.csproj src/FlowLedger.Identity/packages.lock.json src/FlowLedger.Identity/
 COPY src/FlowLedger.Domain/FlowLedger.Domain.csproj src/FlowLedger.Domain/packages.lock.json src/FlowLedger.Domain/
 COPY src/FlowLedger.SharedKernel/FlowLedger.SharedKernel.csproj src/FlowLedger.SharedKernel/packages.lock.json src/FlowLedger.SharedKernel/
 COPY src/FlowLedger.ServiceDefaults/FlowLedger.ServiceDefaults.csproj src/FlowLedger.ServiceDefaults/packages.lock.json src/FlowLedger.ServiceDefaults/

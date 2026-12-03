@@ -67,6 +67,10 @@ public sealed class PublicApiSurfaceTests
         AssertBaseline(AssemblyOf("FlowLedger.Web"));
 
     [Fact]
+    public void Identity_public_surface_matches_baseline() =>
+        AssertBaseline(AssemblyOf("FlowLedger.Identity"));
+
+    [Fact]
     public void Worker_public_surface_matches_baseline() =>
         AssertBaseline(AssemblyOf("FlowLedger.Worker"));
 

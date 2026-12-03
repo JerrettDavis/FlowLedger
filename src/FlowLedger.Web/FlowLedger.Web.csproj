@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <Using Include="FlowLedger.Contracts" />
+    <InternalsVisibleTo Include="FlowLedger.Web.Tests" />
   </ItemGroup>
 
   <ItemGroup>

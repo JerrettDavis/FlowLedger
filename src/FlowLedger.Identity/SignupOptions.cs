@@ -27,33 +27,14 @@ internal sealed class SignupOptions
 
     public bool Enabled => Mode != PublicSignupMode.Closed;
 
+    /// <summary>The invite list, shared with the API so both enforce the same one.</summary>
+    public SignupInvites Invites => new(AllowedEmails, AllowedEmailDomains);
+
     /// <summary>True when a login with this email may be given a brand-new tenant.</summary>
-    public bool AllowsNewTenant(string? email, bool emailVerified) => Mode switch
-    {
-        PublicSignupMode.Open => true,
-        PublicSignupMode.Invite => emailVerified && IsInvited(email),
-        _ => false,
-    };
+    public bool AllowsNewTenant(string? email, bool emailVerified) => Invites.AllowsNewTenant(Mode, email, emailVerified);
 
-    /// <summary>True when the email is on the invite list (exact address or domain). Blank list entries (unset compose passthrough) are ignored.</summary>
-    public bool IsInvited(string? email)
-    {
-        if (string.IsNullOrWhiteSpace(email))
-        {
-            return false;
-        }
-
-        var trimmed = email.Trim();
-        var at = trimmed.LastIndexOf('@');
-        if (at <= 0 || at == trimmed.Length - 1)
-        {
-            return false;
-        }
-
-        var domain = trimmed[(at + 1)..];
-        return AllowedEmails.Any(e => !string.IsNullOrWhiteSpace(e) && string.Equals(e.Trim(), trimmed, StringComparison.OrdinalIgnoreCase))
-            || AllowedEmailDomains.Any(d => !string.IsNullOrWhiteSpace(d) && string.Equals(d.Trim().TrimStart('@'), domain, StringComparison.OrdinalIgnoreCase));
-    }
+    /// <summary>True when the email is on the invite list (exact address or domain).</summary>
+    public bool IsInvited(string? email) => Invites.IsInvited(email);
 
     /// <summary>The public origin for emailed links, or null when not configured (or not an absolute http(s) URL).</summary>
     public Uri? PublicBase =>

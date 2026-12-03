@@ -26,7 +26,7 @@ internal static class UserEndpoints
             try
             {
                 user = await users.ResolveAsync(new ExternalIdentity(req.Issuer.Trim(), req.Subject.Trim(), req.Email, req.DisplayName, req.EmailVerified,
-                    req.AllowProvisioning && signUp.AllowsNewTenants), ct);
+                    req.AllowProvisioning && signUp.AllowsNewTenant(req.Email, req.EmailVerified)), ct);
             }
             catch (SignUpClosedException)
             {

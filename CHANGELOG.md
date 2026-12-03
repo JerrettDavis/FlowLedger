@@ -6,6 +6,7 @@ the first tag is cut; until then everything is "Unreleased".
 ## [Unreleased]
 
 ### Added
+- Public sign-up (ADR 0022, off by default via `Signup:Mode`): new `FlowLedger.Identity` project with ASP.NET Core Identity in its own database/schema (local email + password accounts, email confirmation, lockout, Have I Been Pwned check), config-gated Google/Facebook/Microsoft/Apple/X sign-in, a FlowLedger login page, and `Auth:Oidc:ShowOnHosts` to limit the Authentik button to chosen hosts. See `docs/self-hosting/public-signup.md`.
 - Tax profile depth: expected annual income, 401(k) deferrals, business profit and federal withholding (so estimates stop guessing gross pay from take-home deposits), yearly child-care cost, and last year's AGI. The estimator now models the qualified business income deduction (below the income threshold) and the child and dependent care credit, and uses last year's AGI for the 110% safe-harbor test. Withholding is counted pro rata as paid. New `tax_profiles` columns via migration `AddTaxProfileDepth`.
 - `scripts/tax-private.ps1`: seeds the profile from, and checks the estimator against a filed return in, the git-ignored `private/` folder (nothing personal is committed).
 - Tax profile (Settings, `/settings/tax`, `GET/PUT /api/tax/profile`): filing status, state rate, children, 65+ count and prior-year tax are saved once per tenant (new `tax_profiles` table, no identifiers) and used by every estimate.

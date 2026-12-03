@@ -72,6 +72,14 @@ public static class AuthSetup
                 break;
         }
 
+        // ADR 0022: a local session issued before a password reset (or change) must not survive it.
+        if (!await SessionClaims.IsLocalSessionCurrentAsync(ctx.Principal, ctx.HttpContext.RequestServices))
+        {
+            ctx.RejectPrincipal();
+            await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return;
+        }
+
         await TenantMappingValidator.ValidateAsync(ctx);
     }
 
