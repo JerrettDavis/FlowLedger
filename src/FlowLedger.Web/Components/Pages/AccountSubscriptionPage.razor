@@ -101,6 +101,10 @@ else
                 {
                     <MudText Typo="Typo.body2" Class="fl-muted mt-1" data-testid="subscription-connectivity-reason">@reason</MudText>
                 }
+                @if (_pausedReason is { Length: > 0 } paused)
+                {
+                    <MudText Typo="Typo.body2" Class="fl-muted mt-1" data-testid="subscription-sync-paused">Sync status: @paused</MudText>
+                }
             </MudPaper>
         </MudItem>
 
@@ -189,6 +193,31 @@ else
                 </MudText>
             </MudPaper>
         </MudItem>
+        @if (_household && _margin is { Months.Count: > 0 } margin)
+        {
+            <MudItem xs="12">
+                <MudPaper Class="pa-4" Outlined="true" data-testid="subscription-margin">
+                    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Operator view: connectivity margin</MudText>
+                    <MudText Typo="Typo.body2" Class="fl-muted mb-2">Read-only, host-wide, at list prices. Only the household operator sees this.</MudText>
+                    <MudSimpleTable Dense="true">
+                        <thead><tr><th>Month</th><th class="text-right">Paying</th><th class="text-right">Active users</th><th class="text-right">Revenue</th><th class="text-right">Provider cost</th><th class="text-right">Margin</th></tr></thead>
+                        <tbody>
+                            @foreach (var m in margin.Months)
+                            {
+                                <tr data-testid="subscription-margin-row">
+                                    <td>@m.Month</td>
+                                    <td class="fl-num text-right">@m.PayingTenants</td>
+                                    <td class="fl-num text-right">@m.ActiveUsers</td>
+                                    <td class="fl-num text-right">@Format.Money(m.Revenue)</td>
+                                    <td class="fl-num text-right">@Format.Money(m.ProviderCost)</td>
+                                    <td class="fl-num text-right">@Format.Money(m.Margin)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </MudSimpleTable>
+                </MudPaper>
+            </MudItem>
+        }
     </MudGrid>
 }
 
@@ -201,6 +230,8 @@ else
     private bool _household;
     private bool _includeConnectivity = true;
     private string? _loadError;
+    private string? _pausedReason;
+    private BillingMarginReportDto? _margin;
     private string? _error;
     private string? _notice;
     private readonly HashSet<string> _addOns = new(StringComparer.OrdinalIgnoreCase);
@@ -227,6 +258,7 @@ else
         try
         {
             _status = await ApiClient.GetSubscriptionStatusAsync();
+            await LoadExtrasAsync();
             _addOns.Clear();
             foreach (var held in _status?.AddOns.Where(a => a.Held) ?? [])
             {
@@ -241,6 +273,22 @@ else
         finally
         {
             _loading = false;
+        }
+    }
+
+    /// <summary>Best effort: the sync pause reason and, for the household operator only, the margin report. Neither failing blocks the page.</summary>
+    private async Task LoadExtrasAsync()
+    {
+        try
+        {
+            var sync = await ApiClient.GetSyncStatusAsync();
+            _pausedReason = sync is { Paused: true } ? sync.PausedReason : null;
+            _margin = _household ? await ApiClient.GetBillingMarginAsync() : null;
+        }
+        catch (ApiClientException)
+        {
+            _pausedReason = null;
+            _margin = null;
         }
     }
 

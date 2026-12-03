@@ -83,6 +83,7 @@ internal static class ApplicationPipeline
         app.MapPrivacyEndpoints();
         app.MapEnvironmentEndpoints();
         app.MapDataEndpoints();
+        app.MapSetupEndpoints();
         app.MapCategorizationEndpoints();
         app.MapLocalAiEndpoints();
         app.MapDuplicateEndpoints();

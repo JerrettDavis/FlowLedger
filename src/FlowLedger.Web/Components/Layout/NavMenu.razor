@@ -36,6 +36,7 @@
         @if (_household)
         {
             <MudNavLink Href="data" Icon="@Icons.Material.Filled.Shield">Data &amp; Backups</MudNavLink>
+            <MudNavLink Href="setup" Icon="@Icons.Material.Filled.Checklist">Setup</MudNavLink>
             @if (Config.GetValue("Features:ConnectorsPage", true))
             {
                 <MudNavLink Href="connectors" Icon="@Icons.Material.Filled.Hub">Connectors</MudNavLink>

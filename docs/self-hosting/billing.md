@@ -4,13 +4,15 @@ Billing is **off by default**. With `Billing:Mode=Disabled` (the default) every 
 
 Billing state lives in the **tenant directory store** (ADR 0023), never in the ledger database. Turning billing on therefore also needs `TenantProtection:Directory=true` and a directory connection string. The host refuses to start if either is missing.
 
+> **Guided setup:** the household owner can enter and verify all of this from **Setup** (/setup, Stripe step), which keeps test mode the default, requires a typed confirmation for live keys and only lets Billing:Mode become Enabled once it is ready. See [setup-wizard.md](setup-wizard.md).
+
 ## What it does
 
 - **Checkout**: `POST /api/billing/checkout` (signed-in users) creates a Stripe-hosted Checkout session for the base plan, the chosen add-ons and connectivity, and returns `{ "url": ... }` to redirect to. Card details never reach FlowLedger.
 - **Customer Portal**: `POST /api/billing/portal` (signed-in users) returns a Stripe-hosted page to change the payment method or the plan, or to cancel.
 - **Webhook**: `POST /api/billing/stripe/webhook` (anonymous, authenticated only by the Stripe signature) turns Stripe events into stored paid periods.
 
-Each paid invoice becomes a paid period `[start, end)`. Those periods, plus the add-ons on the subscription, feed the fallback-version licence rule from phase B1: while a period covers now every release is allowed; after a lapse the tenant keeps the features of the highest release train its paid history covers; resubscribing reopens newer trains. Provider sync needs a licence that is active now.
+Each paid invoice becomes a paid period `[start, end)`. Those periods, plus the add-ons on the subscription, feed the fallback-version licence rule from phase B1: while a period covers now every release is allowed; after a lapse the tenant keeps the features of the highest release train its paid history covers; resubscribing reopens newer trains. Provider sync needs a licence that is active now (see Sync gating below).
 
 ## Configuration
 
@@ -63,6 +65,39 @@ Signed-in users get **Subscription** under Settings at `/account/subscription` s
 - **Changing a plan** for an existing subscriber goes through the Customer Portal (checkout answers 409 while a subscription exists; the page then opens the portal for you).
 - **402 on linking a bank.** When a tenant without an active connectivity subscription tries to link a bank, the API answers `402` (`code: "subscription_required"`, phase B3) and the web app shows an explanation with an **Open Subscription** button instead of a generic failure.
 
+## Sync gating (B3)
+
+With billing Enabled, provider sync runs for a tenant only while its connectivity entitlement is active: a paid period covers now and, unless `Billing:Connectivity:Included=true`, the subscription carries connectivity. This is the same rule as `IEntitlementService.AllowsProviderSync`, evaluated per tenant so the Worker and webhook jobs can ask it too. Only provider calls are gated; existing data stays fully readable and exportable. The free Simulated demo connector is never paused.
+
+For a paused tenant:
+
+- **Scheduled and webhook-triggered syncs** are skipped before anything else runs: no provider call, no call-budget spend, no cursor or outbox write. The Worker logs `tenant ... skipped: paused: connectivity subscription inactive`.
+- **Webhooks** are acknowledged with `202` and `{ "ignored": "paused: connectivity subscription inactive" }` so the provider does not retry, but no sync job is queued.
+- **Manual sync** (`POST /api/sync`) answers `200` with `paused: true` and `pausedReason` (counts are zero). It is a status, not an error.
+- **Status** is visible in `GET /api/sync/status` (`paused`, `pausedReason`) and `GET /api/integrations/connectors` (`syncPaused`, `syncPausedReason`, and `syncPaused` per connector). The web app stops auto-syncing and shows the reason.
+- **Linking a new bank** (`POST /api/integrations/quiltt/session`, `POST /api/integrations/mx/connect-token`) answers `402` with a ProblemDetails body carrying `code: "subscription_required"`, `checkoutRoute: "/api/billing/checkout"` and the reason, so a client can offer a link to checkout.
+
+The decision follows the stored licence within about 30 seconds (the licence cache), so a webhook that starts or ends a subscription takes effect on the next sync after that. Resubscribing resumes sync on the next scheduled run or manual sync. With `Billing:Mode=Disabled` none of this exists: the gate is open and every response is unchanged.
+
+## Metering (B3)
+
+A tenant counts as an **active user** of a provider in a calendar month (UTC) when at least one sync through that connector succeeded in it. The count is written to `directory.usage_snapshots` (`tenant_ref`, `provider`, `month`, `first_active_utc`), one row per tenant, provider and month, by an idempotent `INSERT ... ON CONFLICT DO NOTHING`. `tenant_ref` is the opaque directory reference; no ledger tenant id, name or email is stored. Demo connectors and failed syncs are not metered, and a metering failure never fails a sync. Apply the migration with the usual directory migration (`--migrate`).
+
+## Margin report (B3)
+
+`GET /api/billing/margin?from=2026-01&to=2026-12` (household owner only; other tenants get `403`; mapped only while billing is Enabled) returns one entry per month, oldest first. `from` and `to` are `yyyy-MM` and default to the trailing 12 months (at most 36 months). Read-only; nothing is stored.
+
+| Field | Meaning |
+| --- | --- |
+| `payingTenants` | Distinct tenants with a stored paid period overlapping the month. |
+| `activeUsers` | Distinct tenants active on any provider that month (from `usage_snapshots`). |
+| `revenue` | `payingTenants x BasePlan.MonthlyPrice` + `activeUsers x Connectivity.MonthlyMinimum` (omitted when `Connectivity:Included=true`) + each tenant's add-ons at their configured price. A planning figure at list prices, not an accounting one; add-ons use each tenant's last stored subscription. |
+| `providerCost` | Sum over providers of `MonthlyBase + max(0, activeUsers - IncludedActiveUsers) x PerAdditionalUser` from `Billing:ProviderCostPlans` (matched to the provider by name, case-insensitively). A provider with no plan is listed with `planConfigured: false` and cost 0. |
+| `margin`, `marginRatio` | `revenue - providerCost`, and that over revenue (null when revenue is 0). |
+| `providers[].breakEvenActiveUsers` | The fewest active users, each paying base plus connectivity, whose revenue covers that plan's bill; null when no number of users does. |
+
+Every number comes from configuration or stored data; change a price or a cost plan and the report follows. Example, Quiltt at $100 for 50 users and $2 each beyond, base $5, connectivity $5: 49 or 50 active users cost $100, 51 cost $102, and break-even is 10 users.
+
 ## Not in this phase
 
-Connectivity metering and sync gating (B3), the cost and margin report (B3) and an operator margin view in the UI (follow-up once B3 is merged). Taxes: Stripe Tax or a merchant of record is a separate decision (ADR 0024).
+The licence admin UI beyond the subscription page. Taxes: Stripe Tax or a merchant of record is a separate decision (ADR 0024).

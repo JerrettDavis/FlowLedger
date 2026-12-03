@@ -17,13 +17,17 @@ internal static class MarginCalculator
         return plan.MonthlyBase + (Math.Max(0, activeUsers - plan.IncludedActiveUsers) * plan.PerAdditionalUser);
     }
 
-    public static MarginReport Calculate(
-        BillingOptions billing, ProviderCostPlanOptions plan, int activeUsers, IReadOnlyDictionary<string, int>? addOnSubscribers = null)
+    /// <summary>
+    /// Monthly revenue: every paying tenant pays the base plan; the connectivity minimum is charged per connectivity user (the tenants that
+    /// actually used a provider) unless it is included in the base plan; add-on subscribers pay their add-on price on top.
+    /// </summary>
+    public static decimal Revenue(
+        BillingOptions billing, int payingUsers, int connectivityUsers, IReadOnlyDictionary<string, int>? addOnSubscribers = null)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(activeUsers);
+        ArgumentOutOfRangeException.ThrowIfNegative(payingUsers);
+        ArgumentOutOfRangeException.ThrowIfNegative(connectivityUsers);
 
-        var perUser = billing.BasePlan.MonthlyPrice + (billing.Connectivity.Included ? 0m : billing.Connectivity.MonthlyMinimum);
-        var revenue = activeUsers * perUser;
+        var revenue = (payingUsers * billing.BasePlan.MonthlyPrice) + (billing.Connectivity.Included ? 0m : connectivityUsers * billing.Connectivity.MonthlyMinimum);
         foreach (var addOn in billing.AddOns)
         {
             if (addOn.Id is { } id && addOnSubscribers is not null && addOnSubscribers.TryGetValue(id, out var count))
@@ -33,8 +37,49 @@ internal static class MarginCalculator
             }
         }
 
+        return revenue;
+    }
+
+    public static MarginReport Calculate(
+        BillingOptions billing, ProviderCostPlanOptions plan, int activeUsers, IReadOnlyDictionary<string, int>? addOnSubscribers = null)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(activeUsers);
+
+        var revenue = Revenue(billing, activeUsers, activeUsers, addOnSubscribers);
         var cost = ProviderCost(plan, activeUsers);
         var margin = revenue - cost;
         return new MarginReport(activeUsers, revenue, cost, margin, revenue == 0m ? null : margin / revenue);
+    }
+
+    /// <summary>
+    /// The fewest active users (each paying the base plan plus the connectivity minimum, add-ons ignored) at which revenue covers this plan's
+    /// bill, or null when no number of users ever does (a user earns no more than an additional user costs). Zero when the plan costs nothing.
+    /// </summary>
+    public static int? BreakEvenActiveUsers(BillingOptions billing, ProviderCostPlanOptions plan)
+    {
+        var perUser = billing.BasePlan.MonthlyPrice + (billing.Connectivity.Included ? 0m : billing.Connectivity.MonthlyMinimum);
+        if (plan.MonthlyBase <= 0m)
+        {
+            return 0;
+        }
+
+        if (perUser <= 0m)
+        {
+            return null;
+        }
+
+        var withinIncluded = (int)Math.Ceiling(plan.MonthlyBase / perUser);
+        if (withinIncluded <= plan.IncludedActiveUsers)
+        {
+            return withinIncluded;
+        }
+
+        if (perUser <= plan.PerAdditionalUser)
+        {
+            return null;
+        }
+
+        var beyond = (int)Math.Ceiling((plan.MonthlyBase - (plan.IncludedActiveUsers * plan.PerAdditionalUser)) / (perUser - plan.PerAdditionalUser));
+        return Math.Max(beyond, plan.IncludedActiveUsers + 1);
     }
 }

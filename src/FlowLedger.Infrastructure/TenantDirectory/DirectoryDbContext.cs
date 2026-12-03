@@ -20,6 +20,7 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
     public DbSet<DirectorySubscriptionRecord> Subscriptions => Set<DirectorySubscriptionRecord>();
     public DbSet<DirectoryLicenceRecord> Licences => Set<DirectoryLicenceRecord>();
     public DbSet<DirectoryBillingEventRecord> BillingEvents => Set<DirectoryBillingEventRecord>();
+    public DbSet<DirectoryUsageSnapshotRecord> UsageSnapshots => Set<DirectoryUsageSnapshotRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -132,6 +133,19 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
             b.Property(r => r.Outcome).HasColumnName("outcome");
             b.Property(r => r.ReceivedUtc).HasColumnName("received_utc");
             b.HasIndex(r => r.TenantRef).HasDatabaseName("ix_directory_billing_events_tenant");
+            b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Connectivity metering (ADR 0024 B3): one row per tenant, provider and month in which a provider sync succeeded. No personal data.
+        modelBuilder.Entity<DirectoryUsageSnapshotRecord>(b =>
+        {
+            b.ToTable("usage_snapshots");
+            b.HasKey(r => new { r.TenantRef, r.Provider, r.Month });
+            b.Property(r => r.TenantRef).HasColumnName("tenant_ref");
+            b.Property(r => r.Provider).HasColumnName("provider");
+            b.Property(r => r.Month).HasColumnName("month");
+            b.Property(r => r.FirstActiveUtc).HasColumnName("first_active_utc");
+            b.HasIndex(r => r.Month).HasDatabaseName("ix_directory_usage_snapshots_month");
             b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
         });
     }

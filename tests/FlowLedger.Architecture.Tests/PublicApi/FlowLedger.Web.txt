@@ -51,6 +51,7 @@ class FlowLedger.Web.Components.Pages.RecurringFlows
 class FlowLedger.Web.Components.Pages.ReportViewPage
 class FlowLedger.Web.Components.Pages.ReportsPage
 class FlowLedger.Web.Components.Pages.RulesPage
+class FlowLedger.Web.Components.Pages.SetupPage
 class FlowLedger.Web.Components.Pages.SheetPage
 class FlowLedger.Web.Components.Pages.SpendingPage
 class FlowLedger.Web.Components.Pages.StatusCodePage
@@ -108,7 +109,10 @@ sealed class FlowLedger.Web.ApiClient.BillingCheckoutRequestDto
 sealed class FlowLedger.Web.ApiClient.BillingConnectivityDto
 sealed class FlowLedger.Web.ApiClient.BillingFeatureDto
 sealed class FlowLedger.Web.ApiClient.BillingLapseDto
+sealed class FlowLedger.Web.ApiClient.BillingMarginReportDto
+sealed class FlowLedger.Web.ApiClient.BillingMonthlyMarginDto
 sealed class FlowLedger.Web.ApiClient.BillingPlanDto
+sealed class FlowLedger.Web.ApiClient.BillingProviderMarginDto
 sealed class FlowLedger.Web.ApiClient.BillingRedirectDto
 sealed class FlowLedger.Web.ApiClient.BreakdownGroupDto
 sealed class FlowLedger.Web.ApiClient.BreakdownResultDto
@@ -198,6 +202,16 @@ sealed class FlowLedger.Web.ApiClient.RefinanceDto
 sealed class FlowLedger.Web.ApiClient.RestCallDto
 sealed class FlowLedger.Web.ApiClient.RestoreDrillDto
 sealed class FlowLedger.Web.ApiClient.SetAccountConnectorRequest
+sealed class FlowLedger.Web.ApiClient.SetupDisplayDto
+sealed class FlowLedger.Web.ApiClient.SetupFieldDto
+sealed class FlowLedger.Web.ApiClient.SetupGateDto
+sealed class FlowLedger.Web.ApiClient.SetupGeneratedKeyDto
+sealed class FlowLedger.Web.ApiClient.SetupKeyDto
+sealed class FlowLedger.Web.ApiClient.SetupLinkDto
+sealed class FlowLedger.Web.ApiClient.SetupModeOutcomeDto
+sealed class FlowLedger.Web.ApiClient.SetupOverviewDto
+sealed class FlowLedger.Web.ApiClient.SetupStepDto
+sealed class FlowLedger.Web.ApiClient.SetupVerifyOutcomeDto
 sealed class FlowLedger.Web.ApiClient.SoapInvokeDto
 sealed class FlowLedger.Web.ApiClient.SoapOperationsDto
 sealed class FlowLedger.Web.ApiClient.StrategyReportDto

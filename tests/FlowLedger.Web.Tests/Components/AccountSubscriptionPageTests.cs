@@ -241,6 +241,49 @@ public sealed class AccountSubscriptionPageTests : BunitContext, IAsyncLifetime
         cut.FindAll("[style]").Where(e => !e.ClassList.Any(c => c.StartsWith("mud-", StringComparison.Ordinal))).Should().BeEmpty();
     }
 
+    [Fact]
+    public void A_paused_sync_reason_from_the_sync_status_is_shown_in_the_connectivity_block()
+    {
+        Arrange(r => r.RequestUri!.AbsolutePath == "/api/sync/status"
+            ? Ok("""{"lastSyncedAt":null,"minIntervalMinutes":60,"provider":"Quiltt","paused":true,"pausedReason":"paused: connectivity subscription inactive"}""")
+            : Ok(Status("lapsed", false, "r", "2026-01-01T00:00:00+00:00", "2025.2", "n", false, "r", lapsed: true)));
+
+        var cut = Render<AccountSubscriptionPage>();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=subscription-sync-paused]").TextContent.Should().Contain("connectivity subscription inactive"));
+    }
+
+    private const string Margin = """
+        {"generatedAt":"2026-03-15T12:00:00+00:00","months":[{"month":"2026-02","payingTenants":3,"activeUsers":2,"revenue":35,"providerCost":100,"margin":-65,"marginRatio":-1.857,"providers":[]}]}
+        """;
+
+    [Fact]
+    public void The_household_operator_sees_the_read_only_margin_report()
+    {
+        Arrange(r => r.RequestUri!.AbsolutePath == "/api/billing/margin"
+            ? Ok(Margin)
+            : Ok(Status("active", true, null, "2026-12-01T00:00:00+00:00", "2026.2", "n", true, null)));
+
+        var cut = Render<AccountSubscriptionPage>();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=subscription-margin]"));
+        cut.Find("[data-testid=subscription-margin-row]").TextContent.Should().Contain("2026-02").And.Contain("$35.00");
+    }
+
+    [Fact]
+    public void A_non_household_member_never_requests_or_sees_the_margin_report()
+    {
+        var handler = Arrange(r => r.RequestUri!.AbsolutePath == "/api/billing/margin"
+            ? Ok(Margin)
+            : Ok(Status("active", true, null, "2026-12-01T00:00:00+00:00", "2026.2", "n", true, null)), multiUser: true);
+
+        var cut = Render<AccountSubscriptionPage>();
+
+        cut.WaitForAssertion(() => cut.Find("[data-testid=subscription-state-active]"));
+        cut.FindAll("[data-testid=subscription-margin]").Should().BeEmpty();
+        handler.Requests.Should().NotContain(x => x.Path == "/api/billing/margin");
+    }
+
     Task IAsyncLifetime.DisposeAsync() => base.DisposeAsync().AsTask();
 
     Task IAsyncLifetime.InitializeAsync() => Task.CompletedTask;

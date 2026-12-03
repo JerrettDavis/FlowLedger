@@ -9,6 +9,9 @@ internal static class ApiLimits
     private const int Kibibyte = 1024;
     private const int Mebibyte = 1024 * Kibibyte;
 
+    /// <summary>Largest request body any setup-wizard route accepts (an Apple PEM key is about 250 bytes; this is generous, not unlimited).</summary>
+    public const long SetupBodyBytes = 32L * Kibibyte;
+
     /// <summary>Webhook payloads are small JSON events; anything larger is refused before signature work.</summary>
     public const int WebhookBodyBytes = Mebibyte;
 

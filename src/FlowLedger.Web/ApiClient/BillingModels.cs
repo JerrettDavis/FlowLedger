@@ -37,3 +37,15 @@ public sealed record BillingCheckoutRequestDto(IReadOnlyList<string> AddOns, boo
 
 /// <summary>A hosted-page address returned by checkout or portal; the browser is sent there.</summary>
 public sealed record BillingRedirectDto(string Url);
+
+/// <summary>One provider's line in a month of the operator margin report.</summary>
+public sealed record BillingProviderMarginDto(
+    string Provider, int ActiveUsers, bool PlanConfigured, string? PlanName, decimal ProviderCost, int? BreakEvenActiveUsers);
+
+/// <summary>One month of <c>GET /api/billing/margin</c> (household operator only).</summary>
+public sealed record BillingMonthlyMarginDto(
+    string Month, int PayingTenants, int ActiveUsers, decimal Revenue, decimal ProviderCost, decimal Margin, decimal? MarginRatio,
+    IReadOnlyList<BillingProviderMarginDto> Providers);
+
+/// <summary>The operator margin report, oldest month first.</summary>
+public sealed record BillingMarginReportDto(DateTimeOffset GeneratedAt, IReadOnlyList<BillingMonthlyMarginDto> Months);

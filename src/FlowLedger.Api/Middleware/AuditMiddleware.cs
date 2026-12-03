@@ -50,6 +50,14 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         ["DeleteSheetBill"] = "sheet.row_delete",
         ["DeleteCategoryRule"] = "category_rule.delete",
         ["DeleteMerchantAlias"] = "merchant_alias.delete",
+
+        // Operator setup wizard (#297). Targets are routes, never values: nothing a request body carries is recorded.
+        ["SaveSetupStep"] = "setup.save",
+        ["VerifySetupStep"] = "setup.verify",
+        ["ConfirmSetupLive"] = "setup.confirm_live",
+        ["GenerateSetupKey"] = "setup.generate_key",
+        ["ConfirmSetupKeyBackup"] = "setup.confirm_key_backup",
+        ["SetSetupMode"] = "setup.set_mode",
     };
 
     public async Task InvokeAsync(HttpContext context, IAuditLog audit, TimeProvider clock)

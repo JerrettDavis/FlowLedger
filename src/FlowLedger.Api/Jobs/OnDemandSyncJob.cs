@@ -109,6 +109,11 @@ public sealed partial class OnDemandSyncJob : IJob
             LogThrottled(ex.RetryAfter);
             await DeferAsync(context.Scheduler, tenantId, memberId, eventType, ex.RetryAfter, cancellationToken);
         }
+        catch (FlowLedger.Application.Features.Billing.SyncPausedException ex)
+        {
+            // ADR 0024 B3 backstop: the webhook endpoint already declines to enqueue for a paused tenant; a lapse in between lands here.
+            LogSkipped(ex.Message);
+        }
         catch (SyncAlreadyRunningException)
         {
             LogAlreadyRunning();

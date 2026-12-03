@@ -2,6 +2,8 @@
 
 Work through this before giving anyone else a login. Each item links to the detail.
 
+> **Operator shortcut:** sign in as the household owner and open **Settings > Setup** (/setup). It walks the public address, keys, email, sign-in providers, Stripe and the sign-up and billing modes with a resumable progress bar ([setup-wizard.md](setup-wizard.md)). The items below still apply: the wizard checks them, it does not replace them.
+
 ## 1. Lock down who can reach and use the stack
 - [ ] **Production mode.** Run the API and Web with `ASPNETCORE_ENVIRONMENT=Production` and a real, random `Api__Key`
   ([production.md](production.md)). If you must stay in Development (e.g. under Aspire), set

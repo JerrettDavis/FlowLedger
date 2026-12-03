@@ -716,3 +716,10 @@ html.fl-share .fl-user-name { display: none; }
 /* Narrow settings form and a grow-to-fit picker cell (kept as classes so inline styles do not grow). */
 .fl-form-narrow { max-width: 720px; }
 .fl-grow-picker { min-width: min(240px, 100%); flex: 1; }
+
+/* Operator setup wizard (#297) */
+.fl-setup-row { gap: 8px; }
+.fl-setup-steps { list-style: none; padding: 0; margin: 0; }
+.fl-setup-list { padding-left: 1.25rem; }
+.fl-setup-status { font-size: 0.75rem; color: inherit; } /* inherits the button's own text colour, so it keeps contrast on the filled active step in light and dark */
+.fl-wrap-anywhere { overflow-wrap: anywhere; }

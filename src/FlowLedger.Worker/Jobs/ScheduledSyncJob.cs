@@ -74,6 +74,11 @@ internal sealed partial class ScheduledSyncJob : IJob
             {
                 LogTenantSkipped(tenantId, ex.Message);
             }
+            catch (FlowLedger.Application.Features.Billing.SyncPausedException ex)
+            {
+                // ADR 0024 B3: not a failure. No provider call was made and no budget was spent; data stays readable.
+                LogTenantSkipped(tenantId, ex.Message);
+            }
             catch (ProviderException ex)
             {
                 // Already classified and persisted by the sync service; the next fire consults the retry policy.

@@ -6,6 +6,14 @@ public sealed partial class FlowLedgerApiClient
     public Task<SubscriptionStatusDto?> GetSubscriptionStatusAsync(CancellationToken ct = default) =>
         GetJsonAsync<SubscriptionStatusDto>("/api/billing/status", "load your subscription", nullOn404: true, ct);
 
+    /// <summary>The operator margin report; null when the API has billing off (404) or the caller is not the household operator (403).</summary>
+    public async Task<BillingMarginReportDto?> GetBillingMarginAsync(CancellationToken ct = default) =>
+        await ExecuteAsync("load the margin report", async () =>
+        {
+            using var response = await _http.GetAsync("/api/billing/margin", ct);
+            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<BillingMarginReportDto>(JsonOptions, ct) : null;
+        });
+
     /// <summary>Starts a hosted Checkout for the base plan, the chosen add-ons and connectivity; returns the address to send the browser to.</summary>
     public Task<string?> StartCheckoutAsync(IReadOnlyList<string> addOns, bool includeConnectivity, CancellationToken ct = default) =>
         RedirectAsync("/api/billing/checkout", "start checkout", new BillingCheckoutRequestDto(addOns, includeConnectivity), ct);

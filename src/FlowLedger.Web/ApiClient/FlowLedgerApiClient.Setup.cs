@@ -1,0 +1,61 @@
+namespace FlowLedger.Web.ApiClient;
+
+public sealed partial class FlowLedgerApiClient
+{
+    // ── Operator setup wizard (#297): household owner only; the API answers 403 to anyone else ──
+
+    /// <summary>The wizard overview, or null when it is not available (switched off, or the caller is not the operator).</summary>
+    public async Task<SetupOverviewDto?> GetSetupAsync(CancellationToken ct = default)
+    {
+        return await ExecuteAsync("read the setup wizard", async () =>
+        {
+            var response = await _http.GetAsync("/api/setup", ct);
+            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<SetupOverviewDto>(JsonOptions, ct) : null;
+        });
+    }
+
+    /// <summary>Saves field values for a step. A null value keeps what is stored, an empty string clears it. Secrets are sent once and never read back.</summary>
+    public Task<SetupStepDto> SaveSetupStepAsync(string stepId, IReadOnlyDictionary<string, string?> values, CancellationToken ct = default) =>
+        SetupCallAsync<SetupStepDto>("save the setup step", HttpMethod.Put, $"/api/setup/steps/{Uri.EscapeDataString(stepId)}", new { values }, ct);
+
+    public Task<SetupVerifyOutcomeDto> VerifySetupStepAsync(string stepId, CancellationToken ct = default) =>
+        SetupCallAsync<SetupVerifyOutcomeDto>("verify the setup step", HttpMethod.Post, $"/api/setup/steps/{Uri.EscapeDataString(stepId)}/verify", null, ct);
+
+    public Task<SetupStepDto> ConfirmSetupLiveAsync(bool confirmed, string? phrase, CancellationToken ct = default) =>
+        SetupCallAsync<SetupStepDto>("confirm live mode", HttpMethod.Post, "/api/setup/stripe/live-confirmation", new { confirmed, phrase }, ct);
+
+    /// <summary>Generates a key. The value in the result is the only time it is ever shown.</summary>
+    public Task<SetupGeneratedKeyDto> GenerateSetupKeyAsync(string purpose, CancellationToken ct = default) =>
+        SetupCallAsync<SetupGeneratedKeyDto>("generate the key", HttpMethod.Post, $"/api/setup/keys/{Uri.EscapeDataString(purpose)}/generate", null, ct);
+
+    public Task<SetupStepDto> ConfirmSetupKeyBackupAsync(string purpose, string keyId, CancellationToken ct = default) =>
+        SetupCallAsync<SetupStepDto>("confirm the key backup", HttpMethod.Post, $"/api/setup/keys/{Uri.EscapeDataString(purpose)}/confirm-backup", new { keyId }, ct);
+
+    public Task<SetupModeOutcomeDto> SetSetupModeAsync(string? signupMode, string? billingMode, CancellationToken ct = default) =>
+        SetupCallAsync<SetupModeOutcomeDto>("save the modes", HttpMethod.Put, "/api/setup/mode", new { signupMode, billingMode }, ct);
+
+    /// <summary>One setup call: a failure throws with the server's own explanation (never the request, which may hold a secret).</summary>
+    private async Task<T> SetupCallAsync<T>(string operation, HttpMethod method, string url, object? body, CancellationToken ct)
+        where T : class
+    {
+        return await ExecuteAsync(operation, async () =>
+        {
+            using var request = new HttpRequestMessage(method, url);
+            if (body is not null)
+            {
+                request.Content = JsonContent.Create(body, options: JsonOptions);
+            }
+
+            using var response = await _http.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                throw new ApiClientException(
+                    await ReadProblemDetailAsync(response, ct) ?? $"Couldn't {operation} (server returned {(int)response.StatusCode}).",
+                    response.StatusCode);
+            }
+
+            return await response.Content.ReadFromJsonAsync<T>(JsonOptions, ct)
+                   ?? throw new ApiClientException($"Couldn't {operation} (the server returned nothing).", response.StatusCode);
+        });
+    }
+}

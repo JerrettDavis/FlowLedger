@@ -1,5 +1,6 @@
 using FlowLedger.Api.Auth;
 using FlowLedger.Application.Abstractions;
+using FlowLedger.Application.Features.Billing;
 using FlowLedger.Domain.ValueObjects;
 using FlowLedger.Integrations.Abstractions;
 using FlowLedger.Integrations.Mx;
@@ -24,8 +25,15 @@ internal static class MxEndpoints
             IConnectorRegistry connectors,
             ITenantContext tenant,
             IProviderConnectionStore connections,
+            IProviderSyncGate syncGate,
             CancellationToken ct) =>
         {
+            // ADR 0024 B3: linking a bank is a billable provider call; it needs an active connectivity subscription.
+            if (ProviderLinkGating.Blocked(syncGate, tenant.TenantId))
+            {
+                return ProviderLinkGating.SubscriptionRequired();
+            }
+
             // With several connectors enabled the primary provider may not be MX: use the MX connector when it is on.
             var provider = connectors.IsEnabled(ConnectorIds.Mx) ? connectors.Resolve(ConnectorIds.Mx) : primary;
             if (provider is not MxFinancialDataProvider mx)

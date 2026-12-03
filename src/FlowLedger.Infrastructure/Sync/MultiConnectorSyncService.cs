@@ -1,4 +1,5 @@
 using FlowLedger.Application.Abstractions;
+using FlowLedger.Application.Features.Billing;
 using FlowLedger.Integrations.Abstractions;
 using FlowLedger.SharedKernel;
 using Microsoft.Extensions.Configuration;
@@ -21,14 +22,20 @@ internal sealed partial class MultiConnectorSyncService : IFinancialSyncService
     private readonly ITenantContext _tenant;
     private readonly ILogger<MultiConnectorSyncService> _logger;
     private readonly Guid _householdTenantId;
+    private readonly IUsageMeter? _meter;
+    private readonly TimeProvider _time;
 
     public MultiConnectorSyncService(
         IServiceProvider services,
         IConnectorRegistry registry,
         ITenantContext tenant,
         IConfiguration configuration,
-        ILogger<MultiConnectorSyncService> logger)
+        ILogger<MultiConnectorSyncService> logger,
+        IUsageMeter? meter = null,
+        TimeProvider? time = null)
     {
+        _meter = meter;
+        _time = time ?? TimeProvider.System;
         _services = services;
         _registry = registry;
         _tenant = tenant;
@@ -75,6 +82,7 @@ internal sealed partial class MultiConnectorSyncService : IFinancialSyncService
             try
             {
                 var r = await For(connector).SyncAsync(ct);
+                await MeterAsync(connector, ct);
                 accounts += r.AccountsUpserted;
                 added += r.TransactionsAdded;
                 skipped += r.TransactionsSkipped;
@@ -104,6 +112,30 @@ internal sealed partial class MultiConnectorSyncService : IFinancialSyncService
 
         return new SyncResult(accounts, added, skipped, flows, changedKnown ? changed : null);
     }
+
+    /// <summary>
+    /// ADR 0024 B3: a successful sync through a billable connector makes the tenant an active user of that provider this month. Only
+    /// registered when billing is Enabled; best effort, because a metering hiccup must never fail (or re-run) a sync that already succeeded.
+    /// </summary>
+    private async Task MeterAsync(ConnectorDescriptor connector, CancellationToken ct)
+    {
+        if (_meter is null || connector.Traits.HasFlag(ConnectorTraits.SeedsDemoData))
+        {
+            return;
+        }
+
+        try
+        {
+            await _meter.RecordActiveAsync(_tenant.TenantId, connector.Id.Value, _time.GetUtcNow(), ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogMeteringFailed(_logger, ex, connector.Id, _tenant.TenantId);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Recording connectivity usage for connector {Connector} failed for tenant {TenantId}; the sync itself succeeded.")]
+    private static partial void LogMeteringFailed(ILogger logger, Exception exception, string? connector, Guid tenantId);
 
     private static NeedsUserActionProviderException NoUsableConnector() => new NeedsUserActionProviderException(
         "This account has no linked financial institution yet. Per-user provider linking is not available; the configured connectors belong to the household owner.",
