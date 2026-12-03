@@ -252,7 +252,7 @@ more than one web replica each would use a different ring and sign-in would brea
 When OIDC sign-in is on, outside Development (full upgrade table and opt-outs: [upgrading.md](upgrading.md#upgrading-to-the-multi-user-secure-defaults-135-145-159)):
 
 - **Signed tenant assertion (#135).** The shared `Api__Key` can act as any tenant unless the API also demands the Web app's signature over the
-  tenant id. `Api:RequireSignedTenant` therefore defaults to true; startup fails unless `Api:TenantSigningKey` is set (same value on api and web,
+  tenant id. `Api:RequireSignedTenant` is therefore always true with OIDC on outside Development (`Api:RequireSignedTenant=false` is refused, #271); startup fails unless `Api:TenantSigningKey` is set (same value on api and web,
   >= 32 characters, different from `Api:Key`). The api learns that OIDC is on from `Auth:Oidc:Authority`/`ClientId` (compose passes them).
 - **Household tenant id (#135).** The household/admin tenant gates `/api/data/*` and billable provisioning, so with OIDC on it must not be the
   well-known `00000000-0000-0000-0000-000000000001`. A new install (empty database) needs no setting: the api generates a random id on its first

@@ -46,9 +46,9 @@ Status: first version, not externally reviewed. The pre-onboarding audit in
 
 | Threat | Existing control | Gap / note |
 |---|---|---|
-| Spoofing a tenant | `API__KEY` bearer; optional HMAC-signed tenant assertion (`X-Tenant-Sig`, 60 s) so a leaked API key alone cannot pick a tenant | Assertion is opt-in. Anyone holding both secrets, or the Web process, can act as any tenant |
+| Spoofing a tenant | `API__KEY` bearer; HMAC-signed tenant assertion (`X-Tenant-Sig`, 60 s) so a leaked API key alone cannot pick a tenant. Mandatory whenever OIDC sign-in is on outside Development; startup refuses a missing key and refuses `Api:RequireSignedTenant=false` there (#271) | Optional (off) for single-household, anonymous and Development hosts. Anyone holding both secrets, or the Web process, can act as any tenant |
 | Weak or default key | API refuses to start outside Development with the dev default key; startup refuses a weak or reused signing key | |
-| Cross-tenant access | EF Core global query filters; per-feature tests | No systematic route-by-route isolation test (INV-01, see [invariants.md](../architecture/invariants.md)) |
+| Cross-tenant access | EF Core global query filters; route sweep over the route manifest; data-driven store sweep and unique-index guard over the whole EF model (#271, INV-01, see [invariants.md](../architecture/invariants.md)) | Postgres row-level security is not used; the sweep is blind to store results that carry none of the seeded values |
 | Denial of service | Rate limiter partitions (`RateLimitPartitionTests`) | Limits are not documented per route |
 | Repudiation | | No per-request audit trail |
 
@@ -95,6 +95,6 @@ Status: first version, not externally reviewed. The pre-onboarding audit in
 
 1. Plaintext data at rest and indefinite raw archive with no deletion path (see the data inventory and ADR 0007).
 2. Log content is not redacted.
-3. Tenant isolation relies on query filters without a systematic proof.
+3. Tenant isolation relies on application-level query filters (now proven by automated sweeps, but not enforced by the database).
 4. The Web process holds enough secrets to act as any tenant.
 5. No audit log of user actions.
