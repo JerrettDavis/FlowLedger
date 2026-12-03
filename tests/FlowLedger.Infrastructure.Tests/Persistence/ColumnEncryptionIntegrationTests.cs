@@ -82,8 +82,14 @@ public sealed class ColumnEncryptionIntegrationTests : IAsyncLifetime
         asset.UpdateDetails("Laptop", AssetCategory.Other, "Acme", "X1", "SN-12345-SECRET", "bought from Bob, receipt in the safe", null, null, null);
         var bill = new SheetBillRecord
         {
-            Id = Guid.NewGuid(), TenantId = tenant.TenantId, Name = "Power", Payer = "Alice Example", Service = "City Power", AccountRef = "0042-7781", MatchText = "CITY POWER",
-            CreatedAt = DateTimeOffset.UtcNow,
+            Id = Guid.NewGuid(),
+            TenantId = tenant.TenantId,
+            Name = "Power",
+            Payer = "Alice Example",
+            Service = "City Power",
+            AccountRef = "0042-7781",
+            MatchText = "CITY POWER",
+            CreatedAt = TestClock.Instant,
         };
 
         await using (var db = Ctx(tenant, rig))
@@ -278,7 +284,7 @@ public sealed class ColumnEncryptionIntegrationTests : IAsyncLifetime
     {
         var rig = new ColumnEncryptionRig(false);
         var tenant = TestTenantContext.New();
-        var bill = new SheetBillRecord { Id = Guid.NewGuid(), TenantId = tenant.TenantId, Name = "Rent", Payer = "Carol", CreatedAt = DateTimeOffset.UtcNow };
+        var bill = new SheetBillRecord { Id = Guid.NewGuid(), TenantId = tenant.TenantId, Name = "Rent", Payer = "Carol", CreatedAt = TestClock.Instant };
         await using (var db = Ctx(tenant, rig))
         {
             db.SheetBills.Add(bill);
@@ -307,12 +313,12 @@ public sealed class ColumnEncryptionIntegrationTests : IAsyncLifetime
         var id = Guid.NewGuid();
         await using (var db = Ctx(tenant, rig))
         {
-            db.SheetBills.Add(new SheetBillRecord { Id = id, TenantId = tenant.TenantId, Name = "A", Payer = "First", CreatedAt = DateTimeOffset.UtcNow });
+            db.SheetBills.Add(new SheetBillRecord { Id = id, TenantId = tenant.TenantId, Name = "A", Payer = "First", CreatedAt = TestClock.Instant });
             await db.SaveChangesAsync();
         }
 
         await using var again = Ctx(tenant, rig);
-        var duplicate = new SheetBillRecord { Id = id, TenantId = tenant.TenantId, Name = "B", Payer = "Second", CreatedAt = DateTimeOffset.UtcNow };
+        var duplicate = new SheetBillRecord { Id = id, TenantId = tenant.TenantId, Name = "B", Payer = "Second", CreatedAt = TestClock.Instant };
         again.SheetBills.Add(duplicate);
         var act = async () => await again.SaveChangesAsync();
         await act.Should().ThrowAsync<DbUpdateException>();
@@ -375,7 +381,7 @@ public sealed class ColumnEncryptionIntegrationTests : IAsyncLifetime
         await using (var db = Ctx(null, rig))
         {
             db.Accounts.AddRange(NewAccount(tenant, Tricky), NewAccount(other, "Someone else"));
-            db.SheetBills.Add(new SheetBillRecord { Id = Guid.NewGuid(), TenantId = tenant.TenantId, Name = "Bill", Payer = null, Service = "", CreatedAt = DateTimeOffset.UtcNow });
+            db.SheetBills.Add(new SheetBillRecord { Id = Guid.NewGuid(), TenantId = tenant.TenantId, Name = "Bill", Payer = null, Service = "", CreatedAt = TestClock.Instant });
             await db.SaveChangesAsync();
         }
 
@@ -422,7 +428,7 @@ public sealed class ColumnEncryptionIntegrationTests : IAsyncLifetime
     {
         var (ta, tb) = (TestTenantContext.New(), TestTenantContext.New());
         var accounts = new List<Account> { NewAccount(ta, "A one"), NewAccount(ta, "A two"), NewAccount(tb, "B one") };
-        var bill = new SheetBillRecord { Id = Guid.NewGuid(), TenantId = tb.TenantId, Name = "Bill", Payer = "Dana", MatchText = "DANA CO", CreatedAt = DateTimeOffset.UtcNow };
+        var bill = new SheetBillRecord { Id = Guid.NewGuid(), TenantId = tb.TenantId, Name = "Bill", Payer = "Dana", MatchText = "DANA CO", CreatedAt = TestClock.Instant };
         await using var db = Ctx(null, rig: null); // flag off: plaintext
         db.Accounts.AddRange(accounts);
         db.SheetBills.Add(bill);

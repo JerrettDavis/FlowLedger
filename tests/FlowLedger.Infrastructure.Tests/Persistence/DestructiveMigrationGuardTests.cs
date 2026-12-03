@@ -71,7 +71,11 @@ public sealed class DestructiveMigrationGuardTests
     {
         static AlterColumnOperation Alter(string oldType, int oldMax, string newType, int newMax) => new()
         {
-            Table = "T", Name = "Name", ClrType = typeof(string), MaxLength = newMax, ColumnType = newType,
+            Table = "T",
+            Name = "Name",
+            ClrType = typeof(string),
+            MaxLength = newMax,
+            ColumnType = newType,
             OldColumn = new AddColumnOperation { ClrType = typeof(string), MaxLength = oldMax, ColumnType = oldType },
         };
 

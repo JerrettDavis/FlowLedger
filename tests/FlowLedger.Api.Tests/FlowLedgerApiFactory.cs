@@ -53,6 +53,9 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         Environment.SetEnvironmentVariable("Health__CacheSeconds", "0");
     }
 
+    /// <summary>Set <c>FLOWLEDGER_TEST_COLUMN_ENCRYPTION=1</c> to run the whole Api suite with ADR 0023 column encryption on (KEK in config, directory store as the key store).</summary>
+    public static bool ColumnEncryptionOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_COLUMN_ENCRYPTION") == "1";
+
     public static readonly Guid DemoTenantId = new("00000000-0000-0000-0000-000000000001");
 
     /// <summary>Connection string of the test container, for tests that must tweak rows directly (e.g. expire a link code).</summary>
@@ -63,6 +66,15 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     public async Task InitializeAsync()
     {
         await _postgres.StartAsync();
+
+        if (ColumnEncryptionOn)
+        {
+            // ADR 0023 P4 suite-wide switch: the real directory store (its own database on the same server) holds the tenant DEKs.
+            await using var admin = new NpgsqlConnection(_postgres.GetConnectionString());
+            await admin.OpenAsync();
+            await using var create = new NpgsqlCommand("CREATE DATABASE flowledger_directory", admin);
+            await create.ExecuteNonQueryAsync();
+        }
 
         // Apply migrations using a standalone context with a NULL tenant context, so it
         // works regardless of environment (HeaderTenantContext would fail closed with no
@@ -122,6 +134,19 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             // Supply the connection string early so AddInfrastructure's
             // GetConnectionString("flowledger") resolves to the test container,
             // plus the test API key and a disabled MX provider.
+            if (ColumnEncryptionOn)
+            {
+                config.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["TenantEncryption:Enabled"] = "true",
+                    ["TenantEncryption:Kek"] = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 31)).ToArray()),
+                    ["TenantProtection:Directory"] = "true",
+                    ["TenantProtection:DirectoryKey"] = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 61)).ToArray()),
+                    ["ConnectionStrings:directory"] = new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = "flowledger_directory" }.ConnectionString,
+                    ["TenantProtection:ColumnEncryption"] = "true",
+                });
+            }
+
             config.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["ConnectionStrings:flowledger"] = _postgres.GetConnectionString(),
