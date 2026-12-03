@@ -187,6 +187,7 @@ internal static class TenantDirectoryRegistration
         services.AddSingleton<ILedgerTenantIdDeriver>(new HmacLedgerTenantIdDeriver(settings.ResolveKey()!));
         services.AddSingleton<ITenantKeyStore, DirectoryTenantKeyStore>();
         services.AddScoped(sp => new DirectoryPopulator(sp.GetRequiredService<FlowLedger.Infrastructure.Persistence.HostDb>(), directory, sp.GetRequiredService<TimeProvider>()));
+        FlowLedger.Infrastructure.Billing.BillingInfrastructureRegistration.AddBillingInfrastructure(services, configuration);   // ADR 0024 B2; no-op unless Billing:Mode is Enabled
         return services;
     }
 

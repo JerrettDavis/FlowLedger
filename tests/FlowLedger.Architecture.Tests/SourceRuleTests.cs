@@ -358,6 +358,8 @@ public sealed class SourceRuleTests
     {
         "JsonSerializerOptions", "DialogOptions", "ParallelOptions", "DistributedCacheEntryOptions", "ScheduleJobOptions", "MemoryCacheEntryOptions",
         "FixedWindowRateLimiterOptions", "FileStreamOptions", "SessionOptions", "HealthCheckOptions",
+        // Stripe.net request builders (ADR 0024 B2): the arguments of one API call, not bound settings.
+        "RequestOptions", "CustomerCreateOptions", "SessionCreateOptions", "SessionLineItemOptions",
     };
 
     [Fact]

@@ -1,0 +1,32 @@
+using FlowLedger.Application.Features.Billing;
+using FlowLedger.Infrastructure.TenantDirectory;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace FlowLedger.Infrastructure.Billing;
+
+internal static class BillingInfrastructureRegistration
+{
+    /// <summary>
+    /// ADR 0024 B2. Registers the directory-backed billing store and the Stripe adapter, and only when <c>Billing:Mode</c> is Enabled (called
+    /// from the tenant directory wiring, so it also needs the directory on). Disabled (the default) registers nothing: no store, no Stripe
+    /// client, no outbound call. The host validates the Billing section itself and refuses to start on an incomplete one.
+    /// </summary>
+    internal static IServiceCollection AddBillingInfrastructure(this IServiceCollection services, IConfiguration configuration)
+    {
+        if (configuration.GetSection(BillingOptions.SectionName).Get<BillingOptions>() is not { Mode: BillingMode.Enabled })
+        {
+            return services;
+        }
+
+        services.AddSingleton(sp => new BillingCatalogue(sp.GetRequiredService<IOptions<BillingOptions>>().Value));
+        services.AddSingleton<DirectoryTenantRefResolver>();
+        services.AddSingleton<DirectoryBillingStore>();
+        services.AddSingleton<IBillingStore>(sp => sp.GetRequiredService<DirectoryBillingStore>());
+        services.AddSingleton<ILicenceStore>(sp => sp.GetRequiredService<DirectoryBillingStore>());
+        services.AddSingleton<IBillingProvider>(sp =>
+            new StripeBillingProvider(sp.GetRequiredService<IOptions<BillingOptions>>().Value, sp.GetRequiredService<BillingCatalogue>(), sp.GetRequiredService<TimeProvider>()));
+        return services;
+    }
+}

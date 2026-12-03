@@ -121,7 +121,7 @@ public sealed class FeatureGatingTests
         var services = new ServiceCollection();
         services.AddSingleton(configuration);
         services.AddSingleton(TimeProvider.System);
-        services.AddFlowLedgerBilling();
+        services.AddFlowLedgerBilling(configuration);
         return services.BuildServiceProvider();
     }
 
@@ -164,11 +164,26 @@ public sealed class FeatureGatingTests
     }
 
     [Fact]
-    public void The_shipped_values_are_a_valid_Enabled_configuration_once_the_mode_is_switched_on()
+    public void The_shipped_values_are_a_valid_Enabled_configuration_once_the_mode_is_switched_on_and_Stripe_is_configured()
     {
         var configuration = new ConfigurationBuilder()
             .AddJsonFile(RepoFile("src", "FlowLedger.Api", "appsettings.json"))
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["Billing:Mode"] = "Enabled", ["Billing:Licence:AccrualMode"] = "ContinuousYear" })
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Billing:Mode"] = "Enabled",
+                ["Billing:Licence:AccrualMode"] = "ContinuousYear",
+                ["TenantProtection:Directory"] = "true",
+                ["Billing:Stripe:SecretKey"] = "sk_test_x",
+                ["Billing:Stripe:WebhookSecret"] = "whsec_x",
+                ["Billing:Stripe:SuccessUrl"] = "https://flow.example.test/ok",
+                ["Billing:Stripe:CancelUrl"] = "https://flow.example.test/cancel",
+                ["Billing:Stripe:PortalReturnUrl"] = "https://flow.example.test/settings",
+                ["Billing:BasePlan:PriceId"] = "price_base",
+                ["Billing:AddOns:0:PriceId"] = "price_plus",
+                ["Billing:AddOns:1:PriceId"] = "price_pro",
+                ["Billing:AddOns:2:PriceId"] = "price_max",
+                ["Billing:Connectivity:PriceId"] = "price_conn",
+            })
             .Build();
 
         var options = Provider(configuration).GetRequiredService<IOptions<BillingOptions>>().Value;
@@ -186,6 +201,6 @@ public sealed class FeatureGatingTests
 
         var act = () => Provider(configuration).GetRequiredService<IOptions<BillingOptions>>().Value;
 
-        act.Should().Throw<OptionsValidationException>().WithMessage("*Billing:Trains*");
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Billing:Trains*");
     }
 }

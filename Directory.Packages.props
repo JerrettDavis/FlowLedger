@@ -69,6 +69,10 @@
   <!-- ============================================================
        Scheduler
   ============================================================ -->
+  <!-- Billing (ADR 0024 B2): Stripe adapter behind IBillingProvider (MIT). -->
+  <ItemGroup>
+    <PackageVersion Include="Stripe.net" Version="53.2.0" />
+  </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Quartz" Version="4.8.1" />
     <PackageVersion Include="Quartz.AspNetCore" Version="4.8.1" />

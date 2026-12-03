@@ -46,3 +46,52 @@ internal sealed class DirectoryShardRecord
     public string ShardName { get; set; } = DefaultShard;
     public DateTimeOffset AssignedUtc { get; set; }
 }
+
+/// <summary>Stripe customer to tenant (ADR 0024 B2). The only way a webhook is attributed to a tenant. One customer per tenant.</summary>
+internal sealed class DirectoryBillingCustomerRecord
+{
+    public string StripeCustomerId { get; set; } = string.Empty;
+    public Guid TenantRef { get; set; }
+    public DateTimeOffset CreatedUtc { get; set; }
+}
+
+/// <summary>
+/// A processor subscription. <see cref="AddOnIds"/> and <see cref="Connectivity"/> are what its items grant (from the configured Price ids).
+/// <see cref="LastEventCreated"/> orders out-of-order deliveries: an older event never overwrites newer state.
+/// </summary>
+internal sealed class DirectorySubscriptionRecord
+{
+    public string StripeSubscriptionId { get; set; } = string.Empty;
+    public Guid TenantRef { get; set; }
+    public string StripeCustomerId { get; set; } = string.Empty;
+    public string Status { get; set; } = "incomplete";
+    public string[] AddOnIds { get; set; } = [];
+    public bool Connectivity { get; set; }
+    public DateTimeOffset? PeriodStart { get; set; }
+    public DateTimeOffset? PeriodEnd { get; set; }
+    public DateTimeOffset? EndedUtc { get; set; }
+    public DateTimeOffset LastEventCreated { get; set; }
+    public DateTimeOffset UpdatedUtc { get; set; }
+}
+
+/// <summary>One paid interval <c>[PeriodStart, PeriodEnd)</c> of a subscription, from a paid invoice. These rows are the licence the B1 evaluator reads.</summary>
+internal sealed class DirectoryLicenceRecord
+{
+    public Guid Id { get; set; }
+    public Guid TenantRef { get; set; }
+    public string StripeSubscriptionId { get; set; } = string.Empty;
+    public DateTimeOffset PeriodStart { get; set; }
+    public DateTimeOffset PeriodEnd { get; set; }
+    public string SourceEventId { get; set; } = string.Empty;
+    public DateTimeOffset CreatedUtc { get; set; }
+}
+
+/// <summary>Idempotent webhook log keyed by the processor event id. A row exists only for events that were applied (or deliberately ignored) for a known customer.</summary>
+internal sealed class DirectoryBillingEventRecord
+{
+    public string EventId { get; set; } = string.Empty;
+    public string EventType { get; set; } = string.Empty;
+    public Guid TenantRef { get; set; }
+    public string Outcome { get; set; } = string.Empty;
+    public DateTimeOffset ReceivedUtc { get; set; }
+}

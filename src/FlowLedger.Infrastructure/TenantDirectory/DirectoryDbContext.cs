@@ -16,6 +16,10 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
     public DbSet<DirectoryLoginRecord> Logins => Set<DirectoryLoginRecord>();
     public DbSet<DirectoryTenantKeyRecord> TenantKeys => Set<DirectoryTenantKeyRecord>();
     public DbSet<DirectoryShardRecord> Shards => Set<DirectoryShardRecord>();
+    public DbSet<DirectoryBillingCustomerRecord> BillingCustomers => Set<DirectoryBillingCustomerRecord>();
+    public DbSet<DirectorySubscriptionRecord> Subscriptions => Set<DirectorySubscriptionRecord>();
+    public DbSet<DirectoryLicenceRecord> Licences => Set<DirectoryLicenceRecord>();
+    public DbSet<DirectoryBillingEventRecord> BillingEvents => Set<DirectoryBillingEventRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -68,6 +72,66 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
             b.Property(r => r.TenantRef).HasColumnName("tenant_ref").ValueGeneratedNever();
             b.Property(r => r.ShardName).HasColumnName("shard_name").HasDefaultValue(DirectoryShardRecord.DefaultShard);
             b.Property(r => r.AssignedUtc).HasColumnName("assigned_utc");
+            b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Billing (ADR 0024 B2): host-wide like everything here, never in the ledger.
+        modelBuilder.Entity<DirectoryBillingCustomerRecord>(b =>
+        {
+            b.ToTable("billing_customers");
+            b.HasKey(r => r.StripeCustomerId);
+            b.Property(r => r.StripeCustomerId).HasColumnName("stripe_customer_id").ValueGeneratedNever();
+            b.Property(r => r.TenantRef).HasColumnName("tenant_ref");
+            b.Property(r => r.CreatedUtc).HasColumnName("created_utc");
+            b.HasIndex(r => r.TenantRef).IsUnique().HasDatabaseName("ux_directory_billing_customers_tenant");
+            b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DirectorySubscriptionRecord>(b =>
+        {
+            b.ToTable("subscriptions");
+            b.HasKey(r => r.StripeSubscriptionId);
+            b.Property(r => r.StripeSubscriptionId).HasColumnName("stripe_subscription_id").ValueGeneratedNever();
+            b.Property(r => r.TenantRef).HasColumnName("tenant_ref");
+            b.Property(r => r.StripeCustomerId).HasColumnName("stripe_customer_id");
+            b.Property(r => r.Status).HasColumnName("status");
+            b.Property(r => r.AddOnIds).HasColumnName("add_on_ids");
+            b.Property(r => r.Connectivity).HasColumnName("connectivity");
+            b.Property(r => r.PeriodStart).HasColumnName("period_start");
+            b.Property(r => r.PeriodEnd).HasColumnName("period_end");
+            b.Property(r => r.EndedUtc).HasColumnName("ended_utc");
+            b.Property(r => r.LastEventCreated).HasColumnName("last_event_created");
+            b.Property(r => r.UpdatedUtc).HasColumnName("updated_utc");
+            b.HasIndex(r => r.TenantRef).HasDatabaseName("ix_directory_subscriptions_tenant");
+            b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DirectoryLicenceRecord>(b =>
+        {
+            b.ToTable("licences");
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(r => r.TenantRef).HasColumnName("tenant_ref");
+            b.Property(r => r.StripeSubscriptionId).HasColumnName("stripe_subscription_id");
+            b.Property(r => r.PeriodStart).HasColumnName("period_start");
+            b.Property(r => r.PeriodEnd).HasColumnName("period_end");
+            b.Property(r => r.SourceEventId).HasColumnName("source_event_id");
+            b.Property(r => r.CreatedUtc).HasColumnName("created_utc");
+            b.HasIndex(r => new { r.StripeSubscriptionId, r.PeriodStart }).IsUnique().HasDatabaseName("ux_directory_licences_subscription_start");
+            b.HasIndex(r => r.TenantRef).HasDatabaseName("ix_directory_licences_tenant");
+            b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DirectoryBillingEventRecord>(b =>
+        {
+            b.ToTable("billing_events");
+            b.HasKey(r => r.EventId);
+            b.Property(r => r.EventId).HasColumnName("event_id").ValueGeneratedNever();
+            b.Property(r => r.EventType).HasColumnName("event_type");
+            b.Property(r => r.TenantRef).HasColumnName("tenant_ref");
+            b.Property(r => r.Outcome).HasColumnName("outcome");
+            b.Property(r => r.ReceivedUtc).HasColumnName("received_utc");
+            b.HasIndex(r => r.TenantRef).HasDatabaseName("ix_directory_billing_events_tenant");
             b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
         });
     }

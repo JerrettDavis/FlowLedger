@@ -48,7 +48,7 @@ builder.Services.AddDataEnvironmentGuard();
 builder.Services.AddFlowLedgerErrorHandling();                                        // ProblemDetails + central exception handlers
 builder.Services.AddFlowLedgerAuthentication();
 builder.Services.AddFlowLedgerRateLimiting(builder.Configuration);
-builder.Services.AddFlowLedgerBilling();                                              // Billing:Mode=Disabled (default) = every feature on
+builder.Services.AddFlowLedgerBilling(builder.Configuration);                                            // Billing:Mode=Disabled (default) = every feature on
 
 // Opt-in forwarded headers (ForwardedHeaders:Enabled + KnownProxies/KnownNetworks): without it, behind a proxy the rate limiter and
 // the loopback guard see the proxy address.

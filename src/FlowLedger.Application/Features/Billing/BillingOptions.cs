@@ -35,6 +35,9 @@ internal sealed class BillingOptions
 
     public PlanOptions BasePlan { get; set; } = new();
 
+    /// <summary>The Stripe account the adapter talks to (ADR 0024 B2). Required only when <see cref="Mode"/> is Enabled; never has a default.</summary>
+    public StripeBillingOptions Stripe { get; set; } = new();
+
     public List<AddOnOptions> AddOns { get; set; } = [];
 
     public ConnectivityBillingOptions Connectivity { get; set; } = new();
@@ -56,6 +59,9 @@ internal sealed class PlanOptions
     public string? Name { get; set; }
 
     public decimal MonthlyPrice { get; set; }
+
+    /// <summary>The processor's recurring Price id for this plan (Stripe <c>price_...</c>). Configuration, never a code constant.</summary>
+    public string? PriceId { get; set; }
 }
 
 internal sealed class AddOnOptions
@@ -65,6 +71,9 @@ internal sealed class AddOnOptions
     public string? Name { get; set; }
 
     public decimal MonthlyPrice { get; set; }
+
+    /// <summary>The processor's recurring Price id for this add-on.</summary>
+    public string? PriceId { get; set; }
 }
 
 internal sealed class ConnectivityBillingOptions
@@ -74,6 +83,39 @@ internal sealed class ConnectivityBillingOptions
 
     /// <summary>True when the connectivity charge is part of the base plan price rather than a separate line item.</summary>
     public bool Included { get; set; }
+
+    /// <summary>The processor's recurring Price id for the connectivity line item; required when <see cref="Included"/> is false.</summary>
+    public string? PriceId { get; set; }
+}
+
+/// <summary>
+/// <c>Billing:Stripe</c>. The secret key and the webhook signing secret are secrets: supply them through user-secrets, environment
+/// variables or a secret file, never appsettings.json. All redirect targets are configuration so a request can never choose where Stripe sends the browser.
+/// </summary>
+internal sealed class StripeBillingOptions
+{
+    public const int DefaultWebhookToleranceSeconds = 300;
+
+    /// <summary>The API key (<c>sk_test_...</c> in test mode, <c>sk_live_...</c> or a restricted <c>rk_...</c> key in production).</summary>
+    public string? SecretKey { get; set; }
+
+    /// <summary>The webhook endpoint signing secret (<c>whsec_...</c>).</summary>
+    public string? WebhookSecret { get; set; }
+
+    /// <summary>Where Checkout sends the browser after a successful payment.</summary>
+    public string? SuccessUrl { get; set; }
+
+    /// <summary>Where Checkout sends the browser when the user backs out.</summary>
+    public string? CancelUrl { get; set; }
+
+    /// <summary>Where the Customer Portal sends the browser when the user is done.</summary>
+    public string? PortalReturnUrl { get; set; }
+
+    /// <summary>How far a webhook timestamp may be from now before the delivery is refused as a replay.</summary>
+    public int WebhookToleranceSeconds { get; set; } = DefaultWebhookToleranceSeconds;
+
+    /// <summary>Hides both secrets so an options dump or a stray <c>ToString</c> in a log line cannot leak them.</summary>
+    public override string ToString() => "StripeBillingOptions { secrets redacted }";
 }
 
 internal sealed class LicenceBillingOptions
