@@ -15,6 +15,12 @@ internal static class MigrateCommand
     public static async Task<int> RunAsync(string[] args)
     {
         var builder = Host.CreateApplicationBuilder(args);
+        // ADR 0023 P3: an optional separate migration role (table owner / DDL) so the runtime role needs neither.
+        if (builder.Configuration.GetConnectionString("flowledger-migrator") is { Length: > 0 } migrator)
+        {
+            builder.Configuration["ConnectionStrings:flowledger"] = migrator;
+        }
+
         builder.Services.AddScoped<ITenantContext>(_ => UnscopedTenantContext.Instance);
         builder.Services.AddInfrastructure(builder.Configuration);
         builder.Services.AddDatabaseMigrationService();

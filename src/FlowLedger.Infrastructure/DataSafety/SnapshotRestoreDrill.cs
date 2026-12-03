@@ -112,8 +112,7 @@ internal static class SnapshotRestoreDrill
     {
         try
         {
-            await using var conn = new NpgsqlConnection(liveConnectionString);
-            await conn.OpenAsync(ct);
+            await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(liveConnectionString, "restore-drill", ct);
             var withLive = new List<DrillTableResult>(results.Count);
             foreach (var r in results)
             {
@@ -143,8 +142,7 @@ internal static class SnapshotRestoreDrill
         }
 
         var results = new List<DrillTableResult>();
-        await using var conn = new NpgsqlConnection(connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(connectionString, "restore-drill", ct);
         await using (var rep = new NpgsqlCommand("SET session_replication_role = replica", conn))
         {
             await rep.ExecuteNonQueryAsync(ct); // skip FK checks while loading; counts verify completeness
@@ -228,8 +226,7 @@ internal static class SnapshotRestoreDrill
     {
         await MigrateAsync(connectionString, manifest.AppliedMigrations is { Count: > 0 } applied ? applied[^1] : null, ct);
 
-        await using var conn = new NpgsqlConnection(connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(connectionString, "restore-drill", ct);
         var existing = new HashSet<string>(StringComparer.Ordinal);
         await using (var list = new NpgsqlCommand("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'", conn))
         await using (var r = await list.ExecuteReaderAsync(ct))

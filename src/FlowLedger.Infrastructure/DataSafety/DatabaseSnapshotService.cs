@@ -50,8 +50,7 @@ internal sealed class DatabaseSnapshotService
         while (Directory.Exists(dir)) { dir = Path.Combine(backupRoot, $"{prefix}-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{++attempt}"); }
         Directory.CreateDirectory(dir);
 
-        await using var conn = new NpgsqlConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(_connectionString, "snapshot", ct);
         await using var tx = await conn.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
 
         var tables = new List<string>();
@@ -242,8 +241,7 @@ internal sealed class DatabaseSnapshotService
     public async Task<IReadOnlyDictionary<string, long>> CountLiveRowsAsync(IEnumerable<string> tables, CancellationToken ct = default)
     {
         var result = new Dictionary<string, long>();
-        await using var conn = new NpgsqlConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(_connectionString, "snapshot", ct);
         foreach (var t in tables)
         {
             await using var cmd = new NpgsqlCommand($"SELECT count(*) FROM {Quote(t)}", conn);
