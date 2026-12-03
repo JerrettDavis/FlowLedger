@@ -157,6 +157,36 @@ static IResourceBuilder<T> WithMxConfig<T>(
     return resource;
 }
 
+// Forwards every non-empty value under one AppHost config section (user-secrets, env vars, appsettings) as the matching environment
+// variable (Billing:Stripe:SecretKey becomes Billing__Stripe__SecretKey). Used for the open-signup / tenant-protection sections (#311), so a new
+// key in those sections needs no AppHost change. Nothing is forwarded for a section the AppHost config does not define.
+static IResourceBuilder<T> WithConfigSection<T>(IResourceBuilder<T> resource, IConfiguration configuration, string section)
+    where T : IResourceWithEnvironment
+{
+    foreach (var child in configuration.GetSection(section).GetChildren())
+    {
+        resource = WithConfigNode(resource, child);
+    }
+
+    return resource;
+}
+
+static IResourceBuilder<T> WithConfigNode<T>(IResourceBuilder<T> resource, IConfigurationSection node)
+    where T : IResourceWithEnvironment
+{
+    if (!string.IsNullOrEmpty(node.Value))
+    {
+        resource = resource.WithEnvironment(node.Path.Replace(":", "__", StringComparison.Ordinal), node.Value);
+    }
+
+    foreach (var child in node.GetChildren())
+    {
+        resource = WithConfigNode(resource, child);
+    }
+
+    return resource;
+}
+
 // ── Raw provider payload archive ────────────────────────────────────────────
 // Real provider data is billable and irreplaceable, so the archive lives OUTSIDE the repo/bin
 // at a stable per-user path shared by api and worker. Override with FlowLedger:DataDir.
@@ -241,6 +271,75 @@ if (!string.IsNullOrWhiteSpace(signupMode) && !string.Equals(signupMode.Trim(), 
         {
             web.WithEnvironment($"Auth__Oidc__{key}", value);
         }
+    }
+}
+
+// ── Open-signup stack (#311): tenant directory, billing, tenant protection, setup wizard, account email ───────────────────────────
+// All of it is OFF unless the AppHost config says so; with none of these keys set nothing below forwards or creates anything.
+//   dotnet user-secrets set "TenantProtection:Directory" "true"          (creates the "directory" database next to the ledger, referenced by api + worker)
+//   dotnet user-secrets set "TenantProtection:DirectoryKeyFile" "C:\secrets\flowledger-directory.key"
+//   dotnet user-secrets set "Billing:Mode" "Enabled"                     (forwarded to api AND web: both read it)
+// Sections forwarded as-is (the key names are the ones the code reads): TenantProtection, TenantEncryption, Setup, Billing (api; Billing:Mode also web),
+// Email:Smtp and Signup:Captcha/Throttle (web). Secret values stay in AppHost user-secrets; prefer the *File keys (PasswordFile, DirectoryKeyFile, KekFile).
+var directoryOn = string.Equals(builder.Configuration["TenantProtection:Directory"], "true", StringComparison.OrdinalIgnoreCase);
+foreach (var svc in new IResourceBuilder<IResourceWithEnvironment>[] { api, worker })
+{
+    WithConfigSection(svc, builder.Configuration, "TenantProtection");
+    WithConfigSection(svc, builder.Configuration, "TenantEncryption");
+    WithConfigSection(svc, builder.Configuration, "Setup");
+}
+
+WithConfigSection(web, builder.Configuration, "Setup");
+WithConfigSection(web, builder.Configuration, "TenantProtection");
+WithConfigSection(api, builder.Configuration, "Billing");
+if (!string.IsNullOrEmpty(builder.Configuration["Billing:Mode"]))
+{
+    web.WithEnvironment("Billing__Mode", builder.Configuration["Billing:Mode"]!);
+}
+
+if (!string.IsNullOrWhiteSpace(signupMode) && !string.Equals(signupMode.Trim(), "Closed", StringComparison.OrdinalIgnoreCase))
+{
+    WithConfigSection(web, builder.Configuration, "Email:Smtp");
+    WithConfigSection(web, builder.Configuration, "Signup:Captcha");
+    WithConfigSection(web, builder.Configuration, "Signup:Throttle");
+}
+
+// The directory database (its own database; a leaked ledger connection cannot be joined to identities). An explicit
+// FlowLedger:ConnectionStrings:directory in the AppHost config wins, which is how a separate directory ROLE is wired (Aspire's container has one superuser).
+if (directoryOn && string.IsNullOrEmpty(builder.Configuration["FlowLedger:ConnectionStrings:directory"]))
+{
+    var directoryDb = postgresServer.AddDatabase("directory", builder.Configuration["FlowLedger:DirectoryDatabaseName"] ?? "flowledger_directory");
+    foreach (var svc in new IResourceBuilder<IResourceWithEnvironment>[] { api, worker })
+    {
+        svc.WithReference(directoryDb);
+    }
+
+    api.WaitFor(directoryDb);
+    worker.WaitFor(directoryDb);
+}
+
+// Explicit connection strings (AppHost user-secrets under FlowLedger:ConnectionStrings:<name>, never the ambient ConnectionStrings), so each role gets its own credentials (ADR 0022/0023): the NOBYPASSRLS runtime role as
+// "flowledger", the migration role "flowledger-migrator", "flowledger-migrator-shard-<name>", every ledger shard "flowledger-shard-<name>", the
+// directory, and the identity store (web only). Role creation is the operator's (deploy/open-signup/init-db.sh creates them in a compose Postgres).
+foreach (var entry in builder.Configuration.GetSection("FlowLedger:ConnectionStrings").GetChildren())
+{
+    if (string.IsNullOrWhiteSpace(entry.Value))
+    {
+        continue;
+    }
+
+    var name = entry.Key;
+    var ledgerSide = name is "flowledger" or "directory"
+        || name.StartsWith("flowledger-migrator", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("flowledger-shard-", StringComparison.OrdinalIgnoreCase);
+    if (ledgerSide)
+    {
+        api.WithEnvironment($"ConnectionStrings__{name}", entry.Value);
+        worker.WithEnvironment($"ConnectionStrings__{name}", entry.Value);
+    }
+    else if (name is "identity")
+    {
+        web.WithEnvironment($"ConnectionStrings__{name}", entry.Value);
     }
 }
 
