@@ -1,0 +1,171 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using FlowLedger.Domain.Aggregates;
+using FlowLedger.Domain.ValueObjects;
+using FlowLedger.Infrastructure.Persistence.Entities;
+using FlowLedger.SharedKernel.Encryption;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
+
+namespace FlowLedger.Infrastructure.Encryption.Columns;
+
+/// <summary>
+/// One column that ADR 0023 P4 stores as an envelope (<c>e1:{dekVersion}:base64</c>) when <c>TenantProtection:ColumnEncryption</c> is on.
+/// <see cref="Table"/> and <see cref="Column"/> are the database names; they are the AAD table/column, so renaming either re-keys the data.
+/// </summary>
+internal sealed record EncryptedColumn(Type Entity, string Property, string Table, string Column);
+
+/// <summary>
+/// The single list of encrypted columns (the "encrypt" rows of <c>docs/security/column-encryption-inventory.md</c>; a test keeps the two in step).
+/// A column belongs here only when no SQL query filters, sorts, groups, aggregates or projects it: those reads would see ciphertext.
+/// </summary>
+internal static class EncryptedColumnCatalog
+{
+    public static IReadOnlyList<EncryptedColumn> All { get; } =
+    [
+        new(typeof(Account), nameof(Account.Name), "accounts", "name"),
+        new(typeof(Asset), nameof(Asset.SerialNumber), "assets", "serial_number"),
+        new(typeof(Asset), nameof(Asset.Notes), "assets", "notes"),
+        new(typeof(RecurringFlow), nameof(RecurringFlow.Counterparty), "recurring_flows", "counterparty"),
+        new(typeof(SheetBillRecord), nameof(SheetBillRecord.Payer), "sheet_bills", "payer"),
+        new(typeof(SheetBillRecord), nameof(SheetBillRecord.Service), "sheet_bills", "service"),
+        new(typeof(SheetBillRecord), nameof(SheetBillRecord.AccountRef), "sheet_bills", "account_ref"),
+        new(typeof(SheetBillRecord), nameof(SheetBillRecord.MatchText), "sheet_bills", "match_text"),
+    ];
+
+    /// <summary>
+    /// Column length that holds an envelope of up to <paramref name="plainLength"/> characters: UTF-8 takes at most 3 bytes per UTF-16 unit,
+    /// plus 12 nonce and 16 tag bytes, base64 (4/3) and the <c>e1:{version}:</c> prefix. The column is widened by this much so a sealed value always fits.
+    /// </summary>
+    public static int SealedLength(int plainLength) => (plainLength * 4) + 64;
+
+    /// <summary>The catalog entries of one entity type.</summary>
+    public static IEnumerable<EncryptedColumn> For(Type entity) => All.Where(c => c.Entity == entity);
+
+    public static bool IsEncrypted(Type? entity, string property) =>
+        entity is not null && All.Any(c => c.Property == property && c.Entity.IsAssignableFrom(entity));
+
+    public static EncryptedColumn? Find(Type? entity, string property) =>
+        entity is null ? null : All.FirstOrDefault(c => c.Property == property && c.Entity.IsAssignableFrom(entity));
+}
+
+/// <summary>One encrypted property of an entity type, resolved against the EF model.</summary>
+internal sealed record ColumnPlan(IProperty Property, string Column);
+
+/// <summary>How to build the <see cref="EncryptionContext"/> of one entity type's rows: owning tenant, table, and the row id (its primary key minus the tenant).</summary>
+internal sealed class EntityEncryptionPlan(string table, IReadOnlyList<ColumnPlan> columns, IProperty tenant, IReadOnlyList<IProperty> keys)
+{
+    public string Table { get; } = table;
+
+    public IReadOnlyList<ColumnPlan> Columns { get; } = columns;
+
+    public IProperty Tenant { get; } = tenant;
+
+    public IReadOnlyList<IProperty> Keys { get; } = keys;
+
+    /// <summary>Context for a materialized instance (read from the object, not from the change tracker).</summary>
+    public EncryptionContext ContextOf(object instance, string column) =>
+        new(TenantOf(PropertyAccess.Get(Tenant, instance)), Table, column, RowId(Keys.Select(k => PropertyAccess.Get(k, instance))));
+
+    /// <summary>Context for a tracked entry.</summary>
+    public EncryptionContext ContextOf(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, string column) =>
+        new(TenantOf(entry.Property(Tenant.Name).CurrentValue), Table, column, RowId(Keys.Select(k => RequirePermanent(entry, k))));
+
+    /// <summary>Row id text: key values in key order, Guids in "D" format, joined with '|'. The backfill uses the same form.</summary>
+    public static string RowId(IEnumerable<object?> keyValues) => string.Join('|', keyValues.Select(Format));
+
+    private static object? RequirePermanent(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, IProperty key)
+    {
+        var p = entry.Property(key.Name);
+        return p.IsTemporary
+            ? throw new InvalidOperationException($"{entry.Metadata.ClrType.Name}.{key.Name} is database generated; an encrypted row needs a client-assigned key to bind its AAD.")
+            : p.CurrentValue;
+    }
+
+    private static string Format(object? value) => value switch
+    {
+        null => string.Empty,
+        Guid g => g.ToString("D"),
+        IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        _ => value.ToString() ?? string.Empty,
+    };
+
+    private static Guid TenantOf(object? value) => value switch
+    {
+        Guid g => g,
+        TenantId t => t.Value,
+        _ => throw new InvalidOperationException("The owning tenant of an encrypted row could not be read."),
+    };
+}
+
+/// <summary>Resolves (and caches) <see cref="EntityEncryptionPlan"/> per EF entity type; null for types with no encrypted column.</summary>
+internal sealed class EncryptionPlans
+{
+    private readonly ConcurrentDictionary<IEntityType, EntityEncryptionPlan?> _plans = new();
+
+    public EntityEncryptionPlan? For(IEntityType entityType) => _plans.GetOrAdd(entityType, Build);
+
+    private static EntityEncryptionPlan? Build(IEntityType entityType)
+    {
+        var wanted = EncryptedColumnCatalog.For(entityType.ClrType).ToList();
+        if (wanted.Count == 0)
+        {
+            return null;
+        }
+
+        var table = entityType.GetTableName() ?? throw new InvalidOperationException($"{entityType.ClrType.Name} is not mapped to a table.");
+        var tenant = entityType.FindProperty("TenantId") ?? throw new InvalidOperationException($"{entityType.ClrType.Name} has no TenantId; it cannot hold encrypted columns.");
+        var key = entityType.FindPrimaryKey() ?? throw new InvalidOperationException($"{entityType.ClrType.Name} has no primary key.");
+        var keys = key.Properties.Where(p => p.Name != "TenantId").ToList();
+        var columns = new List<ColumnPlan>();
+        foreach (var c in wanted)
+        {
+            var property = entityType.FindProperty(c.Property)
+                ?? throw new InvalidOperationException($"Encrypted column {c.Table}.{c.Column}: {entityType.ClrType.Name}.{c.Property} is not in the EF model.");
+            var mapped = property.GetColumnName();
+            if (!string.Equals(table, c.Table, StringComparison.Ordinal) || !string.Equals(mapped, c.Column, StringComparison.Ordinal) || property.ClrType != typeof(string))
+            {
+                throw new InvalidOperationException($"Encrypted column catalog entry {c.Table}.{c.Column} does not match the model ({table}.{mapped}, {property.ClrType.Name}).");
+            }
+
+            columns.Add(new ColumnPlan(property, c.Column));
+        }
+
+        return new EntityEncryptionPlan(table, columns, tenant, keys);
+    }
+}
+
+/// <summary>Reads and writes mapped members on an instance the way EF does (backing field first), without a change-tracker entry.</summary>
+internal static class PropertyAccess
+{
+    public static object? Get(IPropertyBase property, object instance)
+    {
+        if (property.PropertyInfo is { } p && p.GetMethod is not null)
+        {
+            return p.GetValue(instance);
+        }
+
+        if (property.FieldInfo is { } f)
+        {
+            return f.GetValue(instance);
+        }
+
+        throw new InvalidOperationException($"{property.DeclaringType.DisplayName()}.{property.Name} has no readable CLR member (shadow property).");
+    }
+
+    public static void Set(IPropertyBase property, object instance, object? value)
+    {
+        if (property.FieldInfo is { } f)
+        {
+            f.SetValue(instance, value);
+        }
+        else if (property.PropertyInfo is { } p && p.SetMethod is not null)
+        {
+            p.SetValue(instance, value);
+        }
+        else
+        {
+            throw new InvalidOperationException($"{property.DeclaringType.DisplayName()}.{property.Name} cannot be written (no backing field or setter).");
+        }
+    }
+}

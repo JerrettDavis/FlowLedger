@@ -20,6 +20,13 @@ if (args.Contains(DirectoryPopulateCommand.Flag))
     return;
 }
 
+// One-shot column encryption backfill / verify (`--column-encryption-backfill [--dry-run]`, `--column-encryption-verify`, ADR 0023 P4).
+if (args.Contains(ColumnEncryptionCommand.BackfillFlag) || args.Contains(ColumnEncryptionCommand.VerifyFlag))
+{
+    Environment.ExitCode = await ColumnEncryptionCommand.RunAsync(args);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Local override file (gitignored, optional): an appsettings.{env}.local.json escape hatch for secrets

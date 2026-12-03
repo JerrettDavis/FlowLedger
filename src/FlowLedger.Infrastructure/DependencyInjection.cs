@@ -44,6 +44,7 @@ public static partial class DependencyInjection
         FlowLedger.Infrastructure.Encryption.TenantEncryptionRegistration.AddTenantEncryption(services, configuration); // ADR 0023 P1; no-op while TenantEncryption:Enabled is false
 
         FlowLedger.Infrastructure.TenantDirectory.TenantDirectoryRegistration.AddTenantDirectory(services, configuration); // ADR 0023 P2; no-op while TenantProtection:Directory is false
+        FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.AddColumnEncryption(services, configuration); // ADR 0023 P4; no-op while TenantProtection:ColumnEncryption is false
 
         return services;
     }
@@ -122,11 +123,19 @@ public static partial class DependencyInjection
             services.AddSingleton<FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor>();
         }
 
+        // ADR 0023 P4: per-column envelope encryption of the catalog columns. Off by default; with the flag off no interceptor is added.
+        var columnEncryption = FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.IsEnabled(configuration);
+
         services.AddDbContext<FlowLedgerDbContext>((serviceProvider, options) =>
         {
             if (rowLevelSecurity)
             {
                 options.AddInterceptors(serviceProvider.GetRequiredService<FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor>());
+            }
+
+            if (columnEncryption)
+            {
+                FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.AddColumnEncryption(options, serviceProvider);
             }
 
             options.UseNpgsql(serviceProvider.GetRequiredService<Npgsql.NpgsqlDataSource>(), npgsql =>

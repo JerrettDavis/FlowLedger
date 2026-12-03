@@ -1,0 +1,281 @@
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using FlowLedger.SharedKernel.Encryption;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
+namespace FlowLedger.Infrastructure.Encryption.Columns;
+
+/// <summary>
+/// ADR 0023 P4 write side. A value converter cannot see the row, and the AAD binds tenant + table + column + row id, so the encryption
+/// happens here instead: just before EF builds the commands, every Added/Modified encrypted property of a tracked entity is swapped for
+/// its envelope; once the save finishes (or fails) the plaintext is put back on the entity and in its original-values snapshot, so
+/// callers and later change detection only ever see plaintext and a load-then-save with no edit issues no UPDATE.
+/// </summary>
+internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans) : SaveChangesInterceptor
+{
+    private sealed record Swap(EntityEntry Entry, string Property, string Plain);
+
+    private readonly ConditionalWeakTable<DbContext, List<Swap>> _swaps = new();
+
+    public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
+    {
+        Seal(eventData.Context);
+        return result;
+    }
+
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        Seal(eventData.Context);
+        return ValueTask.FromResult(result);
+    }
+
+    public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
+    {
+        Restore(eventData.Context, saved: true);
+        return result;
+    }
+
+    public override ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+    {
+        Restore(eventData.Context, saved: true);
+        return ValueTask.FromResult(result);
+    }
+
+    public override void SaveChangesFailed(DbContextErrorEventData eventData) => Restore(eventData.Context, saved: false);
+
+    public override Task SaveChangesFailedAsync(DbContextErrorEventData eventData, CancellationToken cancellationToken = default)
+    {
+        Restore(eventData.Context, saved: false);
+        return Task.CompletedTask;
+    }
+
+    public override void SaveChangesCanceled(DbContextEventData eventData) => Restore(eventData.Context, saved: false);
+
+    public override Task SaveChangesCanceledAsync(DbContextEventData eventData, CancellationToken cancellationToken = default)
+    {
+        Restore(eventData.Context, saved: false);
+        return Task.CompletedTask;
+    }
+
+    private void Seal(DbContext? context)
+    {
+        if (context is null)
+        {
+            return;
+        }
+
+        // An execution-strategy retry (or a failure path that skipped the hook) re-enters here still holding swapped values: put the plaintext back first.
+        Restore(context, saved: false);
+        var swaps = new List<Swap>();
+        foreach (var entry in context.ChangeTracker.Entries().ToList())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified) || plans.For(entry.Metadata) is not { } plan)
+            {
+                continue;
+            }
+
+            foreach (var column in plan.Columns)
+            {
+                var property = entry.Property(column.Property.Name);
+                if (entry.State == EntityState.Modified && !property.IsModified)
+                {
+                    continue; // unchanged columns are not part of the UPDATE, so a legacy-plaintext value stays as it is until its row is rewritten
+                }
+
+                if (property.CurrentValue is not string plain)
+                {
+                    continue;
+                }
+
+                var where = plan.ContextOf(entry, column.Column);
+                plain = Unwrapped(plain, where);
+                property.CurrentValue = cipher.Encrypt(plain, where);
+                swaps.Add(new Swap(entry, column.Property.Name, plain));
+            }
+        }
+
+        if (swaps.Count > 0)
+        {
+            _swaps.AddOrUpdate(context, swaps);
+        }
+    }
+
+    /// <summary>Defence in depth: if something copied a stored envelope into the entity (bypassing materialization), save the text it holds, never the envelope sealed a second time.</summary>
+    private string Unwrapped(string value, EncryptionContext context)
+    {
+        if (!cipher.IsEnvelope(value))
+        {
+            return value;
+        }
+
+        try
+        {
+            return cipher.Decrypt(value, context);
+        }
+        catch (EnvelopeDecryptionException)
+        {
+            return value; // genuinely user text that merely starts like an envelope
+        }
+    }
+
+    private void Restore(DbContext? context, bool saved)
+    {
+        if (context is null || !_swaps.TryGetValue(context, out var swaps))
+        {
+            return;
+        }
+
+        _swaps.Remove(context);
+        foreach (var swap in swaps)
+        {
+            if (swap.Entry.State == EntityState.Detached)
+            {
+                continue; // a failed save may have detached it; nothing is tracking the entity any more
+            }
+
+            var property = swap.Entry.Property(swap.Property);
+            property.CurrentValue = swap.Plain;
+            if (saved && swap.Entry.State == EntityState.Unchanged)
+            {
+                property.OriginalValue = swap.Plain;
+                property.IsModified = false;
+            }
+        }
+    }
+}
+
+/// <summary>
+/// ADR 0023 P4 read side: right after EF has populated an entity it opens the encrypted columns under that row's own tenant, table,
+/// column and key. The entity (and EF's snapshot of it) then holds plaintext. A value that is not an envelope is accepted as legacy
+/// plaintext only while <paramref name="allowLegacyPlaintext"/> is on (the backfill window); an envelope that does not authenticate,
+/// for example one moved to another tenant or row, throws <see cref="EnvelopeDecryptionException"/> and never yields data.
+/// </summary>
+internal sealed class ColumnDecryptionMaterializationInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans, bool allowLegacyPlaintext) : IMaterializationInterceptor
+{
+    public object InitializedInstance(MaterializationInterceptionData materializationData, object instance)
+    {
+        if (plans.For(materializationData.EntityType) is not { } plan)
+        {
+            return instance;
+        }
+
+        foreach (var column in plan.Columns)
+        {
+            if (PropertyAccess.Get(column.Property, instance) is not string stored)
+            {
+                continue;
+            }
+
+            if (allowLegacyPlaintext && !cipher.IsEnvelope(stored))
+            {
+                continue;
+            }
+
+            PropertyAccess.Set(column.Property, instance, cipher.Decrypt(stored, plan.ContextOf(instance, column.Column)));
+        }
+
+        return instance;
+    }
+}
+
+/// <summary>
+/// ADR 0023 P4 query guard. An encrypted column holds ciphertext in SQL, so a filter, sort, group, aggregate, join key or projection of
+/// it would silently compare or return envelopes. This fails the query before translation instead. A null check (<c>x.Col == null</c>) is
+/// allowed: it does not look at the content. Reading the entity and using the value in memory is the supported route.
+/// </summary>
+internal sealed class EncryptedColumnQueryGuard : IQueryExpressionInterceptor
+{
+#pragma warning disable CA1822 // interface implementation
+    public Expression ProcessingQueryExpression(Expression queryExpression, QueryExpressionEventData eventData)
+    {
+        new Visitor().Visit(queryExpression);
+        return queryExpression;
+    }
+#pragma warning restore CA1822
+
+    private sealed class Visitor : ExpressionVisitor
+    {
+        protected override Expression VisitBinary(BinaryExpression node)
+        {
+            if (node.NodeType is ExpressionType.Equal or ExpressionType.NotEqual)
+            {
+                if (IsEncryptedAccess(node.Left) && IsNullConstant(node.Right))
+                {
+                    return node;
+                }
+
+                if (IsEncryptedAccess(node.Right) && IsNullConstant(node.Left))
+                {
+                    return node;
+                }
+            }
+
+            return base.VisitBinary(node);
+        }
+
+        protected override Expression VisitMember(MemberExpression node)
+        {
+            if (node.Member is PropertyInfo or FieldInfo && EncryptedColumnCatalog.Find(node.Expression?.Type, node.Member.Name) is { } column)
+            {
+                throw Reject(column);
+            }
+
+            return base.VisitMember(node);
+        }
+
+        protected override Expression VisitMethodCall(MethodCallExpression node)
+        {
+            // EF.Property<T>(entity, "Name")
+            if (node.Method.DeclaringType == typeof(EF) && node.Method.Name == nameof(EF.Property) && node.Arguments is [var entity, ConstantExpression { Value: string name }]
+                && EncryptedColumnCatalog.Find(entity.Type, name) is { } column)
+            {
+                throw Reject(column);
+            }
+
+            return base.VisitMethodCall(node);
+        }
+
+        private static bool IsEncryptedAccess(Expression e) => e switch
+        {
+            MemberExpression m when m.Member is PropertyInfo or FieldInfo => EncryptedColumnCatalog.IsEncrypted(m.Expression?.Type, m.Member.Name),
+            MethodCallExpression { Method.Name: nameof(EF.Property), Arguments: [var entity, ConstantExpression { Value: string name }] } call
+                when call.Method.DeclaringType == typeof(EF) => EncryptedColumnCatalog.IsEncrypted(entity.Type, name),
+            UnaryExpression { NodeType: ExpressionType.Convert } u => IsEncryptedAccess(u.Operand),
+            _ => false,
+        };
+
+        private static bool IsNullConstant(Expression e) => e switch
+        {
+            ConstantExpression { Value: null } => true,
+            UnaryExpression { NodeType: ExpressionType.Convert, Operand: var inner } => IsNullConstant(inner),
+            _ => false,
+        };
+
+        private static InvalidOperationException Reject(EncryptedColumn column) =>
+            new($"Column {column.Table}.{column.Column} is encrypted (ADR 0023 P4) and cannot be used in a query expression (filter, sort, group, aggregate or projection). "
+                + "Load the entity and use the value in memory, or leave the column out of the encrypted catalog.");
+    }
+}
+
+/// <summary>The three interceptors of column encryption, built together so they share one plan cache.</summary>
+internal sealed class ColumnEncryptionInterceptors
+{
+    public ColumnEncryptionInterceptors(IEnvelopeCipher cipher, bool allowLegacyPlaintext)
+    {
+        var plans = new EncryptionPlans();
+        Save = new ColumnEncryptionSaveInterceptor(cipher, plans);
+        Materialize = new ColumnDecryptionMaterializationInterceptor(cipher, plans, allowLegacyPlaintext);
+        Guard = new EncryptedColumnQueryGuard();
+    }
+
+    public ColumnEncryptionSaveInterceptor Save { get; }
+
+    public ColumnDecryptionMaterializationInterceptor Materialize { get; }
+
+    public EncryptedColumnQueryGuard Guard { get; }
+
+    public IInterceptor[] All => [Save, Materialize, Guard];
+}

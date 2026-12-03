@@ -31,7 +31,7 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
 
         builder.Property(a => a.Name)
             .HasColumnName("name")
-            .HasMaxLength(200)
+            .HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(200))
             .IsRequired();
 
         builder.Property(a => a.AccountType)

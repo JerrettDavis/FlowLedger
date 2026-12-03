@@ -15,7 +15,7 @@ internal sealed class SheetBillRecordConfiguration : IEntityTypeConfiguration<Sh
         builder.Property(r => r.Section).HasColumnName("section").HasMaxLength(100).IsRequired();
         builder.Property(r => r.SortOrder).HasColumnName("sort_order").IsRequired();
         builder.Property(r => r.Name).HasColumnName("name").HasMaxLength(200).IsRequired();
-        builder.Property(r => r.Payer).HasColumnName("payer").HasMaxLength(100);
+        builder.Property(r => r.Payer).HasColumnName("payer").HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(100));
         builder.Property(r => r.IsDebt).HasColumnName("is_debt");
         builder.Property(r => r.IsPerpetual).HasColumnName("is_perpetual");
         builder.Property(r => r.IsOptional).HasColumnName("is_optional");
@@ -24,9 +24,9 @@ internal sealed class SheetBillRecordConfiguration : IEntityTypeConfiguration<Sh
         builder.Property(r => r.DueDay).HasColumnName("due_day");
         builder.Property(r => r.Estimated).HasColumnName("estimated").HasColumnType("numeric(19,4)");
         builder.Property(r => r.Actual).HasColumnName("actual").HasColumnType("numeric(19,4)");
-        builder.Property(r => r.Service).HasColumnName("service").HasMaxLength(300);
-        builder.Property(r => r.AccountRef).HasColumnName("account_ref").HasMaxLength(300);
-        builder.Property(r => r.MatchText).HasColumnName("match_text").HasMaxLength(300);
+        builder.Property(r => r.Service).HasColumnName("service").HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(300));
+        builder.Property(r => r.AccountRef).HasColumnName("account_ref").HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(300));
+        builder.Property(r => r.MatchText).HasColumnName("match_text").HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(300));
         builder.Property(r => r.IsActive).HasColumnName("is_active").HasDefaultValue(true);
         builder.Property(r => r.Frequency).HasColumnName("frequency").HasMaxLength(20).IsRequired().HasDefaultValue("Monthly");
         builder.Property(r => r.IntervalWeeks).HasColumnName("interval_weeks");
