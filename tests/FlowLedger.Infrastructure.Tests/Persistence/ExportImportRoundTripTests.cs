@@ -1,8 +1,10 @@
 using FlowLedger.Domain.Aggregates;
 using FlowLedger.Domain.ValueObjects;
 using FlowLedger.Infrastructure.DataSafety;
+using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.Infrastructure.Tests.Helpers;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
 namespace FlowLedger.Infrastructure.Tests.Persistence;
@@ -64,6 +66,16 @@ public sealed class ExportImportRoundTripTests : IAsyncLifetime
 
         result.Ok.Should().BeTrue(string.Join("; ", result.Problems));
         result.Tables.Single(t => t.Table == "accounts").RestoredRows.Should().Be(2);
+
+        if (ColumnEncryptionRig.FromEnvironment() is { } rig)
+        {
+            // Column encryption is on suite-wide: the restored row holds an envelope, so read it back through EF with the same keys.
+            var options = new DbContextOptionsBuilder<FlowLedgerDbContext>().UseNpgsql(target);
+            rig.Apply(options);
+            await using var restored = new FlowLedgerDbContext(options.Options, new NoOpDomainEventDispatcher(), UnscopedTenantContext.Instance);
+            (await restored.Accounts.ToListAsync()).Count(a => a.Name.StartsWith("Savings", StringComparison.Ordinal) && a.Name.Contains('"', StringComparison.Ordinal) && a.Name.Contains('\n', StringComparison.Ordinal)).Should().Be(1);
+            return;
+        }
 
         await using var conn = new NpgsqlConnection(target);
         await conn.OpenAsync();

@@ -88,6 +88,7 @@ public sealed class IntegrationTestFixture : IAsyncLifetime
             // Same as AddInfrastructure: a retrying execution strategy forbids bare user transactions (#143).
             npgsql.EnableRetryOnFailure(maxRetryCount: 5);
         });
+        ColumnEncryptionRig.FromEnvironment()?.Apply(optionsBuilder);
 
         return new FlowLedgerDbContext(optionsBuilder.Options, new NoOpDomainEventDispatcher(), (ITenantContext?)tenantContext ?? UnscopedTenantContext.Instance);
     }
@@ -104,6 +105,7 @@ public sealed class IntegrationTestFixture : IAsyncLifetime
             {
                 npgsql.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name);
             });
+        ColumnEncryptionRig.FromEnvironment()?.Apply(optionsBuilder);
 
         return new FlowLedgerDbContext(
             optionsBuilder.Options,
