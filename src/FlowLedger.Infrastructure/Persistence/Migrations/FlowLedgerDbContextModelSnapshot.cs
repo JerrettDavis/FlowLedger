@@ -39,8 +39,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("ExternalAccountRef")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(2064)
+                        .HasColumnType("character varying(2064)")
                         .HasColumnName("external_account_ref");
 
                     b.Property<bool>("HideTransactions")
@@ -74,8 +74,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
+                        .HasMaxLength(864)
+                        .HasColumnType("character varying(864)")
                         .HasColumnName("name");
 
                     b.Property<uint>("RowVersion")
@@ -158,8 +158,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("name");
 
                     b.Property<string>("Notes")
-                        .HasMaxLength(4000)
-                        .HasColumnType("character varying(4000)")
+                        .HasMaxLength(16064)
+                        .HasColumnType("character varying(16064)")
                         .HasColumnName("notes");
 
                     b.Property<DateOnly?>("PurchaseDate")
@@ -171,8 +171,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("salvage_value");
 
                     b.Property<string>("SerialNumber")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
+                        .HasMaxLength(864)
+                        .HasColumnType("character varying(864)")
                         .HasColumnName("serial_number");
 
                     b.Property<Guid>("TenantId")
@@ -268,8 +268,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("category_id");
 
                     b.Property<string>("Counterparty")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
+                        .HasMaxLength(1264)
+                        .HasColumnType("character varying(1264)")
                         .HasColumnName("counterparty");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -1592,8 +1592,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("id");
 
                     b.Property<string>("AccountRef")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
+                        .HasMaxLength(1264)
+                        .HasColumnType("character varying(1264)")
                         .HasColumnName("account_ref");
 
                     b.Property<decimal?>("Actual")
@@ -1655,8 +1655,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("is_perpetual");
 
                     b.Property<string>("MatchText")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
+                        .HasMaxLength(1264)
+                        .HasColumnType("character varying(1264)")
                         .HasColumnName("match_text");
 
                     b.Property<string>("Name")
@@ -1666,8 +1666,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("name");
 
                     b.Property<string>("Payer")
-                        .HasMaxLength(100)
-                        .HasColumnType("character varying(100)")
+                        .HasMaxLength(464)
+                        .HasColumnType("character varying(464)")
                         .HasColumnName("payer");
 
                     b.Property<int?>("SecondDueDay")
@@ -1681,8 +1681,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("section");
 
                     b.Property<string>("Service")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
+                        .HasMaxLength(1264)
+                        .HasColumnType("character varying(1264)")
                         .HasColumnName("service");
 
                     b.Property<int>("SortOrder")

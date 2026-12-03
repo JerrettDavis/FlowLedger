@@ -64,6 +64,7 @@ public sealed class NoRuntimeSchemaTests
             ["FlowLedger.Infrastructure/Persistence/DatabaseDataSource.cs"] = "builds the one shared, bounded NpgsqlDataSource (#180)",
             ["FlowLedger.Infrastructure/Persistence/HostDb.cs"] = "hands that data source to the host-wide EF contexts",
             ["FlowLedger.Infrastructure/DependencyInjection.cs"] = "registers the shared NpgsqlDataSource",
+            ["FlowLedger.Infrastructure/Encryption/Columns/ColumnEncryptionBackfill.cs"] = "ADR 0023 P4: the online column-encryption backfill and verify run keyset batches against whole tables, unscoped, with a compare-and-swap UPDATE",
             ["FlowLedger.Infrastructure/Persistence/Rls/RlsSession.cs"] = "ADR 0023 P3: sets the row-level-security session settings and opens the explicit unscoped raw connection",
         };
 

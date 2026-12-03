@@ -70,7 +70,7 @@ public sealed class HostLayerDependencyTests
     }
 
     /// <summary>
-    /// Non-endpoint Api types that use Infrastructure. Program, MigrateCommand and DirectoryPopulateCommand are the composition root; the other two are
+    /// Non-endpoint Api types that use Infrastructure. Program, MigrateCommand, DirectoryPopulateCommand and ColumnEncryptionCommand are the composition root; the other two are
     /// known debt (the audit sink and the on-demand sync job should sit behind Application ports).
     /// </summary>
     private static readonly HashSet<string> ApiHostInfrastructureAllowlist = new(StringComparer.Ordinal)
@@ -78,6 +78,7 @@ public sealed class HostLayerDependencyTests
         "Program",
         "FlowLedger.Api.MigrateCommand",
         "FlowLedger.Api.DirectoryPopulateCommand",
+        "FlowLedger.Api.ColumnEncryptionCommand",
         "FlowLedger.Api.Middleware.AuditMiddleware",
         "FlowLedger.Api.Jobs.OnDemandSyncJob",
     };

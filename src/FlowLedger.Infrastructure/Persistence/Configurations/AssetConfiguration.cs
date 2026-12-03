@@ -38,8 +38,8 @@ internal sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
         builder.Property(a => a.Category).HasColumnName("category").HasConversion<string>().HasMaxLength(50).IsRequired();
         builder.Property(a => a.Manufacturer).HasColumnName("manufacturer").HasMaxLength(200);
         builder.Property(a => a.Model).HasColumnName("model").HasMaxLength(200);
-        builder.Property(a => a.SerialNumber).HasColumnName("serial_number").HasMaxLength(200);
-        builder.Property(a => a.Notes).HasColumnName("notes").HasMaxLength(4000);
+        builder.Property(a => a.SerialNumber).HasColumnName("serial_number").HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(200));
+        builder.Property(a => a.Notes).HasColumnName("notes").HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(4000));
         builder.Property(a => a.PurchaseDate).HasColumnName("purchase_date");
 
         builder.OwnsOne(a => a.CurrentValue, money =>

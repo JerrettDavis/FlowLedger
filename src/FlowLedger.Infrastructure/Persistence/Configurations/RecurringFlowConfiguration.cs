@@ -106,7 +106,7 @@ internal sealed class RecurringFlowConfiguration : IEntityTypeConfiguration<Recu
 
         builder.Property(rf => rf.Counterparty)
             .HasColumnName("counterparty")
-            .HasMaxLength(300);
+            .HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(300));
 
         builder.Property(rf => rf.IsActive)
             .HasColumnName("is_active")

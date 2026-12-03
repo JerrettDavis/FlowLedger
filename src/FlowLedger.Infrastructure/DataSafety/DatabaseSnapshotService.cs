@@ -43,7 +43,8 @@ internal sealed class DatabaseSnapshotService
     /// child tables reached through a foreign key (for example transaction splits). Tables with no tenant data are skipped. The manifest records the
     /// tenant, and <see cref="SnapshotImport"/> refuses such a bundle (it is for portability and review, not restore).</param>
     public async Task<(string Directory, SnapshotManifest Manifest)> CreateAsync(
-        string backupRoot, string reason, string prefix = "snapshot", CancellationToken ct = default, Guid? tenantId = null)
+        string backupRoot, string reason, string prefix = "snapshot", CancellationToken ct = default, Guid? tenantId = null,
+        FlowLedger.Infrastructure.Encryption.Columns.ColumnExportDecryptor? decryptor = null)
     {
         var dir = Path.Combine(backupRoot, $"{prefix}-{DateTime.UtcNow:yyyyMMdd-HHmmss}");
         var attempt = 1;
@@ -110,6 +111,12 @@ internal sealed class DatabaseSnapshotService
                 {
                     await w.WriteAsync(buf.AsMemory(0, n), ct);
                 }
+            }
+
+            if (tenantId is not null && decryptor is not null)
+            {
+                // ADR 0023 P4: a tenant export is for the user, so encrypted columns are written as plaintext. Whole-database snapshots stay ciphertext.
+                await decryptor.DecryptAsync(table, file, ct);
             }
 
             var (rows, sha, bytes) = await InspectAsync(file, ct);

@@ -101,8 +101,20 @@ internal static partial class DestructiveMigrationGuard
             return true;
         }
 
-        return old.ColumnType is not null && a.ColumnType is not null
-            && !string.Equals(old.ColumnType, a.ColumnType, StringComparison.OrdinalIgnoreCase);
+        if (old.ColumnType is not null && a.ColumnType is not null && !string.Equals(old.ColumnType, a.ColumnType, StringComparison.OrdinalIgnoreCase))
+        {
+            // varchar(n) -> varchar(m) with m >= n (checked above) is a widening: same base type, nothing can be lost.
+            return !(old.MaxLength is not null && a.MaxLength is not null
+                && string.Equals(WithoutLength(old.ColumnType), WithoutLength(a.ColumnType), StringComparison.OrdinalIgnoreCase));
+        }
+
+        return false;
+    }
+
+    private static string WithoutLength(string columnType)
+    {
+        var open = columnType.IndexOf('(', StringComparison.Ordinal);
+        return open < 0 ? columnType : columnType[..open];
     }
 
     [GeneratedRegex(@"\b(?:DROP\s+(?:TABLE|COLUMN|SCHEMA)|DELETE\s+FROM|TRUNCATE)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 1000)]

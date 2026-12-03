@@ -41,10 +41,11 @@ internal sealed class DataSafetyReader(
 }
 
 /// <summary>Whole-database export and import over <see cref="SnapshotImport"/>; the working folders come from <see cref="BackupSettings"/>, never from a request.</summary>
-internal sealed class DataArchive(IConfiguration configuration, BackupSettings settings) : IDataArchive
+internal sealed class DataArchive(
+    IConfiguration configuration, BackupSettings settings, FlowLedger.Infrastructure.Encryption.Columns.ColumnExportDecryptor? decryptor = null) : IDataArchive
 {
     public Task<string> ExportAsync(Guid? onlyTenant, CancellationToken ct = default) =>
-        SnapshotImport.ExportZipAsync(Connection(), Path.Combine(settings.BackupRoot, "exports"), ct, onlyTenant);
+        SnapshotImport.ExportScopedZipAsync(Connection(), Path.Combine(settings.BackupRoot, "exports"), onlyTenant, decryptor, ct);
 
     public async Task<DataImportOutcome> ImportAsync(Stream zip, CancellationToken ct = default)
     {
