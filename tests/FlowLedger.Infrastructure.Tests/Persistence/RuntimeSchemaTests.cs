@@ -65,6 +65,7 @@ public sealed class NoRuntimeSchemaTests
             ["FlowLedger.Infrastructure/Persistence/HostDb.cs"] = "hands that data source to the host-wide EF contexts",
             ["FlowLedger.Infrastructure/DependencyInjection.cs"] = "registers the shared NpgsqlDataSource",
             ["FlowLedger.Infrastructure/Encryption/Columns/ColumnEncryptionBackfill.cs"] = "ADR 0023 P4: the online column-encryption backfill and verify run keyset batches against whole tables, unscoped, with a compare-and-swap UPDATE",
+            ["FlowLedger.Infrastructure/Encryption/Columns/ColumnEncryptionBackfill.Rows.cs"] = "ADR 0023 P4: row paging and compare-and-swap helpers for the column-encryption backfill",
             ["FlowLedger.Infrastructure/Encryption/Columns/BlindFingerprint.cs"] = "ADR 0023 P4 follow-up: the online blind-fingerprint backfill and verify, same shape as the column-encryption backfill (keyset batches, unscoped, compare-and-swap UPDATE)",
             ["FlowLedger.Infrastructure/Encryption/ProtectionStateGuard.cs"] = "ADR 0023 P4: startup EXISTS probe, unscoped, for ciphertext behind a switched-off flag",
             ["FlowLedger.Infrastructure/Sharding/ShardMover.cs"] = "ADR 0023 P5: the protocol half of the tenant-move tool (its test hooks carry the open connections)",
