@@ -14,8 +14,49 @@ challenge still redirects straight to your OIDC provider (Authentik), exactly as
 | `ConnectionStrings:identity` | Required. A **separate** database or schema for credentials. Startup fails if it equals `ConnectionStrings:flowledger`. The migration runs at startup. |
 | `Auth:Oidc:ShowOnHosts` | Hosts (no port) on which the OIDC button and `/auth/oidc` exist, for example your LAN domain. Empty means every host (today's behaviour). |
 
-Outside Development an `IAccountEmailSender` that really sends mail must be registered; with only the built-in logging stub the host refuses to
-start. The stub writes confirmation and reset links to the log in Development only.
+Outside Development a sender that really sends mail is required; with only the built-in logging stub the host refuses to start. The stub writes
+confirmation and reset links to the log in Development only. Configure SMTP (next section) to satisfy that check.
+
+## Email (SMTP)
+
+Setting `Email:Smtp:Host` switches the account emails (confirm, reset) to a real SMTP sender (MailKit). Nothing is sent, and nothing changes, while it is unset.
+
+| Setting (env var form) | Meaning |
+|---|---|
+| `Email:Smtp:Host` (`Email__Smtp__Host`) | SMTP server. Setting it turns the sender on. |
+| `Email:Smtp:Port` | Default `587` (STARTTLS). `465` uses implicit TLS. |
+| `Email:Smtp:StartTls` | Default `true`. `false` is accepted only without credentials (a local relay) or on port 465. |
+| `Email:Smtp:UserName`, `Password` or `PasswordFile` | Credentials. Prefer `PasswordFile` (a mounted Docker/Kubernetes secret) over putting the password in an env var. |
+| `Email:Smtp:FromAddress`, `FromName` | Sender address (required) and display name (default `FlowLedger`). |
+| `Email:Smtp:QueueCapacity` (256), `MaxAttempts` (4), `RetryBaseDelaySeconds` (5, doubles each retry), `TimeoutSeconds` (30) | Background delivery tuning. |
+
+The settings are validated at startup and a bad value stops the host with a message that never contains the password. A request never waits for SMTP: the
+email goes onto a bounded in-memory queue and a background worker sends it, retrying with a doubling delay. After the last attempt (or when the queue is
+full) the email is dropped and a warning with only the kind and user id is logged: never the address, the link, or a credential. Because the visitor's
+answer does not depend on delivery, a mail outage cannot be used to tell whether an address has an account; the cost is that a lost email is simply
+requested again. The queue is per instance and lost on restart.
+
+## Abuse controls
+
+| Setting | Meaning |
+|---|---|
+| `Signup:Throttle:PerAddressPerHour` | Default `5`. Confirmation and reset emails any one recipient address can receive per hour, from any client. `0` disables. |
+| `Signup:Throttle:PerIpAddressPerHour` | Default `3`. Emails per (client IP, recipient address) pair per hour, so one client cannot spend the whole address budget. `0` disables. |
+| `Signup:Captcha:Provider` | `none` (default) or `turnstile` (Cloudflare Turnstile). |
+| `Signup:Captcha:SiteKey`, `SecretKey` or `SecretKeyFile` | Turnstile keys, required (and validated at startup) when the provider is `turnstile`. |
+
+A throttled request is answered exactly like an accepted one (same page, same status): it only suppresses the email, so the limit cannot be used to
+probe addresses. The windows slide over one hour, are kept in memory per instance and keyed by a hash. Behind a proxy, enable forwarded headers so the
+client IP is the visitor's.
+
+With Turnstile on, the register and forgot-password forms show the widget and the server verifies the token with Cloudflare before doing anything else;
+a missing, invalid or unverifiable token (including a Cloudflare outage: it fails closed) gets a 400 with "Please complete the verification". Those two
+pages additionally allow `https://challenges.cloudflare.com` in their Content-Security-Policy; no other page does. Login is not CAPTCHA-protected
+(lockout and the per-IP limit cover it).
+
+Signed-in local users can change their password at `/auth/change-password`: it needs the current password (a wrong one counts towards lockout), applies
+the same length and breach checks, rotates the security stamp (ending every other session), and signs the user out to sign in again. Sessions from OIDC
+or a social provider have no local password, so the page does not exist for them.
 
 ## Social providers
 
@@ -41,5 +82,5 @@ local accounts) is a permanent mapping key.
   identically whether or not the address exists; re-registering an unconfirmed address only resends a link.
 * `Tenancy:TrustUnverifiedEmail=true` is refused while `Signup:Mode` is on (social providers return emails they did not verify).
 * A password reset or change ends every earlier local session (the cookie carries the account's security stamp).
-* Not built yet: CAPTCHA (Turnstile hook), TOTP/passkeys, a real email sender, per-account rate limiting beyond lockout (there is a per-IP limit of 20
-  requests a minute on the account endpoints).
+* Not built yet: TOTP/passkeys, a shared (multi-instance) throttle store. Besides lockout and the email throttle there is a per-IP limit of 20 requests a
+  minute on the account endpoints.
