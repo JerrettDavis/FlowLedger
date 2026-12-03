@@ -4,6 +4,8 @@ Billing is **off by default**. With `Billing:Mode=Disabled` (the default) every 
 
 Billing state lives in the **tenant directory store** (ADR 0023), never in the ledger database. Turning billing on therefore also needs `TenantProtection:Directory=true` and a directory connection string. The host refuses to start if either is missing.
 
+> **Guided setup:** the household owner can enter and verify all of this from **Setup** (/setup, Stripe step), which keeps test mode the default, requires a typed confirmation for live keys and only lets Billing:Mode become Enabled once it is ready. See [setup-wizard.md](setup-wizard.md).
+
 ## What it does
 
 - **Checkout**: `POST /api/billing/checkout` (signed-in users) creates a Stripe-hosted Checkout session for the base plan, the chosen add-ons and connectivity, and returns `{ "url": ... }` to redirect to. Card details never reach FlowLedger.

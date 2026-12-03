@@ -89,7 +89,8 @@ public sealed class SecretReencryptor
             resealed += await upd.ExecuteNonQueryAsync(ct);
         }
 
-        return new ReencryptResult(resealed, current, unreadable);
+        var setup = await FlowLedger.Infrastructure.Setup.SetupSecretResealer.RunAsync(_connectionString, _ring, ct);
+        return new ReencryptResult(resealed + setup.Resealed, current + setup.Current, unreadable + setup.Unreadable);
     }
 
     private static async Task<bool> TableExistsAsync(NpgsqlConnection conn, string table, CancellationToken ct)

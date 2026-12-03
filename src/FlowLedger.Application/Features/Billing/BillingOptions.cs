@@ -45,6 +45,14 @@ internal sealed class BillingOptions
     public LicenceBillingOptions Licence { get; set; } = new();
 
     public List<ProviderCostPlanOptions> ProviderCostPlans { get; set; } = [];
+
+    /// <summary>A copy of these bound options with <see cref="Mode"/> Enabled: what the startup validator would judge if the operator switched billing on (setup wizard, #297).</summary>
+    internal BillingOptions WithModeEnabled()
+    {
+        var copy = (BillingOptions)MemberwiseClone();
+        copy.Mode = BillingMode.Enabled;
+        return copy;
+    }
 }
 
 internal sealed class TrainReleaseOptions

@@ -3,6 +3,8 @@
 Off by default. With `Signup:Mode` unset (or `Closed`) nothing here exists: no identity database, no extra routes, and the default
 challenge still redirects straight to your OIDC provider (Authentik), exactly as before.
 
+> **Guided setup:** the household owner can do everything below from **Setup** (/setup): it shows the exact redirect URIs to register, verifies SMTP and Turnstile, generates and checks the keys, and only lets sign-up leave Closed once its prerequisites are verified. See [setup-wizard.md](setup-wizard.md).
+
 ## Turn it on
 
 | Setting (env var form) | Meaning |

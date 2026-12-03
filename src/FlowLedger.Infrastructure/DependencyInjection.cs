@@ -45,6 +45,7 @@ public static partial class DependencyInjection
 
         FlowLedger.Infrastructure.TenantDirectory.TenantDirectoryRegistration.AddTenantDirectory(services, configuration); // ADR 0023 P2; no-op while TenantProtection:Directory is false
         FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.AddColumnEncryption(services, configuration); // ADR 0023 P4; no-op while TenantProtection:ColumnEncryption is false
+        FlowLedger.Infrastructure.Encryption.Columns.BlindFingerprintRegistration.AddBlindFingerprint(services, configuration); // ADR 0023 P4 follow-up; identity while TenantProtection:BlindFingerprint(Read) are false
 
         return services;
     }
