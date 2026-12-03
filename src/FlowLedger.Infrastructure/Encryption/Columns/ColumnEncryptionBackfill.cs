@@ -141,24 +141,23 @@ internal sealed class ColumnEncryptionBackfill(
     private async Task<ColumnProgress> BackfillColumnAsync(NpgsqlDataSource dataSource, EncryptedColumn c, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
     {
         long found = 0, written = 0, skipped = 0;
-        var (lastTenant, lastKey) = (Guid.Empty, Guid.Empty);
+        var cursor = Row.Start(c);
         await using var conn = await OpenAsync(dataSource, ct);
         while (true)
         {
-            var page = new List<(Guid Tenant, Guid Key, string Value)>();
+            var page = new List<Row>();
             await using (var read = new NpgsqlCommand(
-                $"SELECT tenant_id, \"{c.KeyColumn}\", \"{c.Column}\" FROM \"{c.Table}\" " +
-                $"WHERE \"{c.Column}\" IS NOT NULL AND \"{c.Column}\" <> '' AND \"{c.Column}\" NOT LIKE 'e1:%' AND (tenant_id, \"{c.KeyColumn}\") > (@t, @k) " +
-                $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, \"{c.KeyColumn}\" LIMIT @n", conn))
+                $"SELECT {Select(c)} FROM {c.FromSql} " +
+                $"WHERE {c.ColumnSql} IS NOT NULL AND {c.ColumnSql} <> '' AND {c.ColumnSql} NOT LIKE 'e1:%' AND {After(c)} " +
+                $"AND (@only IS NULL OR {c.TenantSql} = @only /* tenant_id */) /* tenant_id: an owned table takes its owner's */ ORDER BY {Order(c)} LIMIT @n", conn))
             {
-                read.Parameters.AddWithValue("t", lastTenant);
-                read.Parameters.AddWithValue("k", lastKey);
+                BindAfter(read, c, cursor);
                 read.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
                 read.Parameters.AddWithValue("n", batchSize);
                 await using var reader = await read.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    page.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2)));
+                    page.Add(Row.Read(reader));
                 }
             }
 
@@ -171,16 +170,10 @@ internal sealed class ColumnEncryptionBackfill(
             long batchWritten = 0;
             if (!dryRun)
             {
-                foreach (var (tenant, key, plain) in page)
+                foreach (var row in page)
                 {
-                    var sealedValue = cipher.Encrypt(plain, new EncryptionContext(tenant, c.Table, c.Column, key.ToString("D")));
-                    await using var update = new NpgsqlCommand(
-                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND \"{c.KeyColumn}\" = @k AND \"{c.Column}\" = @old", conn);
-                    update.Parameters.AddWithValue("new", sealedValue);
-                    update.Parameters.AddWithValue("t", tenant);
-                    update.Parameters.AddWithValue("k", key);
-                    update.Parameters.AddWithValue("old", plain);
-                    if (await update.ExecuteNonQueryAsync(ct) == 1)
+                    var sealedValue = cipher.Encrypt(row.Value, new EncryptionContext(row.Tenant, c.Table, c.Column, row.Key.ToString("D")));
+                    if (await CompareAndSwapAsync(conn, c, row, sealedValue, ct))
                     {
                         batchWritten++;
                     }
@@ -193,14 +186,64 @@ internal sealed class ColumnEncryptionBackfill(
                 written += batchWritten;
             }
 
-            (lastTenant, lastKey) = (page[^1].Tenant, page[^1].Key);
+            cursor = page[^1];
             if (!dryRun)
             {
-                await RecordAsync("column-encryption.backfill", $"{c.Table}.{c.Column} batch={page.Count} encrypted={batchWritten} last={lastTenant:D}/{lastKey:D}", lastTenant, ct);
+                await RecordAsync("column-encryption.backfill", $"{c.Table}.{c.Column} batch={page.Count} encrypted={batchWritten} last={cursor.Tenant:D}/{cursor.Key:D}", cursor.Tenant, ct);
             }
         }
 
         return new ColumnProgress(c.Table, c.Column, found, written, skipped, 0, 0, 0);
+    }
+
+    /// <summary>One row of a catalog column: its tenant (the owner's for an owned table), the AAD row key, the stored value and the paging key (the row's own unique key; equal to the AAD key for a table with a tenant column).</summary>
+    private readonly record struct Row(Guid Tenant, Guid Key, string Value, object Pk)
+    {
+        public static Row Start(EncryptedColumn c) => new(Guid.Empty, Guid.Empty, string.Empty, c.Owner is { ChildKeyIsGuid: false } ? (object)0 : Guid.Empty);
+
+        public static Row Read(NpgsqlDataReader r) => new(r.GetGuid(0), r.GetGuid(1), r.GetString(2), r.GetValue(3));
+    }
+
+    private static string PkSql(EncryptedColumn c) => c.Owner is { } o ? $"c.\"{o.ChildKeyColumn}\"" : c.KeySql;
+
+    private static string Select(EncryptedColumn c) => $"{c.TenantSql}, {c.KeySql}, {c.ColumnSql}, {PkSql(c)}";
+
+    /// <summary>Keyset predicate: (tenant, key) for a table with a tenant column, the row's own key for an owned one (the AAD key of a split is not unique).</summary>
+    private static string After(EncryptedColumn c) => c.Owner is null ? $"({c.TenantSql}, {c.KeySql}) > (@t, @k)" : $"{PkSql(c)} > @p";
+
+    private static string Order(EncryptedColumn c) => c.Owner is null ? $"{c.TenantSql}, {c.KeySql}" : PkSql(c);
+
+    private static void BindAfter(NpgsqlCommand cmd, EncryptedColumn c, Row cursor)
+    {
+        if (c.Owner is null)
+        {
+            cmd.Parameters.AddWithValue("t", cursor.Tenant);
+            cmd.Parameters.AddWithValue("k", cursor.Key);
+        }
+        else
+        {
+            cmd.Parameters.AddWithValue("p", cursor.Pk);
+        }
+    }
+
+    /// <summary>UPDATE ... SET column = new WHERE the row is still the one that was read and still holds the old value (a row edited under the run is skipped).</summary>
+    private static async Task<bool> CompareAndSwapAsync(NpgsqlConnection conn, EncryptedColumn c, Row row, string replacement, CancellationToken ct)
+    {
+        var match = c.Owner is { } o ? $"\"{o.ChildKeyColumn}\" = @p" : $"tenant_id = @t AND \"{c.KeyColumn}\" = @k";
+        await using var update = new NpgsqlCommand($"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE {match} AND \"{c.Column}\" = @old", conn);
+        update.Parameters.AddWithValue("new", replacement);
+        update.Parameters.AddWithValue("old", row.Value);
+        if (c.Owner is null)
+        {
+            update.Parameters.AddWithValue("t", row.Tenant);
+            update.Parameters.AddWithValue("k", row.Key);
+        }
+        else
+        {
+            update.Parameters.AddWithValue("p", row.Pk);
+        }
+
+        return await update.ExecuteNonQueryAsync(ct) == 1;
     }
 
     /// <summary>
@@ -261,22 +304,22 @@ internal sealed class ColumnEncryptionBackfill(
         NpgsqlDataSource dataSource, EncryptedColumn c, Guid tenant, int targetVersion, bool dryRun, int batchSize, CancellationToken ct)
     {
         long found = 0, written = 0, skipped = 0, failed = 0;
-        var key = Guid.Empty;
-        var notTarget = $"\"{c.Column}\" NOT LIKE 'e1:{targetVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)}:%'";
+        var cursor = Row.Start(c);
+        var notTarget = $"{c.ColumnSql} NOT LIKE 'e1:{targetVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)}:%'";
         await using var conn = await OpenAsync(dataSource, ct);
         while (true)
         {
-            var page = new List<(Guid Key, string Value)>();
+            var page = new List<Row>();
             await using (var read = new NpgsqlCommand(
-                $"SELECT \"{c.KeyColumn}\", \"{c.Column}\" FROM \"{c.Table}\" WHERE tenant_id = @only AND \"{c.Column}\" ~ '{EnvelopeRegex}' AND {notTarget} AND \"{c.KeyColumn}\" > @k ORDER BY \"{c.KeyColumn}\" LIMIT @n", conn))
+                $"SELECT {Select(c)} FROM {c.FromSql} WHERE {c.TenantSql} = @only /* tenant_id */ AND {c.ColumnSql} ~ '{EnvelopeRegex}' AND {notTarget} AND {PkSql(c)} > @p ORDER BY {PkSql(c)} LIMIT @n", conn))
             {
                 read.Parameters.AddWithValue("only", tenant);
-                read.Parameters.AddWithValue("k", key);
+                read.Parameters.AddWithValue("p", cursor.Pk);
                 read.Parameters.AddWithValue("n", batchSize);
                 await using var reader = await read.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    page.Add((reader.GetGuid(0), reader.GetString(1)));
+                    page.Add(Row.Read(reader));
                 }
             }
 
@@ -289,13 +332,13 @@ internal sealed class ColumnEncryptionBackfill(
             long batchWritten = 0, batchFailed = 0;
             if (!dryRun)
             {
-                foreach (var (rowKey, envelope) in page)
+                foreach (var row in page)
                 {
-                    var context = new EncryptionContext(tenant, c.Table, c.Column, rowKey.ToString("D"));
+                    var context = new EncryptionContext(tenant, c.Table, c.Column, row.Key.ToString("D"));
                     string sealedValue;
                     try
                     {
-                        sealedValue = cipher.Encrypt(cipher.Decrypt(envelope, context), context);
+                        sealedValue = cipher.Encrypt(cipher.Decrypt(row.Value, context), context);
                     }
                     catch (EnvelopeDecryptionException)
                     {
@@ -308,13 +351,7 @@ internal sealed class ColumnEncryptionBackfill(
                         throw new InvalidOperationException($"The tenant's current data key is not version {targetVersion}; refusing to re-encrypt under it.");
                     }
 
-                    await using var update = new NpgsqlCommand(
-                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND \"{c.KeyColumn}\" = @k AND \"{c.Column}\" = @old", conn);
-                    update.Parameters.AddWithValue("new", sealedValue);
-                    update.Parameters.AddWithValue("t", tenant);
-                    update.Parameters.AddWithValue("k", rowKey);
-                    update.Parameters.AddWithValue("old", envelope);
-                    if (await update.ExecuteNonQueryAsync(ct) == 1)
+                    if (await CompareAndSwapAsync(conn, c, row with { Tenant = tenant }, sealedValue, ct))
                     {
                         batchWritten++;
                     }
@@ -328,16 +365,16 @@ internal sealed class ColumnEncryptionBackfill(
                 failed += batchFailed;
             }
 
-            key = page[^1].Key;
+            cursor = page[^1];
             if (!dryRun)
             {
-                await RecordAsync("column-encryption.reencrypt", $"{c.Table}.{c.Column} batch={page.Count} rewritten={batchWritten} failed={batchFailed} target=v{targetVersion} last={key:D}", tenant, ct);
+                await RecordAsync("column-encryption.reencrypt", $"{c.Table}.{c.Column} batch={page.Count} rewritten={batchWritten} failed={batchFailed} target=v{targetVersion} last={cursor.Key:D}", tenant, ct);
             }
         }
 
         long remaining;
         await using (var count = new NpgsqlCommand(
-            $"SELECT count(*) FROM \"{c.Table}\" WHERE tenant_id = @only AND \"{c.Column}\" ~ '{EnvelopeRegex}' AND {notTarget}", conn))
+            $"SELECT count(*) FROM {c.FromSql} WHERE {c.TenantSql} = @only /* tenant_id */ AND {c.ColumnSql} ~ '{EnvelopeRegex}' AND {notTarget}", conn))
         {
             count.Parameters.AddWithValue("only", tenant);
             remaining = Convert.ToInt64(await count.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
@@ -349,24 +386,23 @@ internal sealed class ColumnEncryptionBackfill(
     private async Task<ColumnDecryptProgress> DecryptColumnAsync(NpgsqlDataSource dataSource, EncryptedColumn c, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
     {
         long found = 0, written = 0, skipped = 0, failed = 0;
-        var (lastTenant, lastKey) = (Guid.Empty, Guid.Empty);
+        var cursor = Row.Start(c);
         await using var conn = await OpenAsync(dataSource, ct);
         while (true)
         {
-            var page = new List<(Guid Tenant, Guid Key, string Value)>();
+            var page = new List<Row>();
             await using (var read = new NpgsqlCommand(
-                $"SELECT tenant_id, \"{c.KeyColumn}\", \"{c.Column}\" FROM \"{c.Table}\" " +
-                $"WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' AND (tenant_id, \"{c.KeyColumn}\") > (@t, @k) " +
-                $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, \"{c.KeyColumn}\" LIMIT @n", conn))
+                $"SELECT {Select(c)} FROM {c.FromSql} " +
+                $"WHERE {c.ColumnSql} ~ '{EnvelopeRegex}' AND {After(c)} " +
+                $"AND (@only IS NULL OR {c.TenantSql} = @only /* tenant_id */) ORDER BY {Order(c)} LIMIT @n", conn))
             {
-                read.Parameters.AddWithValue("t", lastTenant);
-                read.Parameters.AddWithValue("k", lastKey);
+                BindAfter(read, c, cursor);
                 read.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
                 read.Parameters.AddWithValue("n", batchSize);
                 await using var reader = await read.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    page.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2)));
+                    page.Add(Row.Read(reader));
                 }
             }
 
@@ -379,12 +415,12 @@ internal sealed class ColumnEncryptionBackfill(
             long batchWritten = 0, batchFailed = 0;
             if (!dryRun)
             {
-                foreach (var (tenant, key, envelope) in page)
+                foreach (var row in page)
                 {
                     string plain;
                     try
                     {
-                        plain = cipher.Decrypt(envelope, new EncryptionContext(tenant, c.Table, c.Column, key.ToString("D")));
+                        plain = cipher.Decrypt(row.Value, new EncryptionContext(row.Tenant, c.Table, c.Column, row.Key.ToString("D")));
                     }
                     catch (EnvelopeDecryptionException)
                     {
@@ -392,13 +428,7 @@ internal sealed class ColumnEncryptionBackfill(
                         continue;
                     }
 
-                    await using var update = new NpgsqlCommand(
-                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND \"{c.KeyColumn}\" = @k AND \"{c.Column}\" = @old", conn);
-                    update.Parameters.AddWithValue("new", plain);
-                    update.Parameters.AddWithValue("t", tenant);
-                    update.Parameters.AddWithValue("k", key);
-                    update.Parameters.AddWithValue("old", envelope);
-                    if (await update.ExecuteNonQueryAsync(ct) == 1)
+                    if (await CompareAndSwapAsync(conn, c, row, plain, ct))
                     {
                         batchWritten++;
                     }
@@ -412,16 +442,16 @@ internal sealed class ColumnEncryptionBackfill(
                 failed += batchFailed;
             }
 
-            (lastTenant, lastKey) = (page[^1].Tenant, page[^1].Key);
+            cursor = page[^1];
             if (!dryRun)
             {
-                await RecordAsync("column-encryption.decrypt-all", $"{c.Table}.{c.Column} batch={page.Count} decrypted={batchWritten} failed={batchFailed} last={lastTenant:D}/{lastKey:D}", lastTenant, ct);
+                await RecordAsync("column-encryption.decrypt-all", $"{c.Table}.{c.Column} batch={page.Count} decrypted={batchWritten} failed={batchFailed} last={cursor.Tenant:D}/{cursor.Key:D}", cursor.Tenant, ct);
             }
         }
 
         long remaining;
         await using (var count = new NpgsqlCommand(
-            $"SELECT count(*) FROM \"{c.Table}\" WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' AND (@only IS NULL OR tenant_id = @only)", conn))
+            $"SELECT count(*) FROM {c.FromSql} WHERE {c.ColumnSql} ~ '{EnvelopeRegex}' AND (@only IS NULL OR {c.TenantSql} = @only /* tenant_id */)", conn))
         {
             count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
             remaining = Convert.ToInt64(await count.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
@@ -435,8 +465,8 @@ internal sealed class ColumnEncryptionBackfill(
         await using var conn = await OpenAsync(dataSource, ct);
         long plaintext, envelopes;
         await using (var count = new NpgsqlCommand(
-            $"SELECT count(*) FILTER (WHERE \"{c.Column}\" <> '' AND \"{c.Column}\" NOT LIKE 'e1:%'), count(*) FILTER (WHERE \"{c.Column}\" ~ '{EnvelopeRegex}') " +
-            $"FROM \"{c.Table}\" WHERE \"{c.Column}\" IS NOT NULL AND (@only IS NULL OR tenant_id = @only)", conn))
+            $"SELECT count(*) FILTER (WHERE {c.ColumnSql} <> '' AND {c.ColumnSql} NOT LIKE 'e1:%'), count(*) FILTER (WHERE {c.ColumnSql} ~ '{EnvelopeRegex}') " +
+            $"FROM {c.FromSql} WHERE {c.ColumnSql} IS NOT NULL AND (@only IS NULL OR {c.TenantSql} = @only /* tenant_id */)", conn))
         {
             count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
             await using var reader = await count.ExecuteReaderAsync(ct);
@@ -446,25 +476,25 @@ internal sealed class ColumnEncryptionBackfill(
 
         long sampled = 0, failed = 0;
         await using var sample = new NpgsqlCommand(
-            $"SELECT tenant_id, \"{c.KeyColumn}\", \"{c.Column}\" FROM \"{c.Table}\" WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' " +
-            $"AND (@only IS NULL OR tenant_id = @only) ORDER BY random() LIMIT @n", conn);
+            $"SELECT {Select(c)} FROM {c.FromSql} WHERE {c.ColumnSql} ~ '{EnvelopeRegex}' " +
+            $"AND (@only IS NULL OR {c.TenantSql} = @only /* tenant_id */) ORDER BY random() LIMIT @n", conn);
         sample.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
         sample.Parameters.AddWithValue("n", sampleSize);
-        var rows = new List<(Guid Tenant, Guid Key, string Value)>();
+        var rows = new List<Row>();
         await using (var reader = await sample.ExecuteReaderAsync(ct))
         {
             while (await reader.ReadAsync(ct))
             {
-                rows.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2)));
+                rows.Add(Row.Read(reader));
             }
         }
 
-        foreach (var (tenant, key, value) in rows)
+        foreach (var row in rows)
         {
             sampled++;
             try
             {
-                _ = cipher.Decrypt(value, new EncryptionContext(tenant, c.Table, c.Column, key.ToString("D")));
+                _ = cipher.Decrypt(row.Value, new EncryptionContext(row.Tenant, c.Table, c.Column, row.Key.ToString("D")));
             }
             catch (EnvelopeDecryptionException)
             {

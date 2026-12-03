@@ -88,7 +88,8 @@ public sealed class ColumnEncryptionModelTests
             var entity = db.Model.FindEntityType(type);
             entity.Should().NotBeNull($"{type.Name} is in the encrypted catalog");
             plans.For(entity!).Should().NotBeNull();
-            entity!.GetDeclaredQueryFilters().Should().NotBeEmpty($"{type.Name} must be tenant filtered to hold encrypted columns");
+            var root = entity!.FindOwnership()?.PrincipalEntityType ?? entity; // an owned row is tenant filtered through its owner
+            root.GetDeclaredQueryFilters().Should().NotBeEmpty($"{type.Name} must be tenant filtered to hold encrypted columns");
             entity.FindPrimaryKey()!.Properties.Where(p => p.Name != "TenantId").Should().ContainSingle($"{type.Name} needs one client-assigned row key");
         }
     }
@@ -149,6 +150,8 @@ public sealed class ColumnEncryptionModelTests
             ["transactions.suggested_name"] = 300,
             ["transactions.tags"] = 500,
             ["merged_transactions.snapshot"] = 0, // unbounded text: any envelope fits
+            ["transaction_splits.notes"] = 2000,
+            ["asset_valuations.note"] = 1000,
         };
         EncryptedColumnCatalog.All.Select(c => $"{c.Table}.{c.Column}").Should().BeEquivalentTo(limits.Keys, "a new encrypted column needs its plaintext limit listed here");
         foreach (var c in EncryptedColumnCatalog.All)

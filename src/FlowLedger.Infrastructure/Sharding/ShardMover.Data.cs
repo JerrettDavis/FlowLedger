@@ -223,14 +223,14 @@ internal sealed partial class ShardMover
         return result;
     }
 
-    /// <summary>The stored ciphertext of every encrypted column of the tenant, hashed in row-id order. Equal on both sides means every envelope arrived byte for byte under the same (tenant, table, column, row id), i.e. the same AAD.</summary>
+    /// <summary>The stored ciphertext of every encrypted column of the tenant, hashed in (AAD key, ciphertext) order (never by a serial id: a split's id is renumbered on the target). Equal on both sides means every envelope arrived byte for byte under the same (tenant, table, column, row id), i.e. the same AAD.</summary>
     private static async Task<List<string>> EncryptedChecksAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid ledger, CancellationToken ct)
     {
         var result = new List<string>();
         foreach (var c in EncryptedColumnCatalog.All)
         {
             await using var cmd = new NpgsqlCommand(
-                $"SELECT count(*), COALESCE(md5(string_agg(\"{c.Column}\", '|' ORDER BY \"{c.KeyColumn}\")), '') FROM \"{c.Table}\" WHERE tenant_id = '{ledger:D}'::uuid AND \"{c.Column}\" ~ '{ColumnEncryptionBackfill.EnvelopeRegex}'", conn, tx);
+                $"SELECT count(*), COALESCE(md5(string_agg({c.ColumnSql}, '|' ORDER BY {c.KeySql}, {c.ColumnSql})), '') FROM {c.FromSql} WHERE {c.TenantSql} = '{ledger:D}'::uuid AND {c.ColumnSql} ~ '{ColumnEncryptionBackfill.EnvelopeRegex}'", conn, tx);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             await r.ReadAsync(ct);
             result.Add($"{c.Table}.{c.Column}:{r.GetInt64(0)}:{r.GetString(1)}");

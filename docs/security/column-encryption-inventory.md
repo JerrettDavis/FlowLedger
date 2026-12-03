@@ -1,6 +1,6 @@
 # Column encryption inventory (ADR 0023 P4)
 
-Status: the "encrypt" rows ship behind `TenantProtection:ColumnEncryption` (default false). Every other row is a decision with its reason.
+Status: the "encrypt" rows ship behind `TenantProtection:ColumnEncryption` (default false); the transaction text rows also need `TransactionTextEncryption` and the owned-row text rows `OwnedTextEncryption` (each default false). Every other row is a decision with its reason.
 Issue #281. Builds on the [ADR](../adr/0023-tenant-data-protection.md) and the [P4 addendum](../adr/0023-p4-column-encryption-addendum.md).
 
 This file is machine checked (`ColumnEncryptionModelTests`): every string column of a tenant-owned table in the EF model must have a row
@@ -38,7 +38,7 @@ in-memory (decrypt then filter per tenant) is the planned route. `blind-index-la
 | `assets.name` | encrypt-later | `AssetRepository.ListAsync` orders by name in SQL; move the sort in memory first. |
 | `assets.manufacturer` | plaintext | Product catalogue data (make/model), not identifying on its own; low value. |
 | `assets.model` | plaintext | Same as manufacturer. |
-| `asset_valuations.note` | encrypt-later | Owned collection row: no tenant column, so the AAD tenant must come from the owner. Needs owner plumbing in the interceptors. |
+| `asset_valuations.note` | encrypt | Group `OwnedText` (`TenantProtection:OwnedTextEncryption`, issue #310). Owned row with no tenant column: the tenant is the asset's, the AAD row id is the valuation's own Guid. Entity-only reads. |
 | `asset_valuations.source` | plaintext | Short code (`manual`, `feed`), not user text. |
 | `recurring_flows.counterparty` | encrypt | Payee name. Entity-only reads. |
 | `recurring_flows.name` | plaintext | Projected in SQL (`PlannedOccurrenceRepository` selects `x.Name`); user label. Encrypt-later after that projection loads the flow. |
@@ -57,7 +57,7 @@ in-memory (decrypt then filter per tenant) is the planned route. `blind-index-la
 | `transactions.tags` | encrypt | Group `TransactionText`. Tag filter and tag breakdown run in memory after decrypt (`EfBreakdownStore`). |
 | `transactions.fingerprint` | blind-index-later | Was not a hash: `account\|date\|amount\|UPPERCASED DESCRIPTION` in clear under a unique index. The groundwork now ships behind `TenantProtection:BlindFingerprint` (default false): new rows store `b1:` + HMAC (`b1p:` when provider anchored), a resumable `--fingerprint-backfill` rewrites the old ones, dedupe matches both forms during the rollout. Stays `blind-index-later` until the flag is on everywhere and the backfill is verified. |
 | `transactions.provider_category` | plaintext | Bank taxonomy label, not user text. |
-| `transaction_splits.notes` | encrypt-later | Owned collection row (no tenant column, composite owner key), needs owner plumbing in the interceptors and a join in the backfill. Entity-only reads, so nothing blocks it except that plumbing; deliberately left plaintext in #296 stage 1 (a split note is a short user remark, not a bank descriptor). |
+| `transaction_splits.notes` | encrypt | Group `OwnedText` (`TenantProtection:OwnedTextEncryption`, issue #310). Owned row with no tenant column: the tenant is the transaction's, the AAD row id is the transaction id (the split's own id is temporary at insert and renumbered by a shard move). Entity-only reads (the query guard refuses any SQL over it). |
 | `merged_transactions.snapshot` | encrypt | Group `TransactionText`. `DuplicateStore.MergeAsync` seals it explicitly (raw-SQL insert; AAD tenant, table, column, duplicate id). The key column is `duplicate_id`. `DataRetention` blanks it to the empty string without reading it; readers treat the empty string as "nothing to open". |
 | `merged_transactions.fingerprint` | plaintext | Same value as `transactions.fingerprint`, so it carries the clear description until rewritten: the same fingerprint backfill converts it (same key label, so a tombstone equals the row it was cut from). Equality-queried for re-import tombstones. |
 | `merged_transactions.reason` | plaintext | Short system reason. |
@@ -158,8 +158,44 @@ never truncated and a runaway request cannot read more than the quota. A text se
 the measured numbers in the PR and `TransactionTextPerformanceTests`. There is deliberately **no cache** of decrypted text between requests (it would
 put plaintext in process memory for longer than a request and need outbox invalidation); a short-lived per-request stream is the design.
 
-**Left plaintext on purpose.** `transaction_splits.notes` (owner plumbing, see its row above), `transactions.provider_category` (bank taxonomy label) and
+**Left plaintext on purpose.** `transactions.provider_category` (bank taxonomy label) and
 `transactions.fingerprint` (blind hash already, separate flag). `categories`, `budgets` and the category rule patterns keep the decisions above.
+
+## Owned row text (issue #310)
+
+`transaction_splits.notes` and `asset_valuations.note` are the `OwnedText` group of the catalog. They are encrypted only when `TenantProtection:OwnedTextEncryption=true`
+(default false), which needs `ColumnEncryption` and nothing else (no blind fingerprint, independent of `TransactionTextEncryption`). It is a separate group, not part of
+`Core` or `TransactionText`, because `ColumnEncryptionAllowLegacyPlaintext=false` is one global switch: a host already running strict reads would otherwise throw on every
+existing plaintext note the moment it was upgraded, before any backfill. With the flag off nothing here changes: the group is inactive, no interceptor touches the rows and
+the query guard lets SQL use the columns. The write-off switch is `OwnedTextEncryptionWrite=false` (same story as the text group); the CLI group name is `owned`
+(`--column-encryption-decrypt-all --group owned`, `--column-encryption-verify --require-decrypted --group owned`).
+
+How an owned row (no `tenant_id` column) is handled:
+
+| Site | Behaviour |
+| --- | --- |
+| Tenant | The owner's. On save: the tracked owner entry (the row is saved through its owner), else the context's ambient tenant. On read: the context's ambient tenant (the owner's tenant query filter already restricted the rows), else the tenant of the owner that same context materialized. An envelope read on a context with neither (an unscoped context that did not load the owner) fails closed with `InvalidOperationException`, never a guess. |
+| AAD row id | A split: the owning transaction id (its own `id` is an identity that is temporary at insert and renumbered by a shard move). A valuation: its own client assigned Guid. |
+| Backfill, verify, decrypt-all, reencrypt | Join the owner for the tenant; page and compare-and-swap on the row's own primary key (the AAD key of a split is not unique). Same commands, same resumability and audit events. |
+| Shard move | The envelopes move verbatim; the verification checksum orders by (AAD key, ciphertext), never by the renumbered split id. |
+| Tenant export | `ColumnExportDecryptor` receives the exported tenant (an owned CSV has no `tenant_id` column) and opens the notes; a whole-database snapshot stays ciphertext. |
+| Schema | `WidenOwnedTextColumns` widens both columns to `SealedLength` (metadata only). |
+
+Known limits (decisions recorded in the PR): the AAD of a split binds the transaction, not the individual split, so two splits of one transaction could have their notes swapped by
+someone with raw database write access and it would not be detected (a valuation has no such gap); `merged_transactions.snapshot` embeds split notes and is sealed only by
+`TransactionTextEncryption`.
+
+## Remaining gaps and what each needs (issue #310)
+
+None of these changed in the owned-row work. Each needs a decision before code, not more plumbing:
+
+| Row | Blocked on |
+| --- | --- |
+| `assets.name` | Moving the `ORDER BY name` in memory changes the sort collation (database collation versus ordinal) for the assets list; and the column belongs to no existing group, so it needs its own flag for the same strict-read reason as `OwnedText`. Product call: accept the sort difference. |
+| `accounts.institution`, `provider_connections.member_provider_id` | A blind index. `member_provider_id` is how the webhook resolves the tenant with an unscoped lookup, so the HMAC key cannot be per tenant; it needs an install-wide key and a migration for the hash column. Security call: install-wide keyed hash scope and key rotation story. |
+| `category_rules.pattern`, `merchant_aliases.pattern`, `recurring_dismissals.suggestion_key` | A blind index (uniqueness guard and equality delete over the stored value), per-tenant key is fine here; plus the explicit cipher call in the raw-SQL writers. Needs the hash columns and their backfill. |
+| `merchant_aliases.alias`, `suspicious_dismissals.note`, `connector_provider_accounts.name`, `provider_connections.institution`, `integrations.name`, `integrations.config`, `integration_deliveries.target` | Raw-SQL writers: each store needs the explicit cipher call (the `DuplicateStore` pattern) and a proof that no SQL reads the column. `integrations.config` also feeds the delivery path; the credential fields in it are already `SecretBox` sealed. Each is a separate small change behind its own group; none is blocked technically, they were left out so this change stayed reviewable. |
+| Provider credentials, raw archive | Stay on `SecretBox` v2 until the key-provider work (P6) lands. |
 
 ## Search, rules, duplicate and transfer detection
 
@@ -175,7 +211,7 @@ put plaintext in process memory for longer than a request and need outbox invali
 ## Transaction text encryption plan
 
 Tracked in [#296](https://github.com/JerrettDavis/FlowLedger/issues/296). Implemented behind `TenantProtection:TransactionTextEncryption` (default
-false); the section above describes the result. What remains is rollout and the owned `transaction_splits.notes`.
+false); the section above describes the result. What remains is rollout. The owned `transaction_splits.notes` shipped with issue #310 (next section).
 
 **Task list status**
 
@@ -184,7 +220,7 @@ false); the section above describes the result. What remains is rollout and the 
 2. Text read port: the stores are the port (`ITransactionRepository`, `IBreakdownStore`, `ITransactionAggregateStore` are Application abstractions that
    never expose a SQL predicate); each is parity tested flag on versus off. Done.
 3. Catalog rows (`EncryptedColumnGroups.TransactionText`): done for the transaction columns and the merge snapshot. `transaction_splits.notes`
-   (owner plumbing) is the open item.
+   shipped separately as the `OwnedText` group (issue #310, see "Owned row text").
 4. Explicit cipher calls in raw-SQL writers: `DuplicateStore` done. Suspicious dismissals, merchant aliases and category rule patterns are separate
    rows of this inventory (not transaction text) and keep their own decisions.
 5. Flag, write-off mode (`ColumnEncryptionWrite=false`), decrypt-all (all groups), reencrypt (all groups), startup guard (per group): done.

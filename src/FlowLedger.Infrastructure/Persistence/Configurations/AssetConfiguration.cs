@@ -82,7 +82,7 @@ internal sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
             v.Property(x => x.Amount).HasColumnName("amount").HasColumnType("numeric(19,4)").IsRequired();
             v.Property(x => x.AsOf).HasColumnName("as_of").IsRequired();
             v.Property(x => x.Source).HasColumnName("source").HasMaxLength(100).IsRequired();
-            v.Property(x => x.Note).HasColumnName("note").HasMaxLength(1000);
+            v.Property(x => x.Note).HasColumnName("note").HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(1000));
             v.Property(x => x.RecordedAt).HasColumnName("recorded_at").IsRequired();
             v.HasIndex("asset_id", nameof(AssetValuation.AsOf)).HasDatabaseName("ix_asset_valuations_asset_as_of");
         });

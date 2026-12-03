@@ -166,7 +166,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
 
             split.Property(s => s.Notes)
                 .HasColumnName("notes")
-                .HasMaxLength(2000);
+                .HasMaxLength(Encryption.Columns.EncryptedColumnCatalog.SealedLength(2000));
         });
 
         // Optimistic concurrency (#157): Postgres' own xmin system column, so no schema change is needed.

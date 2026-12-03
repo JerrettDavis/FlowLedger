@@ -122,6 +122,7 @@ internal static class ColumnEncryptionCommand
     private static EncryptedColumnGroups GroupOf(string[] args) => ValueOf(args, "--group")?.ToLowerInvariant() switch
     {
         "text" => EncryptedColumnGroups.TransactionText,
+        "owned" => EncryptedColumnGroups.OwnedText,
         "core" => EncryptedColumnGroups.Core,
         _ => EncryptedColumnGroups.All,
     };

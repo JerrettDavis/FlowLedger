@@ -12,7 +12,7 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 internal sealed class ColumnExportDecryptor(IEnvelopeCipher cipher)
 {
     /// <summary>Rewrites <paramref name="path"/> (a <c>COPY ... CSV HEADER</c> file of <paramref name="table"/>) with the catalog columns decrypted. No-op for other tables.</summary>
-    public async Task DecryptAsync(string table, string path, CancellationToken ct)
+    public async Task DecryptAsync(string table, string path, CancellationToken ct, Guid? tenant = null)
     {
         var catalog = EncryptedColumnCatalog.All.Where(c => string.Equals(c.Table, table, StringComparison.Ordinal)).ToList();
         var columns = catalog.Select(c => c.Column).ToList();
@@ -33,7 +33,9 @@ internal sealed class ColumnExportDecryptor(IEnvelopeCipher cipher)
                 var keyColumn = catalog[0].KeyColumn;
                 var idAt = names.IndexOf(keyColumn);
                 var targets = columns.Select(c => (Column: c, At: names.IndexOf(c))).Where(t => t.At >= 0).ToList();
-                if (tenantAt < 0 || idAt < 0)
+                // An owned table (split notes, valuation notes) has no tenant column: a tenant export is one tenant's rows, so its tenant is the one exported.
+                var owned = catalog[0].Owner is not null;
+                if ((tenantAt < 0 && !(owned && tenant is not null)) || idAt < 0)
                 {
                     throw new InvalidOperationException($"{table}.csv lacks tenant_id or {keyColumn}, so its encrypted columns cannot be opened.");
                 }
@@ -45,7 +47,7 @@ internal sealed class ColumnExportDecryptor(IEnvelopeCipher cipher)
                     {
                         if (record[at].Value is { } stored && cipher.IsEnvelope(stored))
                         {
-                            var context = new EncryptionContext(Guid.Parse(record[tenantAt].Value!), table, column, Guid.Parse(record[idAt].Value!).ToString("D"));
+                            var context = new EncryptionContext(tenantAt >= 0 ? Guid.Parse(record[tenantAt].Value!) : tenant!.Value, table, column, Guid.Parse(record[idAt].Value!).ToString("D"));
                             record[at] = new CsvField(cipher.Decrypt(stored, context), true);
                         }
                     }

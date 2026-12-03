@@ -128,7 +128,7 @@ internal sealed class DatabaseSnapshotService
             if (tenantId is not null && decryptor is not null)
             {
                 // ADR 0023 P4: a tenant export is for the user, so encrypted columns are written as plaintext. Whole-database snapshots stay ciphertext.
-                await decryptor.DecryptAsync(table, file, ct);
+                await decryptor.DecryptAsync(table, file, ct, tenantId);
             }
 
             var (rows, sha, bytes) = await InspectAsync(file, ct);

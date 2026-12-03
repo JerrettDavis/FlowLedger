@@ -15,28 +15,31 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 /// <c>--column-encryption-decrypt-all</c> can converge to zero ciphertext (it requires legacy plaintext to stay tolerated).
 /// <c>TenantProtection:TransactionTextEncryption</c> (default false, issue #296) adds the transaction text columns (description, merchant, notes,
 /// suggested name, tags and the merge snapshot) to the encrypted set. It sits on top of <c>ColumnEncryption</c> and the blind fingerprint, and has the
-/// same rollback story (write-off mode, decrypt-all, startup guard).
+/// same rollback story (write-off mode, decrypt-all, startup guard). <c>TenantProtection:OwnedTextEncryption</c> (default false, issue #310) adds the text of owned rows
+/// that have no tenant column (transaction split notes, asset valuation notes); it sits on <c>ColumnEncryption</c> only and has the same rollback story.
 /// </summary>
-internal sealed record ColumnEncryptionSettings(bool Enabled, bool AllowLegacyPlaintext, bool WriteCiphertext = true, bool TransactionText = false, bool TransactionTextWrite = true)
+internal sealed record ColumnEncryptionSettings(bool Enabled, bool AllowLegacyPlaintext, bool WriteCiphertext = true, bool TransactionText = false, bool TransactionTextWrite = true, bool OwnedText = false, bool OwnedTextWrite = true)
 {
     public const string FlagKey = "TenantProtection:ColumnEncryption";
     public const string LegacyKey = "TenantProtection:ColumnEncryptionAllowLegacyPlaintext";
     public const string WriteKey = "TenantProtection:ColumnEncryptionWrite";
     public const string TransactionTextKey = "TenantProtection:TransactionTextEncryption";
     public const string TransactionTextWriteKey = "TenantProtection:TransactionTextEncryptionWrite";
+    public const string OwnedTextKey = "TenantProtection:OwnedTextEncryption";
+    public const string OwnedTextWriteKey = "TenantProtection:OwnedTextEncryptionWrite";
 
     /// <summary>The catalog groups that are on: none while the column flag is off; the text group only with its own flag.</summary>
     public EncryptedColumnGroups Groups => !Enabled ? EncryptedColumnGroups.None
-        : TransactionText ? EncryptedColumnGroups.All
-        : EncryptedColumnGroups.Core;
+        : EncryptedColumnGroups.Core
+            | (TransactionText ? EncryptedColumnGroups.TransactionText : EncryptedColumnGroups.None)
+            | (OwnedText ? EncryptedColumnGroups.OwnedText : EncryptedColumnGroups.None);
 
     /// <summary>The groups new and edited rows are sealed for: all active groups, none in global rollback mode, and without the text group in the text-only rollback mode.</summary>
     public EncryptedColumnGroups SealGroups => !WriteCiphertext ? EncryptedColumnGroups.None
-        : TransactionTextWrite ? Groups
-        : Groups & ~EncryptedColumnGroups.TransactionText;
+        : Groups & ~(TransactionTextWrite ? EncryptedColumnGroups.None : EncryptedColumnGroups.TransactionText) & ~(OwnedTextWrite ? EncryptedColumnGroups.None : EncryptedColumnGroups.OwnedText);
 
     public static ColumnEncryptionSettings From(IConfiguration configuration) =>
-        new(configuration.GetValue(FlagKey, false), configuration.GetValue(LegacyKey, true), configuration.GetValue(WriteKey, true), configuration.GetValue(TransactionTextKey, false), configuration.GetValue(TransactionTextWriteKey, true));
+        new(configuration.GetValue(FlagKey, false), configuration.GetValue(LegacyKey, true), configuration.GetValue(WriteKey, true), configuration.GetValue(TransactionTextKey, false), configuration.GetValue(TransactionTextWriteKey, true), configuration.GetValue(OwnedTextKey, false), configuration.GetValue(OwnedTextWriteKey, true));
 }
 
 /// <summary>
@@ -107,6 +110,11 @@ internal static class ColumnEncryptionRegistration
                 throw new InvalidOperationException($"{ColumnEncryptionSettings.TransactionTextKey} is true but {ColumnEncryptionSettings.FlagKey} is not: transaction text encryption sits on top of column encryption.");
             }
 
+            if (settings.OwnedText)
+            {
+                throw new InvalidOperationException($"{ColumnEncryptionSettings.OwnedTextKey} is true but {ColumnEncryptionSettings.FlagKey} is not: owned row text encryption sits on top of column encryption.");
+            }
+
             return services;
         }
 
@@ -115,10 +123,10 @@ internal static class ColumnEncryptionRegistration
             throw new InvalidOperationException($"{ColumnEncryptionSettings.FlagKey} is true but TenantEncryption:Enabled is not: column encryption needs the envelope cipher and a durable key store.");
         }
 
-        if ((!settings.WriteCiphertext || !settings.TransactionTextWrite) && !settings.AllowLegacyPlaintext)
+        if ((!settings.WriteCiphertext || !settings.TransactionTextWrite || !settings.OwnedTextWrite) && !settings.AllowLegacyPlaintext)
         {
             // Rollback mode writes plaintext; strict reads would throw on every row it writes (runbook step 1).
-            throw new InvalidOperationException($"{ColumnEncryptionSettings.WriteKey}=false or {ColumnEncryptionSettings.TransactionTextWriteKey}=false (rollback mode) needs {ColumnEncryptionSettings.LegacyKey}=true: plaintext written during the rollback must stay readable.");
+            throw new InvalidOperationException($"{ColumnEncryptionSettings.WriteKey}=false, {ColumnEncryptionSettings.TransactionTextWriteKey}=false or {ColumnEncryptionSettings.OwnedTextWriteKey}=false (rollback mode) needs {ColumnEncryptionSettings.LegacyKey}=true: plaintext written during the rollback must stay readable.");
         }
 
         if (settings.TransactionText && BlindFingerprintSettings.From(configuration).Mode != BlindFingerprintMode.WriteBlind)
