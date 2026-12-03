@@ -20,7 +20,7 @@ Result of the run recorded here: **163 checks passed, 0 failed**.
 | 6 setup wizard (API side) | ok | n/a | household 200, other tenant 403, `PUT /api/setup/mode` Open/Enabled refused (409) until verified |
 | 7 issuer pin | ok | ok | takeover demonstrated without the pin; denied with it; owner unaffected |
 | 8 sign-up Invite then Open (API side) | ok | ok | uninvited 403, unverified invite 403, invited 200; Open 200; back to Invite, back to Closed (needs `Api:TenantSigningKey`) |
-| 9 billing (API side, placeholders) | ok | ok | `Billing:Mode=Enabled` with obvious Stripe placeholders starts and maps `/api/billing/status`; Disabled gives 404; Enabled without the directory refused |
+| 9 billing (API side, placeholders) | ok | ok | `Billing:Mode=Enabled` (merged #321 keys: packages, tax add-on, standalone connectivity) with obvious Stripe placeholders starts and maps `/api/billing/status`; Disabled gives 404; Enabled without the directory refused |
 
 ## Run it yourself
 

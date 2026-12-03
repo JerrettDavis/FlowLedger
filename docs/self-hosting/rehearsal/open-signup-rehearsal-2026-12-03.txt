@@ -1,5 +1,5 @@
 
-### FlowLedger open-signup rehearsal  2026-12-03T18:52:09Z  (commit dfd76d4e)
+### FlowLedger open-signup rehearsal  2026-12-03T19:22:53Z  (commit af8be3fe)
 Isolation: throwaway container 'flrh-pg' on 127.0.0.1:55440, Api on http://127.0.0.1:55450, work dir is a temp dir. No production system, live key or OAuth app is involved.
 Rehearsal-only shortcuts: TenantEncryption:DekCacheTtl=00:00:05, TenantProtection:ShardCacheSeconds=2 (production defaults are 5 min / 30 s).
 
@@ -10,7 +10,7 @@ Rehearsal-only shortcuts: TenantEncryption:DekCacheTtl=00:00:05, TenantProtectio
 
 --- dotnet FlowLedger.Api.dll --migrate
 fail: Microsoft.EntityFrameworkCore.Database.Command[20102]
-      Failed executing DbCommand (5ms) [Parameters=[], CommandType='Text', CommandTimeout='60']
+      Failed executing DbCommand (6ms) [Parameters=[], CommandType='Text', CommandTimeout='60']
       SELECT "MigrationId", "ProductVersion"
       FROM "__EFMigrationsHistory"
       ORDER BY "MigrationId";
@@ -42,16 +42,16 @@ Migrations are up to date.
   (exit code 0)
   [PASS] --migrate on an empty ledger (exit 0)
   [PASS] baseline host: host started
-  [PASS] owner login joined the household tenant (6efeab94-577a-cc51-b15e-90b1433e9455)
-  connect 6efeab94-577a-cc51-b15e-90b1433e9455 -> HTTP 200
-  sync 6efeab94-577a-cc51-b15e-90b1433e9455 -> HTTP 200
-  connect ebe1bcd5-f244-4332-8998-aad7c9503e01 -> HTTP 200
-  sync ebe1bcd5-f244-4332-8998-aad7c9503e01 -> HTTP 200
-  connect 8bb4456b-0f62-44f2-8430-193c4a1e309b -> HTTP 200
-  sync 8bb4456b-0f62-44f2-8430-193c4a1e309b -> HTTP 200
-  connect 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 -> HTTP 200
-  sync 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 -> HTTP 200
-tenants: household=6efeab94-577a-cc51-b15e-90b1433e9455 mirror=ebe1bcd5-f244-4332-8998-aad7c9503e01 shard-candidate=8bb4456b-0f62-44f2-8430-193c4a1e309b shred-candidate=639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9
+  [PASS] owner login joined the household tenant (e3a08f35-4593-c507-1aee-8a1e79b645b3)
+  connect e3a08f35-4593-c507-1aee-8a1e79b645b3 -> HTTP 200
+  sync e3a08f35-4593-c507-1aee-8a1e79b645b3 -> HTTP 200
+  connect 28d6f522-f87e-4c7f-ab62-db9472fabf71 -> HTTP 200
+  sync 28d6f522-f87e-4c7f-ab62-db9472fabf71 -> HTTP 200
+  connect 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 -> HTTP 200
+  sync 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 -> HTTP 200
+  connect 87589664-6bdc-4a58-9f1d-0beda6c22664 -> HTTP 200
+  sync 87589664-6bdc-4a58-9f1d-0beda6c22664 -> HTTP 200
+tenants: household=e3a08f35-4593-c507-1aee-8a1e79b645b3 mirror=28d6f522-f87e-4c7f-ab62-db9472fabf71 shard-candidate=20b8ceec-f52e-44ce-aa29-1ba872c71ec2 shred-candidate=87589664-6bdc-4a58-9f1d-0beda6c22664
 transactions in ledger: 1272
   [PASS] demo data seeded
 
@@ -60,27 +60,27 @@ BEGIN
 SET
               tenant_id               | status |      tenant_created_utc       | logins |                         issuers                         |          emails          |        first_login_utc        |        last_login_utc         | accounts | transactions | first_posted | last_posted |      last_row_created_at      
 --------------------------------------+--------+-------------------------------+--------+---------------------------------------------------------+--------------------------+-------------------------------+-------------------------------+----------+--------------+--------------+-------------+-------------------------------
- 6efeab94-577a-cc51-b15e-90b1433e9455 | active | 2026-12-03 18:52:18.138629+00 |      1 | https://idp.rehearsal.invalid/application/o/flowledger/ | owner@rehearsal.invalid  | 2026-12-03 18:52:18.151357+00 | 2026-12-03 18:52:18.151368+00 |        6 |          318 | 2026-06-03   | 2026-12-03  | 2026-12-03 18:52:20.070936+00
- ebe1bcd5-f244-4332-8998-aad7c9503e01 | active | 2026-12-03 18:52:21.828672+00 |      1 | https://idp.rehearsal.invalid/application/o/flowledger/ | mirror@rehearsal.invalid | 2026-12-03 18:52:21.83122+00  | 2026-12-03 18:52:21.831221+00 |        6 |          318 | 2026-06-03   | 2026-12-03  | 2026-12-03 18:52:22.840174+00
- 8bb4456b-0f62-44f2-8430-193c4a1e309b | active | 2026-12-03 18:52:23.410887+00 |      1 | https://idp.rehearsal.invalid/application/o/flowledger/ | shard@rehearsal.invalid  | 2026-12-03 18:52:23.413358+00 | 2026-12-03 18:52:23.413358+00 |        6 |          318 | 2026-06-03   | 2026-12-03  | 2026-12-03 18:52:24.120324+00
- 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 | active | 2026-12-03 18:52:24.624504+00 |      1 | https://idp.rehearsal.invalid/application/o/flowledger/ | shred@rehearsal.invalid  | 2026-12-03 18:52:24.630279+00 | 2026-12-03 18:52:24.63028+00  |        6 |          318 | 2026-06-03   | 2026-12-03  | 2026-12-03 18:52:25.510157+00
+ e3a08f35-4593-c507-1aee-8a1e79b645b3 | active | 2026-12-03 19:23:05.302864+00 |      1 | https://idp.rehearsal.invalid/application/o/flowledger/ | owner@rehearsal.invalid  | 2026-12-03 19:23:05.322762+00 | 2026-12-03 19:23:05.32279+00  |        6 |          318 | 2026-06-03   | 2026-12-03  | 2026-12-03 19:23:07.648685+00
+ 28d6f522-f87e-4c7f-ab62-db9472fabf71 | active | 2026-12-03 19:23:09.233998+00 |      1 | https://idp.rehearsal.invalid/application/o/flowledger/ | mirror@rehearsal.invalid | 2026-12-03 19:23:09.235134+00 | 2026-12-03 19:23:09.235134+00 |        6 |          318 | 2026-06-03   | 2026-12-03  | 2026-12-03 19:23:10.151477+00
+ 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 | active | 2026-12-03 19:23:10.710893+00 |      1 | https://idp.rehearsal.invalid/application/o/flowledger/ | shard@rehearsal.invalid  | 2026-12-03 19:23:10.711753+00 | 2026-12-03 19:23:10.711753+00 |        6 |          318 | 2026-06-03   | 2026-12-03  | 2026-12-03 19:23:11.515113+00
+ 87589664-6bdc-4a58-9f1d-0beda6c22664 | active | 2026-12-03 19:23:12.023437+00 |      1 | https://idp.rehearsal.invalid/application/o/flowledger/ | shred@rehearsal.invalid  | 2026-12-03 19:23:12.02388+00  | 2026-12-03 19:23:12.02388+00  |        6 |          318 | 2026-06-03   | 2026-12-03  | 2026-12-03 19:23:12.740802+00
 (4 rows)
 
                tenant_a               |               tenant_b               | rows_of_a_with_a_twin_in_b 
 --------------------------------------+--------------------------------------+----------------------------
- 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 | 6efeab94-577a-cc51-b15e-90b1433e9455 |                        318
- 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 | 8bb4456b-0f62-44f2-8430-193c4a1e309b |                        318
- 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 | ebe1bcd5-f244-4332-8998-aad7c9503e01 |                        318
- 6efeab94-577a-cc51-b15e-90b1433e9455 | 8bb4456b-0f62-44f2-8430-193c4a1e309b |                        318
- 6efeab94-577a-cc51-b15e-90b1433e9455 | ebe1bcd5-f244-4332-8998-aad7c9503e01 |                        318
- 8bb4456b-0f62-44f2-8430-193c4a1e309b | ebe1bcd5-f244-4332-8998-aad7c9503e01 |                        318
+ 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 | 28d6f522-f87e-4c7f-ab62-db9472fabf71 |                        318
+ 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 | 87589664-6bdc-4a58-9f1d-0beda6c22664 |                        318
+ 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 | e3a08f35-4593-c507-1aee-8a1e79b645b3 |                        318
+ 28d6f522-f87e-4c7f-ab62-db9472fabf71 | 87589664-6bdc-4a58-9f1d-0beda6c22664 |                        318
+ 28d6f522-f87e-4c7f-ab62-db9472fabf71 | e3a08f35-4593-c507-1aee-8a1e79b645b3 |                        318
+ 87589664-6bdc-4a58-9f1d-0beda6c22664 | e3a08f35-4593-c507-1aee-8a1e79b645b3 |                        318
 (6 rows)
 
 ROLLBACK
   [PASS] pre-flight query ran (read-only)
 
 --- backup + restore drill through the application (POST /api/data/backup-now, scheduled-backup path)
-  HTTP 200  {"ok":true,"startedUtc":"2026-12-03T18:52:26.7907141+00:00","finishedUtc":"2026-12-03T18:52:29.1155333+00:00","snapshotDir":"backup-20261203-185226","rows":1584,"offsiteOk":null,"offsiteDetail":"No off-site repository configured (Backup:Restic:Repository).","drillOk":true,"error":null,"drill":{"tabl
+  HTTP 200  {"ok":true,"startedUtc":"2026-12-03T19:23:13.9386835+00:00","finishedUtc":"2026-12-03T19:23:16.4827853+00:00","snapshotDir":"backup-20261203-192313","rows":1584,"offsiteOk":null,"offsiteDetail":"No off-site repository configured (Backup:Restic:Repository).","drillOk":true,"error":null,"drill":{"tabl
   [PASS] backup-now (verified snapshot + restore drill) as the owner role
 
 --- snapshot before offboarding (pg_dump of the ledger)
@@ -91,7 +91,7 @@ ROLLBACK
   [PASS] household tenant offboarding refused (409)
   wrong confirmTenantId -> HTTP 400
   [PASS] mismatched confirmTenantId refused (400)
-  offboard mirror -> HTTP 200  {"tenantId":"ebe1bcd5-f244-4332-8998-aad7c9503e01","rowsDeleted":{"account_balance_snapshots":6,"account_connector_links":6,"account_rates":0,"assets":0,"budgets":0,"category_rules":0,"connector_provi
+  offboard mirror -> HTTP 200  {"tenantId":"28d6f522-f87e-4c7f-ab62-db9472fabf71","rowsDeleted":{"account_balance_snapshots":6,"account_connector_links":6,"account_rates":0,"assets":0,"budgets":0,"category_rules":0,"connector_provi
   [PASS] mirror tenant offboarded
   [PASS] no transactions left for the offboarded tenant
 
@@ -146,7 +146,7 @@ household transactions via API with directory on: 309
   [PASS] API serves the household with the directory on
 
 --- restore-drill coverage of the directory: backup-now now also snapshots and drills the directory database
-  HTTP 200 {"ok":true,"startedUtc":"2026-12-03T18:52:44.8245919+00:00","finishedUtc":"2026-12-03T18:52:47.3974699+00:00","snapshotDir":"backup-20261203-185244","rows":1220,"offsiteOk":null,"offsiteDetail":"No off-site repository configured (Backup:Restic:Repository).","drillOk":true,"error":null,"drill":{"tabl
+  HTTP 200 {"ok":true,"startedUtc":"2026-12-03T19:23:32.3753094+00:00","finishedUtc":"2026-12-03T19:23:35.1743458+00:00","snapshotDir":"backup-20261203-192332","rows":1221,"offsiteOk":null,"offsiteDetail":"No off-site repository configured (Backup:Restic:Repository).","drillOk":true,"error":null,"drill":{"tabl
   [PASS] directory snapshot written under Backup:Directory/directory
 
 --- ROLLBACK 1: TenantProtection:Directory=false (only possible before any DEK exists)
@@ -157,8 +157,8 @@ household transactions via API with directory on: 309
 ### STAGE 2: TenantEncryption + ColumnEncryption (ADR 0023 P4)
 
 --- pre-backfill backup (ledger + directory) and key escrow check
--rw-r--r--    1 root     root         36440 Dec  3 18:52 /tmp/pre-stage2-directory.dump
--rw-r--r--    1 root     root        229262 Dec  3 18:52 /tmp/pre-stage2-ledger.dump
+-rw-r--r--    1 root     root         36732 Dec  3 19:23 /tmp/pre-stage2-directory.dump
+-rw-r--r--    1 root     root        229350 Dec  3 19:23 /tmp/pre-stage2-ledger.dump
   [PASS] pre-stage-2 dumps taken
 
 --- dotnet FlowLedger.Api.dll --column-encryption-verify --require-complete
@@ -189,7 +189,7 @@ sheet_bills.match_text: plaintext rows 0, would encrypt 0, changed meanwhile 0.
   [PASS] backfill --dry-run (exit 0)
   [PASS] dry run created no key
 
---- dotnet FlowLedger.Api.dll --column-encryption-backfill --tenant 8bb4456b-0f62-44f2-8430-193c4a1e309b
+--- dotnet FlowLedger.Api.dll --column-encryption-backfill --tenant 20b8ceec-f52e-44ce-aa29-1ba872c71ec2
 Backfill finished.
 accounts.name: plaintext rows 6, encrypted 6, changed meanwhile 0.
 accounts.external_account_ref: plaintext rows 0, encrypted 0, changed meanwhile 0.
@@ -203,7 +203,7 @@ sheet_bills.match_text: plaintext rows 0, encrypted 0, changed meanwhile 0.
   (exit code 0)
   [PASS] pilot: backfill --tenant (shard candidate) (exit 0)
   [PASS] pilot (mixed plaintext + ciphertext, legacy reads tolerated): host started
-  [PASS] pilot tenant reads fine through the app: 'Apex Rewards Card'
+  [PASS] pilot tenant reads fine through the app: 'High-Yield Savings'
 
 --- dotnet FlowLedger.Api.dll --column-encryption-backfill
 Backfill finished.
@@ -234,11 +234,11 @@ sheet_bills.match_text: 0 encrypted, 0 plaintext remaining, sampled 0, failed 0.
 raw account name in the database now: e1:1:...
   [PASS] database holds an e1: envelope
   [PASS] all encrypted: host started
-  [PASS] app returns plaintext name 'Apex Rewards Card'
+  [PASS] app returns plaintext name 'High-Yield Savings'
 
 --- strict reads (ColumnEncryptionAllowLegacyPlaintext=false) after verify reports 0 plaintext
   [PASS] strict reads: host started
-  [PASS] strict reads work: 'Apex Rewards Card'
+  [PASS] strict reads work: 'High-Yield Savings'
 
 --- negative guards (the host must refuse)
   [PASS] ColumnEncryptionWrite=false together with strict reads: host refused to start
@@ -273,7 +273,7 @@ merged_transactions.snapshot: encrypted rows 0, would decrypt 0, changed meanwhi
   (exit code 0)
   [PASS] decrypt-all --dry-run (exit 0)
 
---- dotnet FlowLedger.Api.dll --column-encryption-decrypt-all --tenant 8bb4456b-0f62-44f2-8430-193c4a1e309b
+--- dotnet FlowLedger.Api.dll --column-encryption-decrypt-all --tenant 20b8ceec-f52e-44ce-aa29-1ba872c71ec2
 Decrypt-all finished.
 accounts.name: encrypted rows 6, decrypted 6, changed meanwhile 0, failed to authenticate 0, ciphertext remaining 0.
 accounts.external_account_ref: encrypted rows 0, decrypted 0, changed meanwhile 0, failed to authenticate 0, ciphertext remaining 0.
@@ -385,8 +385,8 @@ sheet_bills.match_text: 0 encrypted, 0 plaintext remaining, sampled 0, failed 0.
   [PASS] verify --require-complete (exit 0)
 
 ### STAGE 3: blind fingerprint (read stage, write stage, backfill) then transaction text encryption (#296)
--rw-r--r--    1 root     root         36769 Dec  3 18:53 /tmp/pre-stage3-directory.dump
--rw-r--r--    1 root     root        233151 Dec  3 18:53 /tmp/pre-stage3-ledger.dump
+-rw-r--r--    1 root     root         37061 Dec  3 19:24 /tmp/pre-stage3-directory.dump
+-rw-r--r--    1 root     root        233227 Dec  3 19:24 /tmp/pre-stage3-ledger.dump
   [PASS] pre-stage-3 dumps taken (the only way back to a clear fingerprint)
   [PASS] BlindFingerprintRead=true (stage 1 of 2, every instance first): host started
   [PASS] BlindFingerprint=true (stage 2: new rows are written blind): host started
@@ -465,7 +465,7 @@ transactions.tags: 96 encrypted, 0 plaintext remaining, sampled 50, failed 0.
 merged_transactions.snapshot: 0 encrypted, 0 plaintext remaining, sampled 0, failed 0.
   (exit code 0)
   [PASS] column-encryption-verify --require-complete (exit 0)
-raw description at rest: e1:1:H
+raw description at rest: e1:1:j
   [PASS] transaction text is an envelope at rest
   [PASS] text encrypted: host started
 S tenant transactions: 309; with search=a: 272
@@ -507,7 +507,7 @@ merged_transactions.snapshot: 0 encrypted, 0 plaintext remaining, sampled 0, fai
 --- ROLLBACK 3c: full fingerprint rollback = restore the pre-stage-3 backup (restore drill into scratch databases)
 restored copy: 954 clear fingerprints; live ledger: 954 blind
   [PASS] restored copy has clear fingerprints again
-  [PASS] host on the RESTORED databases reads encrypted data with the escrowed KEK + directory key ('Apex Rewards Card')
+  [PASS] host on the RESTORED databases reads encrypted data with the escrowed KEK + directory key ('High-Yield Savings')
 
 --- wrong KEK must not open anything (escrow matters)
   GET /api/accounts with the wrong KEK -> HTTP 500
@@ -580,9 +580,9 @@ policies: 28, forced tables: 28
 
 --- point ConnectionStrings:flowledger at the runtime role
   [PASS] runtime role + RLS: host started
-  [PASS] tenant 6efeab94-577a-cc51-b15e-90b1433e9455 reads through the app under RLS
-  [PASS] tenant 8bb4456b-0f62-44f2-8430-193c4a1e309b reads through the app under RLS
-  [PASS] tenant 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 reads through the app under RLS
+  [PASS] tenant e3a08f35-4593-c507-1aee-8a1e79b645b3 reads through the app under RLS
+  [PASS] tenant 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 reads through the app under RLS
+  [PASS] tenant 87589664-6bdc-4a58-9f1d-0beda6c22664 reads through the app under RLS
   [PASS] same transaction count under RLS (309)
 
 --- what the database itself enforces (as fl_app, bypassing the application)
@@ -597,9 +597,9 @@ tenant S, others:   0
   unscoped log lines in this host so far: 0
 
 --- scheduled backup + drill under the runtime role
-  HTTP 500 {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.1","title":"Backup failed","status":500,"detail":"42501: permission denied to create database","traceId":"00-d6f64fd48700ccf4709ab621bd2e7b65-95818c01f538254d-03"}
+  HTTP 500 {"type":"https://tools.ietf.org/html/rfc9110#section-15.6.1","title":"Backup failed","status":500,"detail":"42501: permission denied to create database","traceId":"00-344e8aa10dd421c3ee96b3e640077b91-a2126a9b22802fd1-03"}
   (expected: the drill creates a scratch database and sets session_replication_role; the runtime role has neither right)
-  after granting CREATEDB + SET session_replication_role to the runtime role: HTTP 200 {"ok":true,"startedUtc":"2026-12-03T18:55:10.3653554+00:00","finishedUtc":"2026-12-03T18:55:12.8089034+00:00","snapshotDir":"backup-20261203-185510","rows":1278,"offsiteOk":null,"offsiteDetail":"No of
+  after granting CREATEDB + SET session_replication_role to the runtime role: HTTP 200 {"ok":true,"startedUtc":"2026-12-03T19:25:54.8291079+00:00","finishedUtc":"2026-12-03T19:25:57.2928144+00:00","snapshotDir":"backup-20261203-192554","rows":1279,"offsiteOk":null,"offsiteDetail":"No of
   [PASS] backup-now + drill work once the runtime role has CREATEDB and SET session_replication_role
 
 --- dotnet FlowLedger.Api.dll --column-encryption-verify --require-complete
@@ -654,7 +654,7 @@ Migrations are up to date.
 
 ### STAGE 5: sharding and --shard-move (ADR 0023 P5) (optional stage)
 
---- dotnet FlowLedger.Api.dll --shard-move 8bb4456b-0f62-44f2-8430-193c4a1e309b b --dry-run
+--- dotnet FlowLedger.Api.dll --shard-move 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 b --dry-run
 Sharding is not enabled: set TenantProtection:Sharding=true, TenantProtection:Directory=true and the shard connection strings.
   (exit code 2)
   [PASS] --shard-move with sharding off exits 2 (exit 2)
@@ -679,7 +679,7 @@ Migrations are up to date on 2 shard(s): primary, b.
   [PASS] sharding on (everything still on primary): host started
   [PASS] /ready is OK with two shards (ready only when EVERY shard is migrated)
 
---- dotnet FlowLedger.Api.dll --shard-move 8bb4456b-0f62-44f2-8430-193c4a1e309b b --dry-run
+--- dotnet FlowLedger.Api.dll --shard-move 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 b --dry-run
 Would fence the tenant, copy 381 row(s) in 10 table(s) to 'b' (it already holds 0 row(s) of this tenant, which would be discarded), verify, flip and purge 'primary'. Fence wait 4s.
   account_balance_snapshots: 6
   account_connector_links: 6
@@ -694,7 +694,7 @@ Would fence the tenant, copy 381 row(s) in 10 table(s) to 'b' (it already holds 
   (exit code 0)
   [PASS] --shard-move --dry-run (exit 0)
 
---- dotnet FlowLedger.Api.dll --shard-move 8bb4456b-0f62-44f2-8430-193c4a1e309b b --fence-wait-seconds 3
+--- dotnet FlowLedger.Api.dll --shard-move 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 b --fence-wait-seconds 3
 Moved 381 row(s); 15 encrypted value(s) verified byte-identical.
   account_balance_snapshots: 6
   account_connector_links: 6
@@ -728,15 +728,15 @@ Moved 381 row(s); 15 encrypted value(s) verified byte-identical.
   transaction_splits: 0
   transactions: 318
   (exit code 0)
-  [PASS] --shard-move 8bb4456b-0f62-44f2-8430-193c4a1e309b b (exit 0)
+  [PASS] --shard-move 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 b (exit 0)
 tenant S rows: before=318  shard b=318  primary=0
   [PASS] rows moved: 318 on shard b, 0 left on primary
-  [PASS] tenant S is served from shard b and decrypts ('Apex Rewards Card')
+  [PASS] tenant S is served from shard b and decrypts ('High-Yield Savings')
   [PASS] household (primary) unaffected
 
 --- ROLLBACK 5: move the tenant back, then sharding off
 
---- dotnet FlowLedger.Api.dll --shard-move 8bb4456b-0f62-44f2-8430-193c4a1e309b primary --fence-wait-seconds 3
+--- dotnet FlowLedger.Api.dll --shard-move 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 primary --fence-wait-seconds 3
 Moved 381 row(s); 15 encrypted value(s) verified byte-identical.
   account_balance_snapshots: 6
   account_connector_links: 6
@@ -770,7 +770,7 @@ Moved 381 row(s); 15 encrypted value(s) verified byte-identical.
   transaction_splits: 0
   transactions: 318
   (exit code 0)
-  [PASS] --shard-move 8bb4456b-0f62-44f2-8430-193c4a1e309b primary (move back) (exit 0)
+  [PASS] --shard-move 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 primary (move back) (exit 0)
 tenant S rows: shard b=0 primary=318
   [PASS] tenant S fully back on primary
   [PASS] sharding off: host started
@@ -782,20 +782,20 @@ tenant S rows: shard b=0 primary=318
 
 --- dotnet FlowLedger.Api.dll --key-rotate-kek --dry-run
 DRY RUN (nothing was written)
-Current KEK id 4e9fed64. 3 tenant(s), 3 data key(s); 3 on another KEK; would rewrap 3.
+Current KEK id c45ce074. 3 tenant(s), 3 data key(s); 3 on another KEK; would rewrap 3.
   (exit code 0)
   [PASS] --key-rotate-kek --dry-run (exit 0)
 
 --- dotnet FlowLedger.Api.dll --key-rotate-kek
 KEK rotation finished.
-Current KEK id 4e9fed64. 3 tenant(s), 3 data key(s); 3 on another KEK; rewrapped 3.
+Current KEK id c45ce074. 3 tenant(s), 3 data key(s); 3 on another KEK; rewrapped 3.
 Every data key is on the current KEK; the previous KEKs may be retired once your KEK escrow holds the current one.
   (exit code 0)
   [PASS] --key-rotate-kek (exit 0)
 
 --- dotnet FlowLedger.Api.dll --key-rotate-kek
 KEK rotation finished.
-Current KEK id 4e9fed64. 3 tenant(s), 3 data key(s); 0 on another KEK; rewrapped 0.
+Current KEK id c45ce074. 3 tenant(s), 3 data key(s); 0 on another KEK; rewrapped 0.
 Every data key is on the current KEK; the previous KEKs may be retired once your KEK escrow holds the current one.
   (exit code 0)
   [PASS] --key-rotate-kek again is idempotent (exit 0)
@@ -806,14 +806,14 @@ Every data key is on the current KEK; the previous KEKs may be retired once your
 
 --- dotnet FlowLedger.Api.dll --key-rotate-kek
 KEK rotation finished.
-Current KEK id b59cb331. 3 tenant(s), 3 data key(s); 3 on another KEK; rewrapped 3.
+Current KEK id 437f394e. 3 tenant(s), 3 data key(s); 3 on another KEK; rewrapped 3.
 Every data key is on the current KEK; the previous KEKs may be retired once your KEK escrow holds the current one.
   (exit code 0)
   [PASS] --key-rotate-kek (back to the original KEK) (exit 0)
 
 --- DEK rotation for one tenant
 
---- dotnet FlowLedger.Api.dll --key-rotate-dek 8bb4456b-0f62-44f2-8430-193c4a1e309b --dry-run
+--- dotnet FlowLedger.Api.dll --key-rotate-dek 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 --dry-run
 DRY RUN (nothing was written)
 accounts.name: older-version envelopes 0, would rewrite 0, changed meanwhile 0, failed to authenticate 0, still on an older version 0.
 accounts.external_account_ref: older-version envelopes 0, would rewrite 0, changed meanwhile 0, failed to authenticate 0, still on an older version 0.
@@ -833,7 +833,7 @@ merged_transactions.snapshot: older-version envelopes 0, would rewrite 0, change
   (exit code 0)
   [PASS] --key-rotate-dek --dry-run (exit 0)
 
---- dotnet FlowLedger.Api.dll --key-rotate-dek 8bb4456b-0f62-44f2-8430-193c4a1e309b
+--- dotnet FlowLedger.Api.dll --key-rotate-dek 20b8ceec-f52e-44ce-aa29-1ba872c71ec2
 Created data key version 2.
 accounts.name: older-version envelopes 6, rewritten 6, changed meanwhile 0, failed to authenticate 0, still on an older version 0.
 accounts.external_account_ref: older-version envelopes 0, rewritten 0, changed meanwhile 0, failed to authenticate 0, still on an older version 0.
@@ -853,7 +853,7 @@ merged_transactions.snapshot: older-version envelopes 0, rewritten 0, changed me
   (exit code 0)
   [PASS] --key-rotate-dek (exit 0; 3 only means envelopes remain until the DEK cache lapses)
 
---- dotnet FlowLedger.Api.dll --key-rotate-dek 8bb4456b-0f62-44f2-8430-193c4a1e309b --resume
+--- dotnet FlowLedger.Api.dll --key-rotate-dek 20b8ceec-f52e-44ce-aa29-1ba872c71ec2 --resume
 Re-encrypting under data key version 2.
 accounts.name: older-version envelopes 0, rewritten 0, changed meanwhile 0, failed to authenticate 0, still on an older version 0.
 accounts.external_account_ref: older-version envelopes 0, rewritten 0, changed meanwhile 0, failed to authenticate 0, still on an older version 0.
@@ -879,36 +879,36 @@ raw name at rest: e1:2:...
 
 --- crypto-shred (irreversible): household refused, throwaway tenant shredded after the token round trip
 
---- dotnet FlowLedger.Api.dll --tenant-crypto-shred 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9
+--- dotnet FlowLedger.Api.dll --tenant-crypto-shred 87589664-6bdc-4a58-9f1d-0beda6c22664
 WARNING: Blind fingerprints are on: the tenant's blind-index key is destroyed with its DEKs, so fingerprints in backups can no longer be recomputed or joined (restored rows can never be matched against a re-import).
-Nothing was changed. Tenant 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 has 1 data key version(s) that WOULD be destroyed (irreversibly), then its rows erased.
-To proceed run again with: --confirm shred-639e1bd0dcf5
+Nothing was changed. Tenant 87589664-6bdc-4a58-9f1d-0beda6c22664 has 1 data key version(s) that WOULD be destroyed (irreversibly), then its rows erased.
+To proceed run again with: --confirm shred-875896646bdc
   (exit code 4)
   [PASS] no --confirm: nothing changed, exit 4
 
---- dotnet FlowLedger.Api.dll --tenant-crypto-shred 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 --confirm shred-000000000000
+--- dotnet FlowLedger.Api.dll --tenant-crypto-shred 87589664-6bdc-4a58-9f1d-0beda6c22664 --confirm shred-000000000000
 WARNING: Blind fingerprints are on: the tenant's blind-index key is destroyed with its DEKs, so fingerprints in backups can no longer be recomputed or joined (restored rows can never be matched against a re-import).
-Nothing was changed. Tenant 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 has 1 data key version(s) that WOULD be destroyed (irreversibly), then its rows erased.
-To proceed run again with: --confirm shred-639e1bd0dcf5
+Nothing was changed. Tenant 87589664-6bdc-4a58-9f1d-0beda6c22664 has 1 data key version(s) that WOULD be destroyed (irreversibly), then its rows erased.
+To proceed run again with: --confirm shred-875896646bdc
   (exit code 4)
   [PASS] a wrong token changes nothing (exit 4, token reprinted) (exit 4)
 
---- dotnet FlowLedger.Api.dll --tenant-crypto-shred 6efeab94-577a-cc51-b15e-90b1433e9455 --confirm shred-6efeab94577a
+--- dotnet FlowLedger.Api.dll --tenant-crypto-shred e3a08f35-4593-c507-1aee-8a1e79b645b3 --confirm shred-e3a08f354593
 Refused: The household tenant cannot be erased.
   (exit code 1)
   [PASS] household tenant cannot be shredded (exit 1)
 DEK rows for the throwaway tenant before: 1
 
---- dotnet FlowLedger.Api.dll --tenant-crypto-shred 639e1bd0-dcf5-43aa-8a26-b6dd9ce68da9 --confirm shred-639e1bd0dcf5
+--- dotnet FlowLedger.Api.dll --tenant-crypto-shred 87589664-6bdc-4a58-9f1d-0beda6c22664 --confirm shred-875896646bdc
 info: FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor[575569746]
       Row-level security: connection opened in the explicit unscoped (all tenants) mode.
 info: FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor[575569746]
       Row-level security: connection opened in the explicit unscoped (all tenants) mode.
 WARNING: Blind fingerprints are on: the tenant's blind-index key is destroyed with its DEKs, so fingerprints in backups can no longer be recomputed or joined (restored rows can never be matched against a re-import).
 WARNING: Other running processes may keep this tenant's DEKs in memory for up to 0.1 minutes (TenantEncryption:DekCacheTtl); restart them to cut that window to zero.
-Crypto-shred complete: 1 data key version(s) destroyed; 392 row(s) and 0 file(s) erased.
+Crypto-shred complete: 1 data key version(s) destroyed; 396 row(s) and 0 file(s) erased.
   (exit code 0)
-  [PASS] --tenant-crypto-shred --confirm shred-639e1bd0dcf5 (exit 0)
+  [PASS] --tenant-crypto-shred --confirm shred-875896646bdc (exit 0)
   [PASS] tenant rows erased
   [PASS] its DEKs are destroyed
 
@@ -918,15 +918,15 @@ Crypto-shred complete: 1 data key version(s) destroyed; 392 row(s) and 0 file(s)
   [PASS] setup wizard reachable by the household tenant
   GET /api/setup (another tenant) -> HTTP 403
   [PASS] another tenant gets 403
-  PUT /api/setup/mode Open+Enabled with nothing verified -> HTTP 409 {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Sign-up mode not accepted","status":409,"detail":"Not ready yet: verify \"Public address\"; verify \"Encryption and directory keys\"; verify \"Email (SMTP)\"; verify \"Bot protection (Cloudflare Turnstile)\".","traceId":"00-7b3c9
+  PUT /api/setup/mode Open+Enabled with nothing verified -> HTTP 409 {"type":"https://tools.ietf.org/html/rfc9110#section-15.5.10","title":"Sign-up mode not accepted","status":409,"detail":"Not ready yet: verify \"Public address\"; verify \"Encryption and directory keys\"; verify \"Email (SMTP)\"; verify \"Bot protection (Cloudflare Turnstile)\".","traceId":"00-39521
   [PASS] the readiness gate refuses Open/Enabled until the prerequisites are verified (HTTP 409)
 
 ### STAGE 7 (pin Tenancy:LegacyOwnerIssuer, a precondition of sign-up), STAGE 8 (Signup:Mode Invite -> Open), STAGE 9 (billing)
   [PASS] UNPINNED (issuer blank): host started
-  a Google login with the owner's verified email, issuer NOT pinned -> tenant 6efeab94-577a-cc51-b15e-90b1433e9455 isHousehold=true
+  a Google login with the owner's verified email, issuer NOT pinned -> tenant e3a08f35-4593-c507-1aee-8a1e79b645b3 isHousehold=true
   [PASS] DEMONSTRATED: without the pin that login joins the household tenant (this is why the pin must come first)
   [PASS] PINNED (Tenancy:LegacyOwnerIssuer=the IdP issuer): host started
-  same email via Google, issuer pinned -> tenant 85a94e43-883b-4c9a-8ec7-56fe60b20cb1 isHousehold=false
+  same email via Google, issuer pinned -> tenant 2180c6b4-3a0b-4515-b88d-6adffe74d5c6 isHousehold=false
   [PASS] pinned: the Google login gets its own tenant, not the household
   [PASS] the owner's real IdP login still maps to the household
 
@@ -938,7 +938,7 @@ Crypto-shred complete: 1 data key version(s) destroyed; 392 row(s) and 0 file(s)
   [PASS] Signup:Mode=Invite: host started
   [PASS] uninvited verified email: 403 (no tenant)
   [PASS] invited address but UNVERIFIED email: 403
-  [PASS] invited + verified: own tenant 461652ed-3b56-41f4-aa94-0e591ab27969
+  [PASS] invited + verified: own tenant e51fd102-b775-4a3d-ac84-2a83651e2956
 
 --- STAGE 8b: Signup:Mode=Open
   [PASS] Signup:Mode=Open: host started
@@ -950,9 +950,8 @@ Crypto-shred complete: 1 data key version(s) destroyed; 392 row(s) and 0 file(s)
   [PASS] Signup:Mode unset (Closed): host started
 
 --- STAGE 9: Billing:Mode=Enabled on the API (Stripe TEST PLACEHOLDERS: shape-validated at start only, nothing is sent to Stripe)
-TODO(#309): re-check key names once the Billing configuration PR lands (Billing:Packages[], AutomaticTax, AccrualMode); this rehearsal used the keys on master at the time.
   [PASS] Billing:Mode=Enabled (placeholders): host started
-  GET /api/billing/status -> HTTP 200 {"state":"never","plan":{"name":"Base","monthlyPrice":5,"held":false},"addOns":[{"id":"plus","name":"Plus","monthlyPrice":10,"held":false},{"id":"pro","name":"P
+  GET /api/billing/status -> HTTP 200 {"state":"never","plan":{"name":"Base","monthlyPrice":5,"held":false},"addOns":[{"id":"tax","name":"Tax","monthlyPrice":5,"held":false}],"connectivity":{"includ
   [PASS] billing routes are mapped when Enabled
   [PASS] Billing:Mode=Disabled (rollback): host started
   [PASS] billing routes gone again (404): every feature on, nothing stored or called
@@ -973,5 +972,5 @@ ops key rotation + crypto-shred    | ok           | ok           | rollback of a
 6 setup wizard (API side)          | ok           | n/a          | SMTP/Turnstile/OAuth/Stripe verification is operator-only (needs real accounts)
 7 pin Tenancy:LegacyOwnerIssuer    | ok           | ok           | takeover without the pin demonstrated
 8 Signup Invite -> Open (API side) | ok           | ok           | web host, SMTP, Turnstile, OAuth apps are operator-only; needs Api:TenantSigningKey
-9 billing (API side, placeholders) | ok           | ok           | keys on master; TODO re-check after #309; Stripe/Web are operator-only
+9 billing (API side, placeholders) | ok           | ok           | merged #309/#321 keys (Packages, AutomaticTax, ContinuousYear); Stripe/Web are operator-only
 checks passed: 163   failed: 0
