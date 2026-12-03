@@ -223,6 +223,24 @@ public sealed class MultiUserSettingsTests
         }
     }
 
+    [Theory]
+    [InlineData("Open")]
+    [InlineData("Invite")]
+    public void Local_sign_up_requires_signed_tenants_outside_development(string mode)
+    {
+        var env = new Env("Production");
+        var cfg = Cfg(("Signup:Mode", mode), RandomTenant, Signing, (MultiUserSettings.RequireSignedTenantKey, "false"));
+
+        MultiUserSettings.RequireSignedTenant(cfg, env).Should().BeTrue();
+        var act = () => MultiUserSettings.Validate(cfg, env, new CaptureLogger());
+        act.Should().Throw<InvalidOperationException>().WithMessage("*RequireSignedTenant=false is not allowed*");
+
+        var missingKey = () => MultiUserSettings.Validate(Cfg(("Signup:Mode", mode), RandomTenant), env, new CaptureLogger());
+        missingKey.Should().Throw<InvalidOperationException>().WithMessage("*Api:TenantSigningKey*");
+        MultiUserSettings.Validate(Cfg(("Signup:Mode", mode), RandomTenant, Signing), env, new CaptureLogger());
+        MultiUserSettings.RequireSignedTenant(cfg, new Env("Development")).Should().BeFalse();
+    }
+
     [Fact]
     public void The_unsigned_opt_out_still_applies_in_development_and_without_oidc()
     {

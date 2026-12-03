@@ -18,9 +18,7 @@ public enum SignUpMode
 }
 
 /// <summary>
-/// Shared (Api, Web) reading and startup validation of the multi-user security switches (#135, #145, #159). Every check only fires when OIDC
-/// sign-in is enabled and the host is not Development, so single-household and anonymous (<c>Auth:AllowAnonymous</c>) installs and CI are untouched.
-/// Each failure message names its exact opt-out key so an operator can keep the old behaviour deliberately.
+/// Shared (Api, Web) reading and startup validation of the multi-user security switches (#135, #145, #159).
 /// </summary>
 public static partial class MultiUserSettings
 {
@@ -109,7 +107,7 @@ public static partial class MultiUserSettings
     };
 
     /// <summary>
-    /// Whether the API must refuse any request without a valid <c>X-Tenant-Sig</c>. Always true when OIDC is enabled outside Development (#271:
+    /// Whether the API must refuse any request without a valid <c>X-Tenant-Sig</c>. Always true when sign-in is enabled outside Development (#271:
     /// the shared API key is then used on behalf of many tenants, and <c>Api:RequireSignedTenant=false</c> is refused at startup); otherwise only
     /// an explicit <c>Api:RequireSignedTenant=true</c> turns it on, so single-household, anonymous, Development and CI hosts are unchanged.
     /// </summary>
@@ -199,12 +197,12 @@ public static partial class MultiUserSettings
 
     public static void ValidateSigning(IConfiguration cfg, IHostEnvironment env, ILogger logger)
     {
-        // #271: with OIDC on outside Development there is no opt-out. The shared API key is then used on behalf of every tenant, so an unsigned
+        // #271: with sign-in on outside Development there is no opt-out. The shared API key is then used on behalf of every tenant, so an unsigned
         // tenant header would let anyone holding it read or change any tenant's data.
         if (MultiUserOutsideDevelopment(cfg, env) && bool.TryParse(cfg[RequireSignedTenantKey], out var optOut) && !optOut)
         {
             throw new InvalidOperationException(
-                $"{RequireSignedTenantKey}=false is not allowed while OIDC sign-in is enabled outside Development: the shared API key acts on behalf of every tenant, " +
+                $"{RequireSignedTenantKey}=false is not allowed while sign-in is enabled outside Development: the shared API key acts on behalf of every tenant, " +
                 $"and without a signed tenant assertion anyone holding it can read or change any tenant's data. Remove {RequireSignedTenantKey}=false and set " +
                 $"{TenantSigningKeyKey} (same value on api and web, at least {MinSigningKeyLength} characters, different from Api:Key; `openssl rand -hex 32`).");
         }
@@ -215,9 +213,9 @@ public static partial class MultiUserSettings
                 || string.Equals(key, cfg["Api:Key"], StringComparison.Ordinal) || string.Equals(key, cfg["Api:PreviousKey"], StringComparison.Ordinal)))
         {
             throw new InvalidOperationException(
-                "A signed tenant assertion is required (OIDC sign-in is enabled, so the shared API key acts on behalf of many tenants, or Api:RequireSignedTenant=true). " +
+                "A signed tenant assertion is required (sign-in is enabled, so the shared API key acts on behalf of many tenants, or Api:RequireSignedTenant=true). " +
                 $"Set {TenantSigningKeyKey} (env Api__TenantSigningKey, same value on api and web, at least {MinSigningKeyLength} characters, different from Api:Key; " +
-                $"`openssl rand -hex 32`). {RequireSignedTenantKey}=false is not accepted while OIDC sign-in is enabled outside Development.");
+                $"`openssl rand -hex 32`). {RequireSignedTenantKey}=false is not accepted while sign-in is enabled outside Development.");
         }
     }
 
