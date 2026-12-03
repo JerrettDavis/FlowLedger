@@ -93,7 +93,7 @@ internal sealed class ColumnEncryptionBackfill(
     /// </summary>
     public async Task<long> ClearFingerprintsAsync(CancellationToken ct = default)
     {
-        long total = 0;
+        long total = 0; // both tables, every shard
         foreach (var source in dataSources)
         {
             await using var conn = await OpenAsync(source, ct);
@@ -109,20 +109,13 @@ internal sealed class ColumnEncryptionBackfill(
 
     private async Task RequireBlindFingerprintsAsync(CancellationToken ct)
     {
-        if ((activeGroups & EncryptedColumnGroups.TransactionText) == 0)
-        {
-            return;
-        }
-
-        var clear = await ClearFingerprintsAsync(ct);
-        if (clear > 0)
+        if ((activeGroups & EncryptedColumnGroups.TransactionText) != 0 && await ClearFingerprintsAsync(ct) is var clear and > 0)
         {
             throw new InvalidOperationException(
                 $"{clear} clear transaction fingerprint(s) remain: transaction text cannot be encrypted until the blind fingerprint is complete. Run --fingerprint-backfill, then --fingerprint-verify --require-complete (exit 0).");
         }
     }
 
-    /// <summary>Verify of the active groups, or of every catalog column (<paramref name="allColumns"/>, for the rollback check that no envelope remains anywhere).</summary>
     public async Task<IReadOnlyList<ColumnProgress>> VerifyAsync(int sampleSize = DefaultSampleSize, Guid? onlyTenant = null, CancellationToken ct = default, bool allColumns = false, EncryptedColumnGroups? groups = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(sampleSize, 1);
