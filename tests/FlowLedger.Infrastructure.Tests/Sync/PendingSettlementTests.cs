@@ -94,7 +94,7 @@ public sealed class PendingSettlementTests : IAsyncLifetime
         await RunAsync(tenant, TxAmount("OTHER", false, TestClock.Today, 5m, "UNRELATED"));
 
         await using var v = _fixture.CreateDbContext(tenant);
-        var hold = await v.Transactions.SingleAsync(t => t.Description == "FUEL PREAUTH");
+        var hold = (await v.Transactions.ToListAsync()).Single(t => t.Description == "FUEL PREAUTH"); // filtered in memory: the description is encrypted when the suite switch is on
         hold.Status.Should().Be(TransactionStatus.Skipped, "stale pending holds must not count as spend");
     }
 
@@ -107,7 +107,7 @@ public sealed class PendingSettlementTests : IAsyncLifetime
         await RunAsync(tenant, TxAmount("OTHER2", false, TestClock.Today, 5m, "UNRELATED"));
 
         await using var v = _fixture.CreateDbContext(tenant);
-        (await v.Transactions.SingleAsync(t => t.Description == "HOTEL HOLD")).Status.Should().Be(TransactionStatus.Pending);
+        (await v.Transactions.ToListAsync()).Single(t => t.Description == "HOTEL HOLD").Status.Should().Be(TransactionStatus.Pending);
     }
 
     // ── rollout stages: rows stored in one form must be found, settled and kept alive by a sync running in the other ──

@@ -121,8 +121,8 @@ public sealed class TransactionKeysetPagingTests : IAsyncLifetime
 
         walked.Select(t => t.Id).Should().Equal(expected.Select(t => t.Id));
         walked.Should().OnlyContain(t => t.Description.StartsWith("Coffee", StringComparison.Ordinal));
-        log.Sql.Where(s => s.Contains("FROM transactions", StringComparison.OrdinalIgnoreCase)).Should().NotBeEmpty()
+        log.Sql.Where(s => s.Contains("FROM transactions", StringComparison.OrdinalIgnoreCase) && !s.Contains("= ANY (@chunk)", StringComparison.Ordinal)).Should().NotBeEmpty()
             .And.OnlyContain(s => !s.Contains("OFFSET", StringComparison.OrdinalIgnoreCase) && s.Contains("LIMIT", StringComparison.OrdinalIgnoreCase),
-                "each page is an index range with a LIMIT, never an OFFSET that rescans the rows before it");
+                "each page is an index range with a LIMIT, never an OFFSET that rescans the rows before it (the by-id load of the matching page under encrypted text is a primary key lookup)");
     }
 }

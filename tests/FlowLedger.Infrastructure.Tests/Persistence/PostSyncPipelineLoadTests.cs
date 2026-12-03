@@ -62,6 +62,7 @@ public sealed class PostSyncPipelineLoadTests : IAsyncLifetime
         var options = new DbContextOptionsBuilder<FlowLedgerDbContext>()
             .UseNpgsql(_fixture.ConnectionString, n => n.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name))
             .AddInterceptors(log)
+            .AddInterceptors(ColumnEncryptionRig.FromEnvironment()?.Interceptors.All ?? [])
             .Options;
         await using var db = new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), tenant);
         var aliases = new EfMerchantAliasStore(db, tenant);
@@ -70,7 +71,7 @@ public sealed class PostSyncPipelineLoadTests : IAsyncLifetime
         List<Guid> scope;
         await using (var pick = _fixture.CreateDbContext(tenant))
         {
-            scope = await pick.Transactions.OrderBy(t => t.Description).Take(10).Select(t => t.Id).ToListAsync();
+            scope = await pick.Transactions.OrderBy(t => t.Id).Take(10).Select(t => t.Id).ToListAsync();
         }
 
         log.Sql.Clear();
@@ -81,7 +82,7 @@ public sealed class PostSyncPipelineLoadTests : IAsyncLifetime
         historySelects.Should().ContainSingle("one id lookup, no history scan");
         historySelects[0].Should().NotContain("LIMIT", "the lookup is by id, not a newest-first window");
         await using var verify = _fixture.CreateDbContext(tenant);
-        (await verify.Transactions.CountAsync(t => t.MerchantName == "Cafe")).Should().Be(10, "rows outside the sync's scope are not touched");
+        (await verify.Transactions.AsNoTracking().ToListAsync()).Count(t => t.MerchantName == "Cafe").Should().Be(10, "rows outside the sync's scope are not touched");
         (await verify.Transactions.CountAsync()).Should().Be(count);
     }
 
@@ -93,6 +94,7 @@ public sealed class PostSyncPipelineLoadTests : IAsyncLifetime
         var options = new DbContextOptionsBuilder<FlowLedgerDbContext>()
             .UseNpgsql(_fixture.ConnectionString, n => n.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name))
             .AddInterceptors(log)
+            .AddInterceptors(ColumnEncryptionRig.FromEnvironment()?.Interceptors.All ?? [])
             .Options;
         await using var db = new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), tenant);
         var aliases = new EfMerchantAliasStore(db, tenant);
@@ -106,7 +108,7 @@ public sealed class PostSyncPipelineLoadTests : IAsyncLifetime
         log.Sql.Count(sql => sql.Contains("FROM transactions", StringComparison.OrdinalIgnoreCase)).Should().Be(1, "one history read, no per-row lookups");
         db.ChangeTracker.Entries<Transaction>().Should().BeEmpty("saved batches are detached, the history is never tracked");
         await using var verify = _fixture.CreateDbContext(tenant);
-        (await verify.Transactions.CountAsync(t => t.MerchantName == "Cafe")).Should().Be(count);
+        (await verify.Transactions.AsNoTracking().ToListAsync()).Count(t => t.MerchantName == "Cafe").Should().Be(count);
     }
 
     [DockerFact]
@@ -129,6 +131,7 @@ public sealed class PostSyncPipelineLoadTests : IAsyncLifetime
         var options = new DbContextOptionsBuilder<FlowLedgerDbContext>()
             .UseNpgsql(_fixture.ConnectionString, n => n.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name))
             .AddInterceptors(log)
+            .AddInterceptors(ColumnEncryptionRig.FromEnvironment()?.Interceptors.All ?? [])
             .Options;
         return (tenant, log, new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), tenant));
     }

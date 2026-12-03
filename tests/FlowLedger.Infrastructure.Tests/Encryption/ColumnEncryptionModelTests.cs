@@ -166,8 +166,9 @@ public sealed class ColumnEncryptionModelTests
 
     // ── transaction text group (issue #296) ───────────────────────────────────
 
-    private static FlowLedgerDbContext NewTextContext() =>
-        NewContext(new ColumnEncryptionRig(allowLegacyPlaintext: true, groups: EncryptedColumnGroups.All));
+    private static readonly ColumnEncryptionRig TextRig = new(allowLegacyPlaintext: true, groups: EncryptedColumnGroups.All);
+
+    private static FlowLedgerDbContext NewTextContext() => NewContext(TextRig);
 
     [Fact]
     public void Transaction_text_columns_are_their_own_group_and_the_core_flag_alone_leaves_them_queryable()

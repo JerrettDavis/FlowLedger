@@ -35,7 +35,11 @@ public sealed class TransactionTextEncryptionTests : IAsyncLifetime
 
     public Task DisposeAsync() => Task.CompletedTask;
 
-    private static ColumnEncryptionRig NewRig(bool allowLegacyPlaintext = false) => new(allowLegacyPlaintext, groups: EncryptedColumnGroups.All);
+    // Shared on purpose: EF builds one internal service provider per distinct interceptor set and errors past twenty in a process. Tests isolate by tenant.
+    private static readonly ColumnEncryptionRig StrictRig = new(allowLegacyPlaintext: false, groups: EncryptedColumnGroups.All);
+    private static readonly ColumnEncryptionRig LenientRig = new(allowLegacyPlaintext: true, groups: EncryptedColumnGroups.All);
+
+    private static ColumnEncryptionRig NewRig(bool allowLegacyPlaintext = false) => allowLegacyPlaintext ? LenientRig : StrictRig;
 
     private FlowLedgerDbContext Ctx(TestTenantContext? tenant, ColumnEncryptionRig? rig)
     {
@@ -270,6 +274,8 @@ public sealed class TransactionTextEncryptionTests : IAsyncLifetime
             db.Transactions.Add(tx);
             await db.SaveChangesAsync();
             tx.Description.Should().Be("COFFEE SHOP #12 AUSTIN", "the save puts the plaintext back on the entity");
+            db.Entry(tx).State.Should().Be(EntityState.Unchanged, "restoring the plaintext must not leave a saved row Modified in the tracker");
+            (await db.SaveChangesAsync()).Should().Be(0, "a second save has nothing to write");
         }
 
         foreach (var column in new[] { "description", "merchant_name", "notes", "suggested_name", "tags" })

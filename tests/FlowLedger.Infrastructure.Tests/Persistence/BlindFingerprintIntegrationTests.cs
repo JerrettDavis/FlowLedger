@@ -19,6 +19,12 @@ namespace FlowLedger.Infrastructure.Tests.Persistence;
 [Collection("Integration")]
 public sealed class BlindFingerprintIntegrationTests : IAsyncLifetime
 {
+    private static EncryptedColumnGroups GuardGroups => ColumnEncryptionRig.FromEnvironment()?.Groups ?? EncryptedColumnGroups.Core;
+
+    /// <summary>The blind-fingerprint findings of the guard; the text-flag findings (clear fingerprints seeded on purpose here) are the text tests' business.</summary>
+    private static async Task<IReadOnlyList<string>> FindBlindFindingsAsync(NpgsqlDataSource source, BlindFingerprintMode mode) =>
+        [.. (await ProtectionStateGuard.FindAsync(source, GuardGroups, mode, default)).Where(f => !f.Contains(ColumnEncryptionSettings.TransactionTextKey, StringComparison.Ordinal))];
+
     private readonly IntegrationTestFixture _fixture;
     private readonly BlindFingerprintRig _rig = new();
 
@@ -259,14 +265,14 @@ public sealed class BlindFingerprintIntegrationTests : IAsyncLifetime
         var tenant = TestTenantContext.New();
         await SeedAsync(tenant, "CLEAR|ONLY");
         await using var source = NpgsqlDataSource.Create(_fixture.ConnectionString);
-        (await ProtectionStateGuard.FindAsync(source, columnEncryptionOn: true, BlindFingerprintMode.Off, default)).Should().BeEmpty("nothing is blind yet");
+        (await FindBlindFindingsAsync(source, BlindFingerprintMode.Off)).Should().BeEmpty("nothing is blind yet");
 
         await NewBackfill().RunAsync(dryRun: false);
 
-        var off = await ProtectionStateGuard.FindAsync(source, columnEncryptionOn: true, BlindFingerprintMode.Off, default);
+        var off = await FindBlindFindingsAsync(source, BlindFingerprintMode.Off);
         off.Should().ContainSingle(f => f.StartsWith("transactions.fingerprint ", StringComparison.Ordinal))
             .Which.Should().Contain("BlindFingerprintRead");
-        (await ProtectionStateGuard.FindAsync(source, columnEncryptionOn: true, BlindFingerprintMode.ReadBoth, default)).Should().BeEmpty();
-        (await ProtectionStateGuard.FindAsync(source, columnEncryptionOn: true, BlindFingerprintMode.WriteBlind, default)).Should().BeEmpty();
+        (await FindBlindFindingsAsync(source, BlindFingerprintMode.ReadBoth)).Should().BeEmpty();
+        (await FindBlindFindingsAsync(source, BlindFingerprintMode.WriteBlind)).Should().BeEmpty();
     }
 }

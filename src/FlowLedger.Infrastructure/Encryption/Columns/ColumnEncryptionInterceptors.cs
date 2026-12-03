@@ -148,6 +148,11 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
         }
 
         _swaps.Remove(context);
+
+        // Assigning the plaintext back marks the property (and so the entry) Modified, because EF's original value is still the envelope. The state to
+        // judge by is the one before the first assignment: an entry that the save left Unchanged must end Unchanged again, or every saved row would
+        // sit in the tracker as Modified and be rewritten by the next save (and the sync's "detach what is committed" step would skip it).
+        var settled = saved ? swaps.Select(s => s.Entry).Where(e => e.State == EntityState.Unchanged).ToHashSet() : [];
         foreach (var swap in swaps)
         {
             if (swap.Entry.State == EntityState.Detached)
@@ -157,10 +162,18 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
 
             var property = swap.Entry.Property(swap.Property);
             property.CurrentValue = swap.Plain;
-            if (saved && swap.Entry.State == EntityState.Unchanged)
+            if (settled.Contains(swap.Entry))
             {
                 property.OriginalValue = swap.Plain;
                 property.IsModified = false;
+            }
+        }
+
+        foreach (var entry in settled)
+        {
+            if (entry.State == EntityState.Modified)
+            {
+                entry.State = EntityState.Unchanged; // every restored property equals its original again, so nothing is lost
             }
         }
     }

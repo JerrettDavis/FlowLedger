@@ -259,7 +259,7 @@ public sealed class ColumnEncryptionRollbackTests : IAsyncLifetime
         var sealing = new ColumnEncryptionRig(true);
         var (ta, _, accounts, _) = await SeedEncryptedAsync(sealing);
         var builder = new DbContextOptionsBuilder<FlowLedgerDbContext>().UseNpgsql(_fixture.ConnectionString);
-        builder.AddInterceptors(sealing.InterceptorsWith(allowLegacyPlaintext: true, sealWrites: false).All);
+        builder.AddInterceptors(sealing.InterceptorsWith(allowLegacyPlaintext: true, sealWrites: false).All); builder.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning));
 
         var fresh = NewAccount(ta, "Created during rollback");
         await using (var db = new FlowLedgerDbContext(builder.Options, new NoOpDomainEventDispatcher(), ta))
