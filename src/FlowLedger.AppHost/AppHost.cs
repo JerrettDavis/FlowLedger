@@ -290,7 +290,20 @@ foreach (var svc in new IResourceBuilder<IResourceWithEnvironment>[] { api, work
 }
 
 WithConfigSection(web, builder.Configuration, "Setup");
-WithConfigSection(web, builder.Configuration, "TenantProtection");
+
+// The web host never needs key material: forward only the non-secret TenantProtection switches (the *File variants point at
+// Docker secrets and are not secrets themselves); DirectoryKey / Kek style values stay with api and worker.
+foreach (var node in builder.Configuration.GetSection("TenantProtection").GetChildren())
+{
+    var isSecretValue = node.Key.EndsWith("Key", StringComparison.OrdinalIgnoreCase)
+        || node.Key.Contains("Kek", StringComparison.OrdinalIgnoreCase)
+        || node.Key.Contains("Secret", StringComparison.OrdinalIgnoreCase);
+    if (!isSecretValue)
+    {
+        WithConfigNode(web, node);
+    }
+}
+
 WithConfigSection(api, builder.Configuration, "Billing");
 if (!string.IsNullOrEmpty(builder.Configuration["Billing:Mode"]))
 {
