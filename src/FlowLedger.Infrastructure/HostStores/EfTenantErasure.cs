@@ -40,6 +40,11 @@ internal sealed class EfTenantErasure(
             counts.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+            // ADR 0023 P3: erasure acts on the tenant being erased, which is not the caller's tenant. Under row-level security the
+            // deletes only see rows of the tenant named by app.tenant_id, so scope this transaction (is_local = true, reverts at
+            // commit) to exactly that tenant. A no-op for the policies when RLS is off.
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('app.tenant_id', {tenantId.ToString()}, true)", ct);
+
             // Tables other than the EF-mapped ones that carry a tenant_id column (ad-hoc tables), straight from the database catalog.
             var withTenantColumn = await db.Database.SqlQueryRaw<string>(
                 "SELECT table_name AS \"Value\" FROM information_schema.columns " +

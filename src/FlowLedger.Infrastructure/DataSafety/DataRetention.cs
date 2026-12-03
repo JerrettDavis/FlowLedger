@@ -49,8 +49,7 @@ public sealed class DataRetention(string connectionString, RetentionSettings? se
 
     public async Task<RetentionResult> PruneAsync(TimeSpan snapshotAge, TimeSpan linkCodeAge, TimeSpan providerCallAge, CancellationToken ct = default)
     {
-        await using var conn = new NpgsqlConnection(connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(connectionString, "retention", ct);
 
         var blanked = 0;
         if (await TableExistsAsync(conn, "merged_transactions", ct))

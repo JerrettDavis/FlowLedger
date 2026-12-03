@@ -134,8 +134,7 @@ public static class SnapshotImport
             return; // an unexpected shape is not worth failing a restore for; the setting stays what the target had
         }
 
-        await using var conn = new NpgsqlConnection(connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(connectionString, "snapshot-import", ct);
         await using (var temp = new NpgsqlCommand("CREATE TEMP TABLE import_system_settings (LIKE system_settings)", conn))
         {
             await temp.ExecuteNonQueryAsync(ct);
@@ -191,8 +190,7 @@ public static class SnapshotImport
     private static async Task<long> UserRowCountAsync(string connectionString, CancellationToken ct)
     {
         var ignore = new[] { "__EFMigrationsHistory", "system_settings", "backup_runs", "provider_api_calls" };
-        await using var conn = new NpgsqlConnection(connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(connectionString, "snapshot-import", ct);
         var tables = new List<string>();
         await using (var list = new NpgsqlCommand(
             "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE'", conn))

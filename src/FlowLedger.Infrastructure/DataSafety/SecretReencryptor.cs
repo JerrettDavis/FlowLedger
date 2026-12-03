@@ -34,8 +34,7 @@ public sealed class SecretReencryptor
             throw new InvalidOperationException("No encryption key is configured; there is nothing to re-encrypt under.");
         }
 
-        await using var conn = new NpgsqlConnection(_connectionString);
-        await conn.OpenAsync(ct);
+        await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(_connectionString, "secret-reencrypt", ct);
         int resealed = 0, current = 0, unreadable = 0;
 
         var rows = new List<(string Table, Guid Tenant, Guid? Row, string Purpose, string Stored)>();
