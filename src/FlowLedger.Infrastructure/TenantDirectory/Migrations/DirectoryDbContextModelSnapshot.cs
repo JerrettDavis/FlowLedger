@@ -312,6 +312,32 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
                     b.ToTable("tenants", "directory");
                 });
 
+            modelBuilder.Entity("FlowLedger.Infrastructure.TenantDirectory.DirectoryUsageSnapshotRecord", b =>
+                {
+                    b.Property<Guid>("TenantRef")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_ref");
+
+                    b.Property<string>("Provider")
+                        .HasColumnType("text")
+                        .HasColumnName("provider");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date")
+                        .HasColumnName("month");
+
+                    b.Property<DateTimeOffset>("FirstActiveUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_active_utc");
+
+                    b.HasKey("TenantRef", "Provider", "Month");
+
+                    b.HasIndex("Month")
+                        .HasDatabaseName("ix_directory_usage_snapshots_month");
+
+                    b.ToTable("usage_snapshots", "directory");
+                });
+
             modelBuilder.Entity("FlowLedger.Infrastructure.TenantDirectory.DirectoryBillingCustomerRecord", b =>
                 {
                     b.HasOne("FlowLedger.Infrastructure.TenantDirectory.DirectoryTenantRecord", null)
@@ -358,6 +384,15 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
                 });
 
             modelBuilder.Entity("FlowLedger.Infrastructure.TenantDirectory.DirectorySubscriptionRecord", b =>
+                {
+                    b.HasOne("FlowLedger.Infrastructure.TenantDirectory.DirectoryTenantRecord", null)
+                        .WithMany()
+                        .HasForeignKey("TenantRef")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("FlowLedger.Infrastructure.TenantDirectory.DirectoryUsageSnapshotRecord", b =>
                 {
                     b.HasOne("FlowLedger.Infrastructure.TenantDirectory.DirectoryTenantRecord", null)
                         .WithMany()

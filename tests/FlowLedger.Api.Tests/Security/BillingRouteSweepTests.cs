@@ -27,12 +27,12 @@ public sealed class BillingRouteSweepTests(BillingEnabledApiFactory enabled, Fai
     }
 
     [Fact]
-    public void With_billing_Enabled_exactly_three_billing_routes_exist_and_only_the_webhook_is_anonymous()
+    public void With_billing_Enabled_exactly_four_billing_routes_exist_and_only_the_webhook_is_anonymous()
     {
         var billing = Routes(enabled.Services).Where(r => r.Key.Contains("/api/billing", StringComparison.Ordinal)).ToList();
 
         billing.Select(r => r.Key).Should().BeEquivalentTo(
-            $"POST {BillingEndpoints.CheckoutRoute}", $"POST {BillingEndpoints.PortalRoute}", $"POST {BillingEndpoints.WebhookRoute}");
+            $"POST {BillingEndpoints.CheckoutRoute}", $"POST {BillingEndpoints.PortalRoute}", $"POST {BillingEndpoints.WebhookRoute}", "GET /api/billing/margin");
         billing.Where(r => r.Anonymous).Select(r => r.Key).Should().Equal($"POST {BillingEndpoints.WebhookRoute}");
     }
 
@@ -58,6 +58,21 @@ public sealed class BillingRouteSweepTests(BillingEnabledApiFactory enabled, Fai
             (await client.PostAsJsonAsync(BillingEndpoints.CheckoutRoute, new { })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
             (await client.PostAsync(BillingEndpoints.PortalRoute, null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
+    }
+
+    [Fact]
+    public async Task The_operator_margin_report_needs_credentials_and_is_forbidden_to_any_tenant_but_the_household()
+    {
+        var anonymous = enabled.CreateClient();
+        var wrongKey = enabled.CreateClient();
+        wrongKey.DefaultRequestHeaders.Add("Authorization", "Bearer definitely-not-the-key");
+        foreach (var client in new[] { anonymous, wrongKey })
+        {
+            (await client.GetAsync("/api/billing/margin")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+
+        var stranger = enabled.CreateAuthenticatedClient(Guid.NewGuid());
+        (await stranger.GetAsync("/api/billing/margin")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

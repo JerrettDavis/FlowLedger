@@ -1,7 +1,10 @@
 using System.Globalization;
 using FlowLedger.Application.Abstractions;
+using FlowLedger.Application.Features.Billing;
 using FlowLedger.Infrastructure.DataSafety;
+using FlowLedger.Infrastructure.Sync;
 using FlowLedger.Integrations.Abstractions;
+using FlowLedger.SharedKernel;
 
 namespace FlowLedger.Api.Endpoints;
 
@@ -49,6 +52,8 @@ internal static class SyncEndpoints
                 IConnectorStatusReader status,
                 FlowLedger.Integrations.Abstractions.IFinancialDataProvider primary,
                 IConfiguration cfg,
+                IProviderSyncGate gate,
+                ITenantContext tenant,
                 CancellationToken ct) =>
             {
                 // Last successful sync across every enabled connector (each syncs on the same schedule).
@@ -64,7 +69,16 @@ internal static class SyncEndpoints
 
                 var anyReal = connectors.Enabled.Any(c => !c.Traits.HasFlag(ConnectorTraits.SeedsDemoData));
                 var minutes = int.TryParse(cfg["Sync:MinIntervalMinutes"], CultureInfo.InvariantCulture, out var m) ? m : (anyReal ? 30 : 0);
-                return Results.Ok(new { lastSyncedAt = last, minIntervalMinutes = minutes, provider = primary.ProviderName });
+                // ADR 0024 B3: a lapsed connectivity subscription pauses provider sync; the page shows it as a status, not an error.
+                var paused = SyncPauseStatus.IsPaused(gate, connectors, cfg, tenant.TenantId);
+                return Results.Ok(new
+                {
+                    lastSyncedAt = last,
+                    minIntervalMinutes = minutes,
+                    provider = primary.ProviderName,
+                    paused,
+                    pausedReason = paused ? ProviderSyncPause.Reason : null,
+                });
             })
             .WithName("GetSyncStatus")
             .WithSummary("When the last successful sync finished and the enforced minimum interval");
@@ -101,6 +115,11 @@ internal static class SyncEndpoints
             catch (SyncAlreadyRunningException ex)
             {
                 return Results.Problem(title: "Sync already running", detail: ex.Message, statusCode: StatusCodes.Status409Conflict);
+            }
+            catch (SyncPausedException ex)
+            {
+                // Not an error: nothing was called and nothing was spent. 200 with the paused marker so the UI can say why.
+                return Results.Ok(new SyncResult(0, 0, 0, 0, Paused: true, PausedReason: ex.Message));
             }
             // Provider failures (user action, rate limit, outage, call budget) are mapped centrally by ProviderExceptionHandler.
         })

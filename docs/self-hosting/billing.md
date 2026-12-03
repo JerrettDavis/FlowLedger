@@ -10,7 +10,7 @@ Billing state lives in the **tenant directory store** (ADR 0023), never in the l
 - **Customer Portal**: `POST /api/billing/portal` (signed-in users) returns a Stripe-hosted page to change the payment method or the plan, or to cancel.
 - **Webhook**: `POST /api/billing/stripe/webhook` (anonymous, authenticated only by the Stripe signature) turns Stripe events into stored paid periods.
 
-Each paid invoice becomes a paid period `[start, end)`. Those periods, plus the add-ons on the subscription, feed the fallback-version licence rule from phase B1: while a period covers now every release is allowed; after a lapse the tenant keeps the features of the highest release train its paid history covers; resubscribing reopens newer trains. Provider sync needs a licence that is active now.
+Each paid invoice becomes a paid period `[start, end)`. Those periods, plus the add-ons on the subscription, feed the fallback-version licence rule from phase B1: while a period covers now every release is allowed; after a lapse the tenant keeps the features of the highest release train its paid history covers; resubscribing reopens newer trains. Provider sync needs a licence that is active now (see Sync gating below).
 
 ## Configuration
 
@@ -53,6 +53,39 @@ Use **test mode** until you have run through this end to end.
 - **Tenant not in the directory.** Checkout answers 409 until the tenant exists in the directory (run `--directory-populate`).
 - **Lapse.** A cancelled or unpaid subscription simply stops producing paid periods. Data is never deleted; the tenant keeps what the fallback rule covers, and provider sync pauses until a licence is active again.
 
+## Sync gating (B3)
+
+With billing Enabled, provider sync runs for a tenant only while its connectivity entitlement is active: a paid period covers now and, unless `Billing:Connectivity:Included=true`, the subscription carries connectivity. This is the same rule as `IEntitlementService.AllowsProviderSync`, evaluated per tenant so the Worker and webhook jobs can ask it too. Only provider calls are gated; existing data stays fully readable and exportable. The free Simulated demo connector is never paused.
+
+For a paused tenant:
+
+- **Scheduled and webhook-triggered syncs** are skipped before anything else runs: no provider call, no call-budget spend, no cursor or outbox write. The Worker logs `tenant ... skipped: paused: connectivity subscription inactive`.
+- **Webhooks** are acknowledged with `202` and `{ "ignored": "paused: connectivity subscription inactive" }` so the provider does not retry, but no sync job is queued.
+- **Manual sync** (`POST /api/sync`) answers `200` with `paused: true` and `pausedReason` (counts are zero). It is a status, not an error.
+- **Status** is visible in `GET /api/sync/status` (`paused`, `pausedReason`) and `GET /api/integrations/connectors` (`syncPaused`, `syncPausedReason`, and `syncPaused` per connector). The web app stops auto-syncing and shows the reason.
+- **Linking a new bank** (`POST /api/integrations/quiltt/session`, `POST /api/integrations/mx/connect-token`) answers `402` with a ProblemDetails body carrying `code: "subscription_required"`, `checkoutRoute: "/api/billing/checkout"` and the reason, so a client can offer a link to checkout.
+
+The decision follows the stored licence within about 30 seconds (the licence cache), so a webhook that starts or ends a subscription takes effect on the next sync after that. Resubscribing resumes sync on the next scheduled run or manual sync. With `Billing:Mode=Disabled` none of this exists: the gate is open and every response is unchanged.
+
+## Metering (B3)
+
+A tenant counts as an **active user** of a provider in a calendar month (UTC) when at least one sync through that connector succeeded in it. The count is written to `directory.usage_snapshots` (`tenant_ref`, `provider`, `month`, `first_active_utc`), one row per tenant, provider and month, by an idempotent `INSERT ... ON CONFLICT DO NOTHING`. `tenant_ref` is the opaque directory reference; no ledger tenant id, name or email is stored. Demo connectors and failed syncs are not metered, and a metering failure never fails a sync. Apply the migration with the usual directory migration (`--migrate`).
+
+## Margin report (B3)
+
+`GET /api/billing/margin?from=2026-01&to=2026-12` (household owner only; other tenants get `403`; mapped only while billing is Enabled) returns one entry per month, oldest first. `from` and `to` are `yyyy-MM` and default to the trailing 12 months (at most 36 months). Read-only; nothing is stored.
+
+| Field | Meaning |
+| --- | --- |
+| `payingTenants` | Distinct tenants with a stored paid period overlapping the month. |
+| `activeUsers` | Distinct tenants active on any provider that month (from `usage_snapshots`). |
+| `revenue` | `payingTenants x BasePlan.MonthlyPrice` + `activeUsers x Connectivity.MonthlyMinimum` (omitted when `Connectivity:Included=true`) + each tenant's add-ons at their configured price. A planning figure at list prices, not an accounting one; add-ons use each tenant's last stored subscription. |
+| `providerCost` | Sum over providers of `MonthlyBase + max(0, activeUsers - IncludedActiveUsers) x PerAdditionalUser` from `Billing:ProviderCostPlans` (matched to the provider by name, case-insensitively). A provider with no plan is listed with `planConfigured: false` and cost 0. |
+| `margin`, `marginRatio` | `revenue - providerCost`, and that over revenue (null when revenue is 0). |
+| `providers[].breakEvenActiveUsers` | The fewest active users, each paying base plus connectivity, whose revenue covers that plan's bill; null when no number of users does. |
+
+Every number comes from configuration or stored data; change a price or a cost plan and the report follows. Example, Quiltt at $100 for 50 users and $2 each beyond, base $5, connectivity $5: 49 or 50 active users cost $100, 51 cost $102, and break-even is 10 users.
+
 ## Not in this phase
 
-Connectivity metering and sync gating (B3), the cost and margin report (B3) and the licence admin UI (B4). Taxes: Stripe Tax or a merchant of record is a separate decision (ADR 0024).
+The licence admin UI (B4). Taxes: Stripe Tax or a merchant of record is a separate decision (ADR 0024).

@@ -15,7 +15,7 @@ internal static class BillingInfrastructureRegistration
     /// </summary>
     internal static IServiceCollection AddBillingInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
-        if (configuration.GetSection(BillingOptions.SectionName).Get<BillingOptions>() is not { Mode: BillingMode.Enabled })
+        if (configuration.GetSection(BillingOptions.SectionName).Get<BillingOptions>() is not { Mode: BillingMode.Enabled } billing)
         {
             return services;
         }
@@ -27,6 +27,11 @@ internal static class BillingInfrastructureRegistration
         services.AddSingleton<ILicenceStore>(sp => sp.GetRequiredService<DirectoryBillingStore>());
         services.AddSingleton<IBillingProvider>(sp =>
             new StripeBillingProvider(sp.GetRequiredService<IOptions<BillingOptions>>().Value, sp.GetRequiredService<BillingCatalogue>(), sp.GetRequiredService<TimeProvider>()));
+        // ADR 0024 B3: connectivity metering and the operator margin report, over the same directory store.
+        services.AddSingleton<DirectoryUsageStore>();
+        services.AddSingleton<IUsageMeter>(sp => sp.GetRequiredService<DirectoryUsageStore>());
+        services.AddSingleton<IMarginDataSource>(sp => sp.GetRequiredService<DirectoryUsageStore>());
+        services.AddSingleton(sp => new ConnectivityMarginService(billing, sp.GetRequiredService<IMarginDataSource>(), sp.GetRequiredService<TimeProvider>()));
         return services;
     }
 }
