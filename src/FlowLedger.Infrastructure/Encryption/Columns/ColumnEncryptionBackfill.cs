@@ -40,6 +40,12 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
     public const int DefaultBatchSize = 500;
     public const int DefaultSampleSize = 50;
 
+    /// <summary>
+    /// Postgres regex for a full envelope (<c>e1:{version}:base64</c>), used by decrypt-all, its remaining count, the ciphertext guard and verify's envelope count. Narrower
+    /// than the <c>e1:</c> prefix the backfill skips, so free text that merely starts with "e1:" is never mistaken for ciphertext.
+    /// </summary>
+    internal const string EnvelopeRegex = "^e1:[0-9]+:[A-Za-z0-9+/]+={0,2}$";
+
     /// <summary>DI factory: the shared data source, the envelope cipher and (when registered) the audit log.</summary>
     public static ColumnEncryptionBackfill Create(IServiceProvider services) => new(
         services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<IEnvelopeCipher>(), services.GetService<IAuditLog>(), services.GetRequiredService<TimeProvider>());
@@ -161,7 +167,7 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
             var page = new List<(Guid Tenant, Guid Key, string Value)>();
             await using (var read = new NpgsqlCommand(
                 $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" " +
-                $"WHERE \"{c.Column}\" LIKE 'e1:%' AND (tenant_id, id) > (@t, @k) " +
+                $"WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' AND (tenant_id, id) > (@t, @k) " +
                 $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, id LIMIT @n", conn))
             {
                 read.Parameters.AddWithValue("t", lastTenant);
@@ -226,7 +232,7 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
 
         long remaining;
         await using (var count = new NpgsqlCommand(
-            $"SELECT count(*) FROM \"{c.Table}\" WHERE \"{c.Column}\" LIKE 'e1:%' AND (@only IS NULL OR tenant_id = @only)", conn))
+            $"SELECT count(*) FROM \"{c.Table}\" WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' AND (@only IS NULL OR tenant_id = @only)", conn))
         {
             count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
             remaining = Convert.ToInt64(await count.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
@@ -240,7 +246,7 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         await using var conn = await OpenAsync(ct);
         long plaintext, envelopes;
         await using (var count = new NpgsqlCommand(
-            $"SELECT count(*) FILTER (WHERE \"{c.Column}\" NOT LIKE 'e1:%'), count(*) FILTER (WHERE \"{c.Column}\" LIKE 'e1:%') " +
+            $"SELECT count(*) FILTER (WHERE \"{c.Column}\" NOT LIKE 'e1:%'), count(*) FILTER (WHERE \"{c.Column}\" ~ '{EnvelopeRegex}') " +
             $"FROM \"{c.Table}\" WHERE \"{c.Column}\" IS NOT NULL AND (@only IS NULL OR tenant_id = @only)", conn))
         {
             count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
@@ -251,7 +257,7 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
 
         long sampled = 0, failed = 0;
         await using var sample = new NpgsqlCommand(
-            $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" WHERE \"{c.Column}\" LIKE 'e1:%' " +
+            $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' " +
             $"AND (@only IS NULL OR tenant_id = @only) ORDER BY random() LIMIT @n", conn);
         sample.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
         sample.Parameters.AddWithValue("n", sampleSize);

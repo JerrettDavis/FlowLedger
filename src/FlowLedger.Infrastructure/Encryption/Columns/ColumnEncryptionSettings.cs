@@ -51,6 +51,12 @@ internal static class ColumnEncryptionRegistration
             throw new InvalidOperationException($"{ColumnEncryptionSettings.FlagKey} is true but TenantEncryption:Enabled is not: column encryption needs the envelope cipher and a durable key store.");
         }
 
+        if (!settings.WriteCiphertext && !settings.AllowLegacyPlaintext)
+        {
+            // Rollback mode writes plaintext; strict reads would throw on every row it writes (runbook step 1).
+            throw new InvalidOperationException($"{ColumnEncryptionSettings.WriteKey}=false (rollback mode) needs {ColumnEncryptionSettings.LegacyKey}=true: plaintext written during the rollback must stay readable.");
+        }
+
         services.AddSingleton(settings);
         services.AddSingleton(sp => new ColumnEncryptionInterceptors(sp.GetRequiredService<IEnvelopeCipher>(), settings.AllowLegacyPlaintext, settings.WriteCiphertext));
         services.AddSingleton(sp => new ColumnExportDecryptor(sp.GetRequiredService<IEnvelopeCipher>()));

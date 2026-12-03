@@ -63,7 +63,7 @@ internal static class ProtectionStateGuard
         {
             foreach (var c in EncryptedColumnCatalog.All)
             {
-                if (await ExistsAsync(conn, c.Table, c.Column, "e1:%", null, ct))
+                if (await ExistsAsync(conn, c.Table, c.Column, ColumnEncryptionBackfill.EnvelopeRegex, ct))
                 {
                     findings.Add($"{c.Table}.{c.Column} holds encrypted values but {ColumnEncryptionSettings.FlagKey} is off. Run --column-encryption-decrypt-all until it reports 0 remaining, or set the flag back on.");
                 }
@@ -74,7 +74,7 @@ internal static class ProtectionStateGuard
         {
             foreach (var table in new[] { "transactions", "merged_transactions" })
             {
-                if (await ExistsAsync(conn, table, "fingerprint", "b1:%", "b1p:%", ct))
+                if (await ExistsAsync(conn, table, "fingerprint", "^b1p?:[0-9a-f]{64}$", ct))
                 {
                     findings.Add($"{table}.fingerprint holds blind (hashed) fingerprints but {BlindFingerprintSettings.ReadKey} and {BlindFingerprintSettings.FlagKey} are off, so dedupe would miss them. Set {BlindFingerprintSettings.ReadKey} (or {BlindFingerprintSettings.FlagKey}) back on.");
                 }
@@ -84,19 +84,17 @@ internal static class ProtectionStateGuard
         return findings;
     }
 
-    private static async Task<bool> ExistsAsync(NpgsqlConnection conn, string table, string column, string like, string? alsoLike, CancellationToken ct)
+    /// <summary>
+    /// <paramref name="pattern"/> is a regex for the full stored shape, not a prefix: a free-text column (an asset note, a match text) that merely
+    /// starts with "e1:" must not stop a host that never enabled protection.
+    /// </summary>
+    private static async Task<bool> ExistsAsync(NpgsqlConnection conn, string table, string column, string pattern, CancellationToken ct)
     {
-        await using var cmd = new NpgsqlCommand(
-            $"SELECT EXISTS (SELECT 1 FROM \"{table}\" WHERE \"{column}\" LIKE @a" + (alsoLike is null ? string.Empty : $" OR \"{column}\" LIKE @b") + ")", conn)
+        await using var cmd = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM \"{table}\" WHERE \"{column}\" ~ @p)", conn)
         {
             CommandTimeout = 30,
         };
-        cmd.Parameters.AddWithValue("a", like);
-        if (alsoLike is not null)
-        {
-            cmd.Parameters.AddWithValue("b", alsoLike);
-        }
-
+        cmd.Parameters.AddWithValue("p", pattern);
         return (bool)(await cmd.ExecuteScalarAsync(ct) ?? false);
     }
 }

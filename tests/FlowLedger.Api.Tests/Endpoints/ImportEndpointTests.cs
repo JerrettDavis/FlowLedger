@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using FlowLedger.Api.Tests.Builders;
 using FlowLedger.TestSupport.Builders;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FlowLedger.Api.Tests.Endpoints;
 
@@ -60,6 +61,49 @@ public sealed class ImportEndpointTests(FlowLedgerApiFactory factory) : IAsyncLi
         summary.Should().NotBeNull();
         summary!.ImportedCount.Should().Be(0);
         summary.DuplicateCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Imported_rows_store_the_fingerprint_form_the_host_is_configured_for()
+    {
+        // Wiring proof for FLOWLEDGER_TEST_BLIND_FINGERPRINT=1: the host's own DI, not a test default, decides the stored form.
+        using (var scope = factory.Services.CreateScope())
+        {
+            (scope.ServiceProvider.GetService<FlowLedger.SharedKernel.Encryption.IEnvelopeCipher>() is not null)
+                .Should().Be(FlowLedgerApiFactory.BlindFingerprintOn || FlowLedgerApiFactory.ColumnEncryptionOn, "the suite switches must really reach the host (Program reads flags eagerly)");
+            scope.ServiceProvider.GetRequiredService<FlowLedger.Application.Abstractions.IFingerprintProtector>().GetType().Name
+                .Should().Be(FlowLedgerApiFactory.BlindFingerprintOn ? "BlindFingerprintProtector" : "PassthroughFingerprintProtector");
+        }
+
+        var account = await CreateAccount();
+        var request = ImportRequestBuilder.A().IntoAccount(account.Id).OfCsv(TestCsv).Columns(0, 1, 2).WithHeaderRow(true).Build();
+        (await _client.PostAsJsonAsync("/api/imports", request)).EnsureSuccessStatusCode();
+
+        var stored = new List<string>();
+        await using (var conn = new Npgsql.NpgsqlConnection(factory.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new Npgsql.NpgsqlCommand("SELECT fingerprint FROM transactions ORDER BY fingerprint", conn);
+            await using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                stored.Add(reader.GetString(0));
+            }
+        }
+
+        stored.Should().HaveCount(2);
+        if (FlowLedgerApiFactory.BlindFingerprintOn)
+        {
+            stored.Should().OnlyContain(v => v.StartsWith("b1:", StringComparison.Ordinal) && !v.Contains("COFFEE", StringComparison.OrdinalIgnoreCase) && !v.Contains("GROCERY", StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            stored.Should().Contain(v => v.Contains("COFFEE SHOP", StringComparison.Ordinal));
+        }
+
+        // Same file again through the host: deduplicated whichever form is stored.
+        var again = await (await _client.PostAsJsonAsync("/api/imports", request)).Content.ReadFromJsonAsync<ImportSummaryDto>();
+        again!.ImportedCount.Should().Be(0);
     }
 
     [Fact]

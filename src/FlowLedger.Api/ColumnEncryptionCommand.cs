@@ -37,7 +37,9 @@ internal static class ColumnEncryptionCommand
             var service = host.Services.GetService<ColumnEncryptionBackfill>();
             if (service is null)
             {
-                Console.Error.WriteLine("Column encryption is not enabled: set TenantProtection:ColumnEncryption=true (and TenantEncryption:Enabled, the KEK and the tenant directory).");
+                Console.Error.WriteLine(decryptAll
+                    ? "The tenant envelope cipher is not enabled: set TenantEncryption:Enabled=true, the KEK and the tenant directory (decrypt-all needs the keys, not the column flag)."
+                    : "Column encryption is not enabled: set TenantProtection:ColumnEncryption=true (and TenantEncryption:Enabled, the KEK and the tenant directory).");
                 return 2;
             }
 

@@ -120,6 +120,8 @@ works on a host whose flag was already switched off by mistake. It exits 0 only 
 2. **Stop writing ciphertext, keep reading it.** Deploy `TenantProtection:ColumnEncryptionWrite=false` (with `ColumnEncryption=true` still on) to **every**
    instance, API and worker. Reads still open envelopes; new and edited rows are now stored as plaintext. Without this step decrypt-all can never
    converge, because the running application keeps sealing the rows it saves. Wait until no old instance is left (rolling deploys finish).
+   The host refuses to start with `ColumnEncryptionWrite=false` and `ColumnEncryptionAllowLegacyPlaintext=false` (that combination would make every
+   row written during the rollback unreadable), which is what makes step 1 enforced rather than advisory.
 3. **Dry run.** `--column-encryption-decrypt-all --dry-run`: the counts per column are what will be rewritten; nothing is written.
 4. **Pilot.** `--column-encryption-decrypt-all --tenant <guid>`, then check that tenant in the application.
 5. **All tenants.** `--column-encryption-decrypt-all` (`--batch` to throttle). A nonzero `changed meanwhile` is normal; **repeat the command until it
@@ -133,8 +135,9 @@ Re-enabling is always allowed: set the flag back on (`ColumnEncryptionWrite` tru
 ### Startup guard (fail closed)
 
 `ProtectionStateGuardService` is registered next to the data-environment guard (after the migration service, in the Api and the Worker). When
-`TenantProtection:ColumnEncryption` is **off** it asks, over an RLS-unscoped connection, whether any catalog column still holds an `e1:` value (one
-`EXISTS` per column, each stops at the first hit; with the flag on nothing is queried for it). If one does:
+`TenantProtection:ColumnEncryption` is **off** it asks, over an RLS-unscoped connection, whether any catalog column still holds a full envelope
+(Postgres regex `^e1:[0-9]+:[A-Za-z0-9+/]+={0,2}$`, not the `e1:` prefix, so an asset note or account name that merely starts with "e1:" can never stop a
+host that never enabled protection; one `EXISTS` per column, each stops at the first hit; with the flag on nothing is queried for it). If one does:
 
 * **Default, `TenantProtection:CiphertextGuard=FailClosed`: the host refuses to start**, with a message naming the columns and the way out (run
   decrypt-all until 0 remain, or set the flag back on). A host that serves ciphertext as names and writes plaintext beside it is worse than a

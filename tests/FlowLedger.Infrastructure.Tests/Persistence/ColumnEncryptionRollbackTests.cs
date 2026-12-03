@@ -299,6 +299,45 @@ public sealed class ColumnEncryptionRollbackTests : IAsyncLifetime
         (await ProtectionStateGuard.FindAsync(source, columnEncryptionOn: false, BlindFingerprintMode.WriteBlind, default)).Should().BeEmpty();
     }
 
+    [DockerFact]
+    public async Task Free_text_that_merely_starts_like_an_envelope_is_neither_a_guard_finding_nor_ciphertext_to_decrypt()
+    {
+        var tenant = TestTenantContext.New();
+        var account = NewAccount(tenant, "e1:2:this is just how the owner named it");
+        await using (var db = Ctx(null, rig: null))
+        {
+            db.Accounts.Add(account);
+            await db.SaveChangesAsync();
+        }
+
+        await using var source = NpgsqlDataSource.Create(_fixture.ConnectionString);
+        (await ProtectionStateGuard.FindAsync(source, columnEncryptionOn: false, BlindFingerprintMode.Off, default)).Should().BeEmpty("a default install with an odd account name must still start");
+
+        var report = await NewBackfill(new ColumnEncryptionRig(true)).DecryptAllAsync(dryRun: false);
+        report.Sum(r => r.Found).Should().Be(0);
+        report.Sum(r => r.Remaining).Should().Be(0);
+        (await RawAsync("accounts", "name", account.Id)).Should().Be("e1:2:this is just how the owner named it");
+    }
+
+    [Fact]
+    public void Rollback_write_mode_with_strict_reads_is_refused_at_registration()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["TenantEncryption:Enabled"] = "true",
+            ["TenantProtection:ColumnEncryption"] = "true",
+            ["TenantProtection:ColumnEncryptionWrite"] = "false",
+            ["TenantProtection:ColumnEncryptionAllowLegacyPlaintext"] = "false",
+        }).Build();
+
+        var act = () => new ServiceCollection().AddColumnEncryption(config);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*rollback mode*ColumnEncryptionAllowLegacyPlaintext=true*");
+        // Rollback mode with the default (tolerant) reads is fine.
+        config["TenantProtection:ColumnEncryptionAllowLegacyPlaintext"] = "true";
+        act.Should().NotThrow();
+    }
+
     private ProtectionStateGuardService Service(string? mode, bool columnEncryption, ProtectionState state)
     {
         var settings = new Dictionary<string, string?> { ["TenantProtection:ColumnEncryption"] = columnEncryption ? "true" : "false" };
