@@ -83,8 +83,8 @@ pg_dump -Fc -h <host> -U <owner role> flowledger > flowledger-pre-rollout.dump
 
 * The restore drill creates a scratch database, so the role in `ConnectionStrings:flowledger` needs **`CREATEDB`** and the right to
   **`SET session_replication_role`** (superuser, or on PostgreSQL 15+ `GRANT SET ON PARAMETER session_replication_role TO <role>`). Without it
-  `backup-now` returns 500 with `permission denied to set parameter "session_replication_role"`. Do this **before** Stage 4 as well: see Stage 4, where
-  the runtime role becomes the drill role.
+  `backup-now` returns 500 with `permission denied to set parameter "session_replication_role"` (or `permission denied to create database` without `CREATEDB`).
+  Do this **before** Stage 4 as well: see Stage 4, where the runtime role becomes the drill role.
 * Practice the restore at least once: restore the dump into an empty scratch database, point a throwaway host at it, and read data
   ([backups-and-recovery.md](backups-and-recovery.md)). A backup you have not restored is not a backup.
 * **After every stage that writes ciphertext or hashes (2 and 3) take a fresh pair of dumps (ledger **and** directory) first.** They are the only way back from the one-way doors.
@@ -313,7 +313,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE <migrator> IN SCHEMA public GRANT USAGE, SELEC
 1. Create the roles; deploy with the flag still off. Set `ConnectionStrings:flowledger-migrator` (the migrator, only `--migrate` uses it: it replaces `flowledger` for that process) and point the compose `migrate` service at it.
 2. Set `TenantProtection:RowLevelSecurity=true` and run `dotnet FlowLedger.Api.dll --migrate`: it applies `ENABLE` + `FORCE ROW LEVEL SECURITY` and the `flowledger_tenant_isolation` policy to every tenant table.
 3. Point `ConnectionStrings:flowledger` at the runtime role on api, worker and one-shots; restart.
-4. **The scheduled backup's restore drill runs as the role in `ConnectionStrings:flowledger`, which is now the runtime role.** It needs `CREATEDB` and the right to `SET session_replication_role` (see 0.2). Either grant the runtime role those two rights (this widens it: `CREATEDB` lets it create databases) or accept that the nightly drill will report failure; do not leave the drill silently broken. Rehearsal evidence is in the log. Check `POST /api/data/backup-now` returns 200 after the switch.
+4. **The scheduled backup's restore drill runs as the role in `ConnectionStrings:flowledger`, which is now the runtime role.** It needs `CREATEDB` and the right to `SET session_replication_role` (see 0.2). Rehearsed: as the plain runtime role `POST /api/data/backup-now` fails with `permission denied to create database`, and passes after `ALTER ROLE <runtime> CREATEDB; GRANT SET ON PARAMETER session_replication_role TO <runtime>;`. Either grant the runtime role those two rights (this widens it: `CREATEDB` lets it create databases) or accept that the nightly drill will report failure; do not leave the drill silently broken. Check `POST /api/data/backup-now` returns 200 after the switch.
 
 **Verify:** `SELECT count(*) FROM pg_policies WHERE policyname='flowledger_tenant_isolation'` equals the number of tenant tables; connected as the runtime role with no tenant set, `SELECT count(*) FROM transactions` is `0` (fail closed), with `SET app.tenant_id = '<tenant>'` only that tenant's rows show, and `CREATE TABLE` is denied; the application and every one-shot command still work (they use the explicit unscoped session mode).
 
@@ -416,6 +416,7 @@ Operator-only inputs in this stage: **Stripe test keys** (`sk_test_...`; a live 
 | `Signup:AllowedEmails:0..`, `Signup:AllowedEmailDomains:0..` | Who may create a tenant in Invite mode (a **verified** email only). |
 | `Signup:Captcha:Provider=turnstile`, `Signup:Captcha:SiteKey`, `SecretKey` / `SecretKeyFile` | Required for `Open`. |
 | `Email:Smtp:*` | See [public-signup.md](public-signup.md). |
+| `Api:TenantSigningKey` (`Api__TenantSigningKey`, **api and web, same value**) | **Required as soon as `Signup:Mode` is not `Closed`**: the api refuses to start otherwise ("A signed tenant assertion is required", rehearsed). At least 32 characters, different from `Api:Key`. |
 
 **Verify (Invite):** an invited address with a **verified** email gets its own tenant; an invited address with an unverified email, and any other address, get `403` from `POST /api/users/resolve` (rehearsed). Then invite a few real people, confirm each completes sign-up and sees an empty ledger of their own.
 **Verify (Open):** a verified login of any address gets its own tenant.
@@ -426,24 +427,29 @@ Operator-only inputs in this stage: **Stripe test keys** (`sk_test_...`; a live 
 
 ---
 
-## Stage 9: billing (written last, finalize after #309)
+## Stage 9: billing (written last)
 
-> **TODO (finalize after #309 merges).** Another change (#309) reshapes the Billing configuration (`Billing:Packages[]`, `Billing:Stripe:AutomaticTax`, the licence `AccrualMode`
-> including `ContinuousYear`). The keys below are the ones on `master` when this was written and were rehearsed with them; re-check
-> [billing.md](billing.md) and `appsettings.json` against the merged #309 before use, then delete this note.
+> **TODO (finalize after #321 merges).** The Billing configuration is being reshaped by PR #321 (issue #309). The table below uses the key names that PR reports
+> as final; they are **not on `master` yet**. The rehearsal ran with the keys that are on `master` today (`Billing:BasePlan` / `Billing:AddOns:N` with `plus`, `pro`,
+> `max`), because the code it ran predates #321. After #321 merges, re-read [billing.md](billing.md) and `appsettings.json`, re-run the billing part of the
+> rehearsal, and delete this note.
 
-**Preconditions:** Stage 1 (the directory holds the billing tables: `Billing:Mode=Enabled` without `TenantProtection:Directory=true` stops the host, rehearsed), Stripe verified in the wizard in **test mode**, products/prices/portal/webhook created by you (operator-only list above), Stripe Tax registration done.
+**Preconditions:** Stage 1 (the directory holds the billing tables: `Billing:Mode=Enabled` without `TenantProtection:Directory=true` stops the host, rehearsed), Stage 7 (pin) done,
+Stripe verified in the wizard in **test mode**, products/prices/portal/webhook created by you and **Stripe Tax registration** done (operator-only list above).
 
 | Key | Value |
 | --- | --- |
 | `Billing:Mode` | `Enabled`, on the **api AND the web host** (`Billing__Mode=Enabled` on both): the web app reads the same key to show Subscription; a mismatch is safe but hides the page. |
 | `Billing:Stripe:SecretKey`, `WebhookSecret` | Secrets: environment or file, never `appsettings.json`. |
 | `Billing:Stripe:SuccessUrl`, `CancelUrl`, `PortalReturnUrl` | Absolute http(s) URLs. |
-| `Billing:BasePlan:PriceId`, `Billing:AddOns:N:PriceId`, `Billing:Connectivity:PriceId` | Distinct Stripe price ids. |
+| `Billing:Stripe:AutomaticTax` (#321) | Default `false`. `true` needs Stripe Tax enabled, an origin address and your registrations in the Stripe dashboard. |
+| `Billing:BasePlan:PriceId`, `Billing:AddOns:N:PriceId`, `Billing:Packages:N:PriceId` (#321) | One distinct Stripe price per item. #321 ships add-on `tax` and packages `business`, `premium` (the master-branch `plus`/`pro`/`max` add-ons are removed). |
+| `Billing:Connectivity:PriceId` | Required whenever `Billing:Connectivity:Included=false` **or** (#321) `Billing:Connectivity:Standalone=true`. |
+| `Billing:Licence:AccrualMode` | `Monthly` or (#321, shipped default) `ContinuousYear`; `MonthsPerTrain` 12. |
 
-**Order:** test mode end to end (Stripe CLI `stripe listen`, test card `4242 4242 4242 4242`) with sign-up `Invite`; then live keys (typed confirmation) and `Open`.
+**Order:** test mode end to end (Stripe CLI `stripe listen`, test card `4242 4242 4242 4242`) with sign-up `Invite`; then live keys (typed confirmation in the wizard) and, last, sign-up `Open`.
 
-**Verify:** `GET /api/billing/status` returns 200 for a signed-in tenant (the route exists only while Enabled); a tenant with no connectivity subscription gets `402 subscription_required` when linking a bank; the webhook endpoint returns 401 for an unsigned post.
+**Verify:** `GET /api/billing/status` returns 200 for a signed-in tenant (the route exists only while Enabled, 404 otherwise: rehearsed); a tenant with no connectivity subscription gets `402 subscription_required` when linking a bank; the webhook endpoint returns 401 for an unsigned post.
 
 **Monitoring:** webhook 401/500 rates, `billing_events` growth, the margin report (`GET /api/billing/margin`).
 
@@ -482,4 +488,4 @@ All three need `TenantEncryption:Enabled` and `TenantProtection:Directory` (othe
 | 6 | setup wizard | `/setup` | clear values; `Closed`/`Disabled` |
 | 7 | pin the IdP issuer | `Tenancy:LegacyOwnerIssuer` | unset (only while sign-up is Closed) |
 | 8 | sign-up | `Signup:Mode=Invite` then `Open` (web + api) | back to Invite, then Closed |
-| 9 | billing (finalize after #309) | `Billing:Mode=Enabled` (api + web) | `Billing:Mode=Disabled` |
+| 9 | billing (finalize after #321) | `Billing:Mode=Enabled` (api + web) | `Billing:Mode=Disabled` |

@@ -6,7 +6,8 @@
 # every connection string is built from the constants below, inherited FlowLedger/Stripe/connection-string environment variables are
 # unset first, and no real credential is ever used (Stripe values are obvious placeholders, no OAuth app is registered, no mail is sent).
 #
-#   bash scripts/rehearsal/open-signup-rehearsal.sh [--publish-dir DIR] [--stop-after N] [--keep] [--log-out FILE]
+#   bash scripts/rehearsal/open-signup-rehearsal.sh [--publish-dir DIR] [--stop-after N] [--keep] > rehearsal.log 2>&1
+# The script prints a sanitized stream (CR removed, every generated secret replaced by <redacted>): redirect it to produce the log.
 #
 # Needs: docker, dotnet SDK (to publish the Api once), curl, openssl. The Api is run as Environment=Staging (not Development), so
 # auto-migration is off and the runbook's explicit --migrate steps are what is rehearsed.
@@ -20,13 +21,11 @@ REPO="$(cd "$HERE/../.." && pwd)"
 PUBLISH_DIR=""
 STOP_AFTER=99
 KEEP=0
-LOG_OUT=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --publish-dir) PUBLISH_DIR="$2"; shift 2 ;;
     --stop-after) STOP_AFTER="$2"; shift 2 ;;
     --keep) KEEP=1; shift ;;
-    --log-out) LOG_OUT="$2"; shift 2 ;;
     *) echo "unknown argument $1"; exit 64 ;;
   esac
 done
@@ -152,7 +151,7 @@ build_env() {
   [ -n "$T_SIGNUP" ] && ENVV+=("Api__TenantSigningKey=$SIGN_KEY" "Signup__Mode=$T_SIGNUP" "Signup__PublicBaseUrl=https://flowledger.rehearsal.invalid" "Signup__AllowedEmails__0=invited@rehearsal.invalid")
   if [ "$T_BILLING" = 1 ]; then
     # Obvious placeholders: the host only validates the SHAPE at start, nothing is sent to Stripe.
-    ENVV+=("Billing__Mode=Enabled" "Billing__Stripe__SecretKey=sk_test_REHEARSALPLACEHOLDER" "Billing__Stripe__WebhookSecret=whsec_REHEARSALPLACEHOLDER"
+    ENVV+=("Billing__Mode=Enabled" "Billing__Stripe__SecretKey=sk_test_REHEARSAL_PLACEHOLDER_ONLY" "Billing__Stripe__WebhookSecret=whsec_REHEARSAL_PLACEHOLDER_ONLY"
            "Billing__Stripe__SuccessUrl=https://flowledger.rehearsal.invalid/account/subscription?ok=1" "Billing__Stripe__CancelUrl=https://flowledger.rehearsal.invalid/account/subscription"
            "Billing__Stripe__PortalReturnUrl=https://flowledger.rehearsal.invalid/account/subscription"
            "Billing__BasePlan__PriceId=price_rehearsal_base" "Billing__AddOns__0__PriceId=price_rehearsal_plus" "Billing__AddOns__1__PriceId=price_rehearsal_pro"
@@ -259,7 +258,6 @@ finish() {
   local row
   for row in "${SUMMARY[@]}"; do IFS='|' read -r a b c d <<<"$row"; printf '%-34s | %-12s | %-12s | %s\n' "$a" "$b" "$c" "$d"; done
   echo "checks passed: $PASS   failed: $FAIL"
-  if [ -n "$LOG_OUT" ]; then sleep 1; cp "$LOG" "$LOG_OUT"; fi
   if [ "$KEEP" = 0 ]; then docker rm -f "$PG_CONTAINER" >/dev/null 2>&1; fi
   sleep 1
   [ "$FAIL" = 0 ] && exit 0 || exit 1
@@ -393,7 +391,7 @@ api_up "pilot (mixed plaintext + ciphertext, legacy reads tolerated)" || S2F=FAI
 stop_api
 expect_exit 0 "backfill (all tenants)" --column-encryption-backfill || S2F=FAIL
 expect_exit 0 "verify --require-complete" --column-encryption-verify --require-complete || S2F=FAIL
-echo "raw account name in the database now: $(raw_names "$S_ID" | cut -c1-40)"
+echo "raw account name in the database now: $(raw_names "$S_ID" | cut -c1-5)..."
 raw_names "$S_ID" | grep -q '^e1:' && pass "database holds an e1: envelope" || { fail "no envelope at rest"; S2F=FAIL; }
 api_up "all encrypted" || S2F=FAIL
 N="$(accounts_first_name "$S_ID")"; [ -n "$N" ] && [ "${N:0:3}" != "e1:" ] && pass "app returns plaintext name '$N'" || { fail "app returned '$N'"; S2F=FAIL; }
@@ -639,45 +637,45 @@ stage_result "5 sharding + shard-move" "$S5F" "$S5R" "sharding off only after ev
 maybe_stop 5
 
 # ======================================================================================================================
-note "STAGE 9 (rehearsed here, before the go-live stages so they run on the final protection state): key rotation and crypto-shred (ADR 0023 P6)"
-S9F=ok; S9R=ok
+note "OPERATIONS: key rotation and crypto-shred (ADR 0023 P6), rehearsed before the go-live stages so they run on the final protection state"
+SKF=ok; SKR=ok
 step "KEK rotation: new KEK as TenantEncryption:Kek, old as KekPrevious"
 T_KEK="$KEK_B64_NEW"; T_KEKPREV="$KEK_B64"
-expect_exit 0 "--key-rotate-kek --dry-run" --key-rotate-kek --dry-run || S9F=FAIL
-expect_exit 0 "--key-rotate-kek" --key-rotate-kek || S9F=FAIL
-expect_exit 0 "--key-rotate-kek again is idempotent" --key-rotate-kek || S9F=FAIL
+expect_exit 0 "--key-rotate-kek --dry-run" --key-rotate-kek --dry-run || SKF=FAIL
+expect_exit 0 "--key-rotate-kek" --key-rotate-kek || SKF=FAIL
+expect_exit 0 "--key-rotate-kek again is idempotent" --key-rotate-kek || SKF=FAIL
 T_KEKPREV=""
-api_up "host holds ONLY the new KEK" || S9F=FAIL
-[ -n "$(accounts_first_name "$S_ID")" ] && pass "everything reads with only the new KEK" || { fail "unreadable with the new KEK only"; S9F=FAIL; }
+api_up "host holds ONLY the new KEK" || SKF=FAIL
+[ -n "$(accounts_first_name "$S_ID")" ] && pass "everything reads with only the new KEK" || { fail "unreadable with the new KEK only"; SKF=FAIL; }
 stop_api
 step "ROLLBACK 9a: rotate back (old KEK is the current one, the new becomes previous)"
 T_KEK="$KEK_B64"; T_KEKPREV="$KEK_B64_NEW"
-expect_exit 0 "--key-rotate-kek (back to the original KEK)" --key-rotate-kek || S9R=FAIL
+expect_exit 0 "--key-rotate-kek (back to the original KEK)" --key-rotate-kek || SKR=FAIL
 T_KEKPREV=""
 step "DEK rotation for one tenant"
-expect_exit 0 "--key-rotate-dek --dry-run" --key-rotate-dek "$S_ID" --dry-run || S9F=FAIL
+expect_exit 0 "--key-rotate-dek --dry-run" --key-rotate-dek "$S_ID" --dry-run || SKF=FAIL
 cli --key-rotate-dek "$S_ID"; RC=$?
-if [ "$RC" = 0 ] || [ "$RC" = 3 ]; then pass "--key-rotate-dek (exit $RC; 3 only means envelopes remain until the DEK cache lapses)"; else fail "--key-rotate-dek exit $RC"; S9F=FAIL; fi
+if [ "$RC" = 0 ] || [ "$RC" = 3 ]; then pass "--key-rotate-dek (exit $RC; 3 only means envelopes remain until the DEK cache lapses)"; else fail "--key-rotate-dek exit $RC"; SKF=FAIL; fi
 sleep 7
-expect_exit 0 "--key-rotate-dek --resume after DekCacheTtl" --key-rotate-dek "$S_ID" --resume || S9F=FAIL
-echo "raw name at rest: $(raw_names "$S_ID" | cut -c1-30)"
-raw_names "$S_ID" | grep -q '^e1:2:' && pass "envelopes are on DEK version 2" || { fail "not on version 2"; S9F=FAIL; }
-api_up "after DEK rotation" || S9F=FAIL
-[ -n "$(accounts_first_name "$S_ID")" ] && pass "tenant S still reads" || { fail "unreadable after DEK rotation"; S9F=FAIL; }
+expect_exit 0 "--key-rotate-dek --resume after DekCacheTtl" --key-rotate-dek "$S_ID" --resume || SKF=FAIL
+echo "raw name at rest: $(raw_names "$S_ID" | cut -c1-5)..."
+raw_names "$S_ID" | grep -q '^e1:2:' && pass "envelopes are on DEK version 2" || { fail "not on version 2"; SKF=FAIL; }
+api_up "after DEK rotation" || SKF=FAIL
+[ -n "$(accounts_first_name "$S_ID")" ] && pass "tenant S still reads" || { fail "unreadable after DEK rotation"; SKF=FAIL; }
 stop_api
 step "crypto-shred (irreversible): household refused, throwaway tenant shredded after the token round trip"
 cli --tenant-crypto-shred "$X_ID" >"$WORK/shred1.out" 2>&1; RC=$?; cat "$WORK/shred1.out"
-[ "$RC" = 4 ] && pass "no --confirm: nothing changed, exit 4" || { fail "expected exit 4, got $RC"; S9F=FAIL; }
+[ "$RC" = 4 ] && pass "no --confirm: nothing changed, exit 4" || { fail "expected exit 4, got $RC"; SKF=FAIL; }
 TOKEN="$(grep -o 'shred-[0-9a-f]*' "$WORK/shred1.out" | head -1)"
-expect_exit 4 "a wrong token changes nothing (exit 4, token reprinted)" --tenant-crypto-shred "$X_ID" --confirm "shred-000000000000" || S9F=FAIL
+expect_exit 4 "a wrong token changes nothing (exit 4, token reprinted)" --tenant-crypto-shred "$X_ID" --confirm "shred-000000000000" || SKF=FAIL
 cli --tenant-crypto-shred "$H_ID" --confirm "shred-$(printf '%s' "$H_ID" | tr -d - | cut -c1-12)" >"$WORK/shred2.out" 2>&1; RC=$?; cat "$WORK/shred2.out"
-[ "$RC" != 0 ] && pass "household tenant cannot be shredded (exit $RC)" || { fail "household shred ran"; S9F=FAIL; }
+[ "$RC" != 0 ] && pass "household tenant cannot be shredded (exit $RC)" || { fail "household shred ran"; SKF=FAIL; }
 XK="$(su_sql fl_directory "SELECT count(*) FROM directory.tenant_keys WHERE ledger_tenant_id='$X_ID'" 2>/dev/null)"; echo "DEK rows for the throwaway tenant before: ${XK:-?}"
-expect_exit 0 "--tenant-crypto-shred --confirm $TOKEN" --tenant-crypto-shred "$X_ID" --confirm "$TOKEN" || S9F=FAIL
-[ "$(count_as_owner fl_ledger "transactions WHERE tenant_id='$X_ID'")" = 0 ] && pass "tenant rows erased" || { fail "rows remain after shred"; S9F=FAIL; }
-[ "$(su_sql fl_directory "SELECT count(*) FROM directory.tenant_keys WHERE ledger_tenant_id='$X_ID'")" = 0 ] && pass "its DEKs are destroyed" || { fail "DEKs remain"; S9F=FAIL; }
-S9R_NOTE="rollback of a shred = none by design; restore needs the keys, which are gone"
-stage_result "9 key rotation + crypto-shred" "$S9F" "$S9R" "$S9R_NOTE"
+expect_exit 0 "--tenant-crypto-shred --confirm $TOKEN" --tenant-crypto-shred "$X_ID" --confirm "$TOKEN" || SKF=FAIL
+[ "$(count_as_owner fl_ledger "transactions WHERE tenant_id='$X_ID'")" = 0 ] && pass "tenant rows erased" || { fail "rows remain after shred"; SKF=FAIL; }
+[ "$(su_sql fl_directory "SELECT count(*) FROM directory.tenant_keys WHERE ledger_tenant_id='$X_ID'")" = 0 ] && pass "its DEKs are destroyed" || { fail "DEKs remain"; SKF=FAIL; }
+SKR_NOTE="rollback of a shred = none by design; restore needs the keys, which are gone"
+stage_result "ops key rotation + crypto-shred" "$SKF" "$SKR" "$SKR_NOTE"
 maybe_stop 9
 
 # ======================================================================================================================
@@ -696,68 +694,69 @@ stage_result "6 setup wizard (API side)" "$S6F" "n/a" "SMTP/Turnstile/OAuth/Stri
 maybe_stop 6
 
 # ======================================================================================================================
-note "STAGE 8 then 7: pin Tenancy:LegacyOwnerIssuer BEFORE sign-up, then Signup:Mode=Invite -> Open (the pin is a precondition of 7)"
-S8F=ok; S8R=ok; S7F=ok; S7R=ok
+note "STAGE 7 (pin Tenancy:LegacyOwnerIssuer, a precondition of sign-up), STAGE 8 (Signup:Mode Invite -> Open), STAGE 9 (billing)"
+S7F=ok; S7R=ok; S8F=ok; S8R=ok; S9F=ok; S9R=ok
 T_PIN=0
-api_up "UNPINNED (issuer blank)" || S8F=FAIL
+api_up "UNPINNED (issuer blank)" || S7F=FAIL
 resolve_user "google" "attacker-google-subject-1" "$OWNER_EMAIL" true
 echo "  a Google login with the owner's verified email, issuer NOT pinned -> tenant $RESOLVED isHousehold=$ISHH"
-[ "$ISHH" = true ] && pass "DEMONSTRATED: without the pin that login joins the household tenant (this is why the pin must come first)" || { fail "expected the unpinned takeover to be demonstrable"; S8F=FAIL; }
+[ "$ISHH" = true ] && pass "DEMONSTRATED: without the pin that login joins the household tenant (this is why the pin must come first)" || { fail "expected the unpinned takeover to be demonstrable"; S7F=FAIL; }
 stop_api
 T_PIN=1
-api_up "PINNED (Tenancy:LegacyOwnerIssuer=the IdP issuer)" || S8F=FAIL
+api_up "PINNED (Tenancy:LegacyOwnerIssuer=the IdP issuer)" || S7F=FAIL
 resolve_user "google" "attacker-google-subject-2" "$OWNER_EMAIL" true
 echo "  same email via Google, issuer pinned -> tenant $RESOLVED isHousehold=$ISHH"
-[ "$ISHH" = false ] && [ "$RESOLVED" != "$H_ID" ] && pass "pinned: the Google login gets its own tenant, not the household" || { fail "pin did not stop the takeover"; S8F=FAIL; }
+[ "$ISHH" = false ] && [ "$RESOLVED" != "$H_ID" ] && pass "pinned: the Google login gets its own tenant, not the household" || { fail "pin did not stop the takeover"; S7F=FAIL; }
 resolve_user "$ISSUER" "$OWNER_SUB" "$OWNER_EMAIL" true
-[ "$ISHH" = true ] && pass "the owner's real IdP login still maps to the household" || { fail "owner lost the household"; S8F=FAIL; }
+[ "$ISHH" = true ] && pass "the owner's real IdP login still maps to the household" || { fail "owner lost the household"; S7F=FAIL; }
 stop_api
-step "ROLLBACK 8: unset the pin (it only narrows who adopts the household; nothing is stored)"
-T_PIN=0; api_up "pin removed" && pass "host starts without the pin (but see the warning above)" || S8R=FAIL
+step "ROLLBACK 7: unset the pin (it only narrows who adopts the household; nothing is stored)"
+T_PIN=0; api_up "pin removed" && pass "host starts without the pin (safe only while sign-up is Closed)" || S7R=FAIL
 stop_api
 T_PIN=1
 
-step "STAGE 7a: Signup:Mode=Invite"
+step "STAGE 8a: Signup:Mode=Invite"
 T_SIGNUP=Invite
-api_up "Signup:Mode=Invite" || S7F=FAIL
+api_up "Signup:Mode=Invite" || S8F=FAIL
 resolve_user "google" "stranger-1" "stranger@elsewhere.invalid" true
-[ "$HTTP" = 403 ] && pass "uninvited verified email: 403 (no tenant)" || { fail "uninvited email got $HTTP"; S7F=FAIL; }
+[ "$HTTP" = 403 ] && pass "uninvited verified email: 403 (no tenant)" || { fail "uninvited email got $HTTP"; S8F=FAIL; }
 resolve_user "google" "invited-1" "invited@rehearsal.invalid" false
-[ "$HTTP" = 403 ] && pass "invited address but UNVERIFIED email: 403" || { fail "unverified invite got $HTTP"; S7F=FAIL; }
+[ "$HTTP" = 403 ] && pass "invited address but UNVERIFIED email: 403" || { fail "unverified invite got $HTTP"; S8F=FAIL; }
 resolve_user "google" "invited-2" "invited@rehearsal.invalid" true
-[ "$HTTP" = 200 ] && [ "$ISHH" = false ] && pass "invited + verified: own tenant $RESOLVED" || { fail "invited login got $HTTP"; S7F=FAIL; }
+[ "$HTTP" = 200 ] && [ "$ISHH" = false ] && pass "invited + verified: own tenant $RESOLVED" || { fail "invited login got $HTTP"; S8F=FAIL; }
 stop_api
-step "STAGE 7b: Signup:Mode=Open"
+step "STAGE 8b: Signup:Mode=Open"
 T_SIGNUP=Open
-api_up "Signup:Mode=Open" || S7F=FAIL
+api_up "Signup:Mode=Open" || S8F=FAIL
 resolve_user "google" "stranger-2" "stranger2@elsewhere.invalid" true
-[ "$HTTP" = 200 ] && [ "$ISHH" = false ] && pass "Open: any verified login gets its own tenant" || { fail "Open refused ($HTTP)"; S7F=FAIL; }
+[ "$HTTP" = 200 ] && [ "$ISHH" = false ] && pass "Open: any verified login gets its own tenant" || { fail "Open refused ($HTTP)"; S8F=FAIL; }
 stop_api
-step "ROLLBACK 7: back to Invite, then Closed (unset)"
-T_SIGNUP=Invite; api_up "back to Invite" || S7R=FAIL
+step "ROLLBACK 8: back to Invite, then Closed (unset)"
+T_SIGNUP=Invite; api_up "back to Invite" || S8R=FAIL
 resolve_user "google" "stranger-3" "stranger3@elsewhere.invalid" true
-[ "$HTTP" = 403 ] && pass "Invite again refuses strangers" || { fail "Invite rollback ineffective ($HTTP)"; S7R=FAIL; }
+[ "$HTTP" = 403 ] && pass "Invite again refuses strangers" || { fail "Invite rollback ineffective ($HTTP)"; S8R=FAIL; }
 stop_api
-T_SIGNUP=""; api_up "Signup:Mode unset (Closed)" || S7R=FAIL
+T_SIGNUP=""; api_up "Signup:Mode unset (Closed)" || S8R=FAIL
 stop_api
 
-step "STAGE 7c: Billing:Mode=Enabled on the API (Stripe TEST PLACEHOLDERS: shape-validated at start only, nothing is sent to Stripe)"
+step "STAGE 9: Billing:Mode=Enabled on the API (Stripe TEST PLACEHOLDERS: shape-validated at start only, nothing is sent to Stripe)"
 echo "TODO(#309): re-check key names once the Billing configuration PR lands (Billing:Packages[], AutomaticTax, AccrualMode); this rehearsal used the keys on master at the time."
 T_BILLING=1
-api_up "Billing:Mode=Enabled (placeholders)" || S7F=FAIL
+api_up "Billing:Mode=Enabled (placeholders)" || S9F=FAIL
 api GET /api/billing/status "$H_ID"; echo "  GET /api/billing/status -> HTTP $HTTP $(printf '%s' "$BODY" | cut -c1-160)"
-[ "$HTTP" = 200 ] && pass "billing routes are mapped when Enabled" || { fail "billing status $HTTP"; S7F=FAIL; }
+[ "$HTTP" = 200 ] && pass "billing routes are mapped when Enabled" || { fail "billing status $HTTP"; S9F=FAIL; }
 stop_api
 T_BILLING=0
-api_up "Billing:Mode=Disabled (rollback)" || S7R=FAIL
+api_up "Billing:Mode=Disabled (rollback)" || S9R=FAIL
 api GET /api/billing/status "$H_ID"
-[ "$HTTP" = 404 ] && pass "billing routes gone again (404): every feature on, nothing stored or called" || { fail "billing still mapped ($HTTP)"; S7R=FAIL; }
+[ "$HTTP" = 404 ] && pass "billing routes gone again (404): every feature on, nothing stored or called" || { fail "billing still mapped ($HTTP)"; S9R=FAIL; }
 stop_api
 step "Billing:Mode=Enabled without the directory must refuse to start"
 T_BILLING=1; T_DIR=0
-api_refuses "Billing Enabled with TenantProtection:Directory=false" "directory" || S7F=FAIL
+api_refuses "Billing Enabled with TenantProtection:Directory=false" "directory" || S9F=FAIL
 T_DIR=1; T_BILLING=0
-stage_result "8 pin Tenancy:LegacyOwnerIssuer" "$S8F" "$S8R" "takeover without the pin demonstrated"
-stage_result "7 Signup Invite/Open + Billing (API)" "$S7F" "$S7R" "Web host, SMTP, Turnstile, Stripe live calls are operator-only; billing keys: see #309 TODO"
+stage_result "7 pin Tenancy:LegacyOwnerIssuer" "$S7F" "$S7R" "takeover without the pin demonstrated"
+stage_result "8 Signup Invite -> Open (API side)" "$S8F" "$S8R" "web host, SMTP, Turnstile, OAuth apps are operator-only; needs Api:TenantSigningKey"
+stage_result "9 billing (API side, placeholders)" "$S9F" "$S9R" "keys on master; TODO re-check after #309; Stripe/Web are operator-only"
 
 finish
