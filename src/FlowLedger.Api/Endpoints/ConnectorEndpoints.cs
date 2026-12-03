@@ -1,6 +1,9 @@
 using FlowLedger.Api.Auth;
 using FlowLedger.Application.Abstractions;
+using FlowLedger.Application.Features.Billing;
+using FlowLedger.Infrastructure.Sync;
 using FlowLedger.Integrations.Abstractions;
+using FlowLedger.SharedKernel;
 
 namespace FlowLedger.Api.Endpoints;
 
@@ -72,6 +75,8 @@ internal static class ConnectorEndpoints
                 IConnectorStatusReader status,
                 IAccountConnectorLinkStore links,
                 IAccountRepository accounts,
+                IProviderSyncGate gate,
+                ITenantContext tenant,
                 CancellationToken ct) =>
             {
                 if (!cfg.GetValue("Features:ConnectorsPage", true))
@@ -79,6 +84,8 @@ internal static class ConnectorEndpoints
                     return Results.NotFound();
                 }
 
+                // ADR 0024 B3: a lapsed connectivity subscription pauses provider calls (data stays); shown as a status, never as an error.
+                var syncPaused = SyncPauseStatus.IsPaused(gate, registry, cfg, tenant.TenantId);
                 var linked = await connections.ListAsync(ct);
                 var accountLinks = await links.ListAsync(ct);
                 var accountsById = (await accounts.ListAsync(ct)).ToDictionary(a => a.Id, a => a);
@@ -109,6 +116,7 @@ internal static class ConnectorEndpoints
                             .Select(l => new { accountId = l.AccountId, name = accountsById[l.AccountId].Name, providerAccountId = l.ProviderAccountId })
                             .ToList(),
                         lastSyncedAt = lastSync,
+                        syncPaused = syncPaused && enabled && d.Id != ConnectorIds.Simulated,
                         usage = new
                         {
                             callsToday = usage.CallsToday,
@@ -141,6 +149,8 @@ internal static class ConnectorEndpoints
                 return Results.Ok(new
                 {
                     activeProvider = primary.ProviderName,
+                    syncPaused,
+                    syncPausedReason = syncPaused ? ProviderSyncPause.Reason : null,
                     // Connectors are enabled per instance by configuration (restart to change); each account is linked to one connector (ADR 0010).
                     selectionMode = "per-account",
                     selectionNote = "Connectors are enabled for the whole instance by configuration (SimpleFin:Enabled, Mx:Enabled; restart to change). Each account is linked to one connector, or none for a manual account.",

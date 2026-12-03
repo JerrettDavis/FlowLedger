@@ -267,14 +267,16 @@ public sealed class BillingEndpointsTests
     }
 
     [Fact]
-    public async Task When_enabled_exactly_three_routes_exist_and_only_the_webhook_is_anonymous_and_rate_limited()
+    public async Task When_enabled_exactly_four_routes_exist_and_only_the_webhook_is_anonymous_and_rate_limited()
     {
         await using var host = await StartAsync(BillingConfig(), realProvider: false);
 
         var routes = ((IEndpointRouteBuilder)host.App).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
             .ToDictionary(e => "/" + e.RoutePattern.RawText!.TrimStart('/'));
 
-        routes.Keys.Should().BeEquivalentTo(BillingEndpoints.CheckoutRoute, BillingEndpoints.PortalRoute, BillingEndpoints.WebhookRoute);
+        routes.Keys.Should().BeEquivalentTo(BillingEndpoints.CheckoutRoute, BillingEndpoints.PortalRoute, BillingEndpoints.WebhookRoute, BillingEndpoints.MarginRoute);
+        routes[BillingEndpoints.MarginRoute].Metadata.GetMetadata<IAllowAnonymous>().Should().BeNull();
+        routes[BillingEndpoints.MarginRoute].Metadata.GetMetadata<IAuthorizeData>().Should().NotBeNull();
         routes[BillingEndpoints.CheckoutRoute].Metadata.GetMetadata<IAuthorizeData>().Should().NotBeNull();
         routes[BillingEndpoints.PortalRoute].Metadata.GetMetadata<IAuthorizeData>().Should().NotBeNull();
         routes[BillingEndpoints.CheckoutRoute].Metadata.GetMetadata<IAllowAnonymous>().Should().BeNull();

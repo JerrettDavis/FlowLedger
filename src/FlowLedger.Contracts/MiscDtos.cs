@@ -30,8 +30,11 @@ public sealed record SyncResult(
     int TransactionsAdded,
     int TransactionsSkipped,
     int RecurringFlowsAdded,
-    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<Guid>? ChangedTransactionIds = null)
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<Guid>? ChangedTransactionIds = null,
+    bool Paused = false,
+    string? PausedReason = null)
 {
+    // Paused/PausedReason (ADR 0024 B3): the sync was skipped, not failed, because the connectivity subscription is inactive. Counts are zero.
     // ChangedTransactionIds: ids of rows this sync inserted or settled in place, carried to the post-sync steps so they process only
     // those rows (#163). Null means "unknown" (a service that does not track them): callers fall back to processing the whole window.
 }

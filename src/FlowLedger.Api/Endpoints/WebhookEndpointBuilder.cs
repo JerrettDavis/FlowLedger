@@ -1,6 +1,7 @@
 using System.Text.Json;
 using FlowLedger.Api.Jobs;
 using FlowLedger.Application.Abstractions;
+using FlowLedger.Application.Features.Billing;
 
 using FlowLedger.Integrations.Abstractions;
 using Quartz;
@@ -36,8 +37,9 @@ internal static class WebhookEndpointBuilder
                 WebhookAbuseLimiter abuse,
                 ILoggerFactory loggers,
                 IWebhookTelemetry telemetry,
+                IProviderSyncGate syncGate,
                 CancellationToken ct) =>
-            HandleAsync(policy, request, primary, connectors, archive, schedulerFactory, tenantResolver, replayStore, abuse, loggers, telemetry, ct))
+            HandleAsync(policy, request, primary, connectors, archive, schedulerFactory, tenantResolver, replayStore, abuse, loggers, telemetry, syncGate, ct))
             .AllowAnonymous() // the HMAC signature is the sole auth mechanism
             .RequireRateLimiting("webhook");
 
@@ -53,6 +55,7 @@ internal static class WebhookEndpointBuilder
         WebhookAbuseLimiter abuse,
         ILoggerFactory loggers,
         IWebhookTelemetry telemetry,
+        IProviderSyncGate syncGate,
         CancellationToken ct)
     {
         var connectorId = policy.ConnectorId;
@@ -126,6 +129,14 @@ internal static class WebhookEndpointBuilder
         if (owner is null)
         {
             return Results.Accepted(value: new Dictionary<string, string> { ["ignored"] = policy.UnknownOwnerLabel, [policy.MemberKey] = evt.MemberId });
+        }
+
+        // ADR 0024 B3: a tenant whose connectivity subscription is inactive is acknowledged (so the provider does not retry) but not synced.
+        // The sync gate would refuse it anyway; declining here also avoids queueing a job that can only skip.
+        if (!syncGate.Allows(owner.Value))
+        {
+            telemetry.Record(connectorId, "paused");
+            return Results.Accepted(value: new Dictionary<string, string> { ["ignored"] = ProviderSyncPause.Reason, [policy.MemberKey] = evt.MemberId });
         }
 
         // Webhook-triggered syncs intentionally bypass the manual-refresh cooldown (platform-initiated, not user-initiated);
