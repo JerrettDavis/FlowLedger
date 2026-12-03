@@ -36,7 +36,68 @@ internal static class BillingOptionsValidator
 
         ValidateAddOns(options, errors);
         ValidateCostPlans(options, errors);
+        ValidateStripe(options, errors);
         return errors;
+    }
+
+    /// <summary>
+    /// Enabled billing sells through Stripe (ADR 0024 B2), so the key, the signing secret, the redirect targets and every Price id must be
+    /// present, and no Price id may be used twice (a webhook line could not be told apart). Messages name the setting, never its value.
+    /// </summary>
+    private static void ValidateStripe(BillingOptions options, List<string> errors)
+    {
+        var stripe = options.Stripe;
+        if (string.IsNullOrWhiteSpace(stripe.SecretKey))
+        {
+            errors.Add("Billing:Stripe:SecretKey is required when Billing:Mode is Enabled.");
+        }
+
+        if (string.IsNullOrWhiteSpace(stripe.WebhookSecret))
+        {
+            errors.Add("Billing:Stripe:WebhookSecret is required when Billing:Mode is Enabled.");
+        }
+
+        RequireAbsoluteHttpUrl(stripe.SuccessUrl, "Billing:Stripe:SuccessUrl", errors);
+        RequireAbsoluteHttpUrl(stripe.CancelUrl, "Billing:Stripe:CancelUrl", errors);
+        RequireAbsoluteHttpUrl(stripe.PortalReturnUrl, "Billing:Stripe:PortalReturnUrl", errors);
+
+        if (stripe.WebhookToleranceSeconds is < 1 or > 3600)
+        {
+            errors.Add("Billing:Stripe:WebhookToleranceSeconds must be between 1 and 3600.");
+        }
+
+        var priceIds = new HashSet<string>(StringComparer.Ordinal);
+
+        void Price(string? id, string path, bool required)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+            {
+                if (required)
+                {
+                    errors.Add($"{path} is required when Billing:Mode is Enabled.");
+                }
+            }
+            else if (!priceIds.Add(id.Trim()))
+            {
+                errors.Add($"{path} repeats a Price id used elsewhere in Billing; each plan, add-on and connectivity needs its own Stripe Price.");
+            }
+        }
+
+        Price(options.BasePlan.PriceId, "Billing:BasePlan:PriceId", required: true);
+        for (var i = 0; i < options.AddOns.Count; i++)
+        {
+            Price(options.AddOns[i].PriceId, $"Billing:AddOns:{i}:PriceId", required: true);
+        }
+
+        Price(options.Connectivity.PriceId, "Billing:Connectivity:PriceId", required: !options.Connectivity.Included);
+    }
+
+    private static void RequireAbsoluteHttpUrl(string? value, string path, List<string> errors)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        {
+            errors.Add($"{path} must be an absolute http(s) URL.");
+        }
     }
 
     private static void ValidateTrains(BillingOptions options, List<string> errors)

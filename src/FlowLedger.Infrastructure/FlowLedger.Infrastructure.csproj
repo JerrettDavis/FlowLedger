@@ -14,6 +14,7 @@
     <PackageReference Include="LLamaSharp" />
     <PackageReference Include="LLamaSharp.Backend.Cpu" />
     <!-- Quartz scheduler (Api on-demand sync job; Worker scheduled sync/backup jobs) -->
+    <PackageReference Include="Stripe.net" />
     <PackageReference Include="Quartz" />
     <PackageReference Include="Quartz.AspNetCore" />
   </ItemGroup>

@@ -113,6 +113,7 @@ internal static class ApplicationPipeline
         app.MapAccountConnectorEndpoints();
         app.MapMxEndpoints();
         app.MapQuilttEndpoints();
+        app.MapBillingEndpoints();   // only when Billing:Mode is not Disabled (ADR 0024 B2)
         app.MapForecastEndpoints();
         app.MapImportEndpoints();
         return app;

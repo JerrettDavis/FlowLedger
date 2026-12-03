@@ -35,14 +35,22 @@ internal static class BillingTestData
             new() { Train = "2026.2", ReleasedOn = D(2026, 10, 1) },
             new() { Train = "2027.1", ReleasedOn = D(2027, 1, 1) },
         ],
-        BasePlan = new() { Name = "Base", MonthlyPrice = 5m },
+        BasePlan = new() { Name = "Base", MonthlyPrice = 5m, PriceId = "price_test_base" },
         AddOns =
         [
-            new() { Id = "plus", Name = "Plus", MonthlyPrice = 10m },
-            new() { Id = "pro", Name = "Pro", MonthlyPrice = 25m },
-            new() { Id = "max", Name = "Max", MonthlyPrice = 50m },
+            new() { Id = "plus", Name = "Plus", MonthlyPrice = 10m, PriceId = "price_test_plus" },
+            new() { Id = "pro", Name = "Pro", MonthlyPrice = 25m, PriceId = "price_test_pro" },
+            new() { Id = "max", Name = "Max", MonthlyPrice = 50m, PriceId = "price_test_max" },
         ],
-        Connectivity = new() { MonthlyMinimum = 5m, Included = connectivityIncluded },
+        Connectivity = new() { MonthlyMinimum = 5m, Included = connectivityIncluded, PriceId = connectivityIncluded ? null : "price_test_connectivity" },
+        Stripe = new()
+        {
+            SecretKey = "sk_test_unit_secret_value",
+            WebhookSecret = "whsec_unit_secret_value",
+            SuccessUrl = "https://flow.example.test/billing/success",
+            CancelUrl = "https://flow.example.test/billing/cancel",
+            PortalReturnUrl = "https://flow.example.test/settings",
+        },
         Licence = new() { AccrualMode = mode, MonthsPerTrain = 12 },
         ProviderCostPlans = [Quiltt()],
     };
