@@ -17,6 +17,7 @@ internal sealed class TenantKeyManager : ITenantKeyManager
     private readonly TimeProvider _clock;
     private readonly TimeSpan _ttl;
     private readonly ConcurrentDictionary<(Guid Tenant, int Version), (byte[] Key, DateTimeOffset Expires)> _cache = new();
+    private readonly ConcurrentDictionary<Guid, (int Version, DateTimeOffset Expires)> _latest = new();
     private readonly Lock _gate = new();
 
     public TenantKeyManager(IKeyProvider provider, ITenantKeyStore store, IDekUnwrapAuditor auditor, TimeProvider clock, TimeSpan ttl)
@@ -31,6 +32,15 @@ internal sealed class TenantKeyManager : ITenantKeyManager
     /// <summary>The newest DEK of the tenant, created on first use.</summary>
     public (int Version, byte[] Key) Current(Guid tenantId)
     {
+        // Hot path (a save seals several columns per row): the newest version and its DEK are remembered for the cache TTL, so no
+        // directory round trip happens per value. A rotation in this process drops the entry; one elsewhere is picked up at the TTL.
+        var now = _clock.GetUtcNow();
+        if (_latest.TryGetValue(tenantId, out var known) && known.Expires > now
+            && _cache.TryGetValue((tenantId, known.Version), out var hit) && hit.Expires > now)
+        {
+            return (known.Version, hit.Key);
+        }
+
         var latest = Latest(tenantId);
         if (latest is null)
         {
@@ -40,12 +50,21 @@ internal sealed class TenantKeyManager : ITenantKeyManager
             }
         }
 
-        return (latest.Version, Resolve(latest));
+        var key = Resolve(latest);
+        _latest[tenantId] = (latest.Version, now + _ttl);
+        return (latest.Version, key);
     }
 
     /// <summary>The DEK of an existing version. Never creates a key: an unknown tenant or version is a decryption failure.</summary>
     public byte[] Get(Guid tenantId, int version)
     {
+        // Hot path (a list opens several columns per row): a DEK inside its cache lifetime is served without asking the key store, which
+        // is a directory database round trip. The TTL is the documented bound on how long a destroyed or rotated key stays usable here.
+        if (_cache.TryGetValue((tenantId, version), out var cached) && cached.Expires > _clock.GetUtcNow())
+        {
+            return cached.Key;
+        }
+
         var record = _store.GetKeys(tenantId).FirstOrDefault(r => r.Version == version)
             ?? throw new EnvelopeDecryptionException("No data key exists for this tenant and version.");
         return Resolve(record);
@@ -77,6 +96,7 @@ internal sealed class TenantKeyManager : ITenantKeyManager
         {
             var next = (Latest(tenantId)?.Version ?? 0) + 1;
             Create(tenantId, next);
+            _latest.TryRemove(tenantId, out _);
             return next;
         }
     }
@@ -106,6 +126,7 @@ internal sealed class TenantKeyManager : ITenantKeyManager
     /// <summary>Drops this process's cached DEKs of one tenant (after a crypto-shred or a DEK rotation). Other processes keep theirs until the TTL lapses.</summary>
     public void Forget(Guid tenantId)
     {
+        _latest.TryRemove(tenantId, out _);
         foreach (var key in _cache.Keys.Where(k => k.Tenant == tenantId))
         {
             _cache.TryRemove(key, out _);
@@ -116,7 +137,11 @@ internal sealed class TenantKeyManager : ITenantKeyManager
     public TimeSpan CacheTtl => _ttl;
 
     /// <summary>Drops every cached DEK (tests, shutdown, key-compromise response).</summary>
-    public void ClearCache() => _cache.Clear();
+    public void ClearCache()
+    {
+        _cache.Clear();
+        _latest.Clear();
+    }
 
     private TenantKeyRecord? Latest(Guid tenantId) => _store.GetKeys(tenantId).OrderByDescending(r => r.Version).FirstOrDefault();
 

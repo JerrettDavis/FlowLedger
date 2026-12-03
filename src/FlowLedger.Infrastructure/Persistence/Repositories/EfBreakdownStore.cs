@@ -1,4 +1,5 @@
 using FlowLedger.Application.Features.Insights;
+using FlowLedger.Infrastructure.Encryption.Columns;
 using FlowLedger.Domain.Aggregates;
 using FlowLedger.Domain.ValueObjects;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,88 @@ namespace FlowLedger.Infrastructure.Persistence.Repositories;
 /// </summary>
 internal sealed class EfBreakdownStore(FlowLedgerDbContext db) : IBreakdownStore
 {
+    private readonly TransactionTextOptions _text = TransactionTextOptions.Of(db);
+
+    /// <summary>With encrypted transaction text the tag and merchant filters cannot run in SQL: the rows are streamed and matched in memory.</summary>
+    private bool HasTextFilter(BreakdownRowFilter f) => _text.Enabled && (f.Untagged || f.Tag is not null || f.Merchant is not null);
+
+    private bool TextMatches(BreakdownRowFilter f, BreakdownRow row)
+    {
+        if (f.Untagged)
+        {
+            if (row.Tags(_text) is not null)
+            {
+                return false;
+            }
+        }
+        else if (f.Tag is { } tag && !(row.Tags(_text) is { } tags && ("," + tags + ",").Contains("," + tag + ",", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        // Merchant filter: case-insensitive equality with the chosen merchant; with the unknown-merchant option a missing or blank name matches too (SQL btrim: spaces only).
+        return f.Merchant is not { } merchant
+            || (row.Merchant(_text) is { } name
+                ? string.Equals(name, merchant, StringComparison.OrdinalIgnoreCase) || (f.UnknownMerchant && name.Trim(' ').Length == 0)
+                : f.UnknownMerchant);
+    }
+
+    /// <summary>The plain rows of the filter, text filters applied in memory over the lazily opened merchant and tags, at most the scan limit of them, newest first.</summary>
+    private async IAsyncEnumerable<BreakdownRow> MatchingAsync(BreakdownRowFilter f, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        var rows = Plain(f).OrderByDescending(t => t.EffectiveDate).ThenBy(t => t.Id).Take(TransactionTextOptions.ScanLimit);
+        await foreach (var row in BreakdownRow.Of(rows).AsAsyncEnumerable().WithCancellation(ct))
+        {
+            if (TextMatches(f, row))
+            {
+                yield return row;
+            }
+        }
+    }
+
+    private sealed class Acc
+    {
+        public decimal Amount;
+        public long Rows;
+        public DateOnly Newest;
+
+        public void Add(decimal amount, DateOnly effective)
+        {
+            Amount += amount;
+            Rows++;
+            Newest = Rows == 1 || effective > Newest ? effective : Newest;
+        }
+    }
+
+    private async Task<IReadOnlyList<BreakdownSqlGroup>> GroupInMemoryAsync(BreakdownRowFilter f, BreakdownGroupBy by, CancellationToken ct)
+    {
+        // One-element tuples let a null key (no category, no merchant, untagged) be a group of its own, like SQL GROUP BY.
+        var groups = new Dictionary<ValueTuple<object?>, Acc>();
+        await foreach (var row in MatchingAsync(f, ct))
+        {
+            object? key = by switch
+            {
+                BreakdownGroupBy.Category => row.Category?.Value,
+                BreakdownGroupBy.Merchant => row.Merchant(_text),
+                BreakdownGroupBy.Tag => row.Tags(_text),
+                _ => row.Account.Value,
+            };
+            if (!groups.TryGetValue(ValueTuple.Create(key), out var acc))
+            {
+                groups[ValueTuple.Create(key)] = acc = new Acc();
+            }
+
+            acc.Add(row.Amount, row.Effective);
+        }
+
+        return groups.Select(g => new BreakdownSqlGroup(
+            by == BreakdownGroupBy.Category ? (Guid?)g.Key.Item1 : null,
+            by == BreakdownGroupBy.Merchant ? (string?)g.Key.Item1 : null,
+            by is not (BreakdownGroupBy.Category or BreakdownGroupBy.Merchant or BreakdownGroupBy.Tag) ? (Guid?)g.Key.Item1 : null,
+            by == BreakdownGroupBy.Tag ? (string?)g.Key.Item1 : null,
+            g.Value.Amount, g.Value.Rows, g.Value.Newest)).ToList();
+    }
+
     /// <summary>Real transactions of the wanted direction in the window on the visible accounts, optionally minus transfer legs.</summary>
     private IQueryable<Transaction> Common(BreakdownRowFilter f, bool excludeTransfers)
     {
@@ -64,6 +147,18 @@ internal sealed class EfBreakdownStore(FlowLedgerDbContext db) : IBreakdownStore
                 : q.Where(t => t.CategoryId != null && ids.Contains(t.CategoryId.Value));
         }
 
+        if (_text.Enabled)
+        {
+            // Encrypted transaction text: the tag and merchant filters are applied in memory (MatchingAsync), never in SQL.
+            if (f.AccountId is { } onlyAccount)
+            {
+                var accountId = new AccountId(onlyAccount);
+                q = q.Where(t => t.AccountId == accountId);
+            }
+
+            return q;
+        }
+
         if (f.Untagged)
         {
             q = q.Where(t => EF.Property<string?>(t, "_tags") == null || EF.Property<string?>(t, "_tags") == string.Empty);
@@ -97,15 +192,31 @@ internal sealed class EfBreakdownStore(FlowLedgerDbContext db) : IBreakdownStore
 
     public async Task<IReadOnlyList<BreakdownSqlGroup>> GroupAsync(BreakdownRowFilter filter, BreakdownGroupBy by, CancellationToken ct = default)
     {
-        var rows = Plain(filter).Select(t => new
+        if (_text.Enabled && (HasTextFilter(filter) || by is BreakdownGroupBy.Merchant or BreakdownGroupBy.Tag))
         {
-            t.CategoryId,
-            t.MerchantName,
-            t.AccountId,
-            Tags = EF.Property<string?>(t, "_tags"),
-            Amount = t.Amount.Amount,
-            Effective = t.EffectiveDate,
-        });
+            return await GroupInMemoryAsync(filter, by, ct);
+        }
+
+        // With encrypted text the projection must not name a text column at all (even unused ones would be read as ciphertext).
+        var rows = _text.Enabled
+            ? Plain(filter).Select(t => new
+            {
+                t.CategoryId,
+                MerchantName = (string?)null,
+                t.AccountId,
+                Tags = (string?)null,
+                Amount = t.Amount.Amount,
+                Effective = t.EffectiveDate,
+            })
+            : Plain(filter).Select(t => new
+            {
+                t.CategoryId,
+                t.MerchantName,
+                t.AccountId,
+                Tags = EF.Property<string?>(t, "_tags"),
+                Amount = t.Amount.Amount,
+                Effective = t.EffectiveDate,
+            });
 
         switch (by)
         {
@@ -134,6 +245,26 @@ internal sealed class EfBreakdownStore(FlowLedgerDbContext db) : IBreakdownStore
 
     public async Task<BreakdownSqlTotals> TotalsAsync(BreakdownRowFilter filter, DateOnly currentFrom, CancellationToken ct = default)
     {
+        if (HasTextFilter(filter))
+        {
+            decimal current = 0m, previous = 0m;
+            long currentRows = 0;
+            await foreach (var row in MatchingAsync(filter, ct))
+            {
+                if (row.Day >= currentFrom)
+                {
+                    current += row.Amount;
+                    currentRows++;
+                }
+                else
+                {
+                    previous += row.Amount;
+                }
+            }
+
+            return new BreakdownSqlTotals(current, currentRows, previous);
+        }
+
         var result = await Plain(filter)
             .GroupBy(_ => 1)
             .Select(g => new
@@ -147,9 +278,38 @@ internal sealed class EfBreakdownStore(FlowLedgerDbContext db) : IBreakdownStore
     }
 
     public async Task<decimal> SumAsync(BreakdownRowFilter filter, CancellationToken ct = default)
-        => await Plain(filter).SumAsync(t => (decimal?)t.Amount.Amount, ct) ?? 0m;
+    {
+        if (HasTextFilter(filter))
+        {
+            decimal sum = 0m;
+            await foreach (var row in MatchingAsync(filter, ct))
+            {
+                sum += row.Amount;
+            }
+
+            return sum;
+        }
+
+        return await Plain(filter).SumAsync(t => (decimal?)t.Amount.Amount, ct) ?? 0m;
+    }
 
     public async Task<IReadOnlyList<KeyValuePair<DateOnly, decimal>>> DailyAsync(BreakdownRowFilter filter, CancellationToken ct = default)
+    {
+        if (HasTextFilter(filter))
+        {
+            var days = new Dictionary<DateOnly, decimal>();
+            await foreach (var row in MatchingAsync(filter, ct))
+            {
+                days[row.Day] = days.GetValueOrDefault(row.Day) + row.Amount;
+            }
+
+            return days.ToList();
+        }
+
+        return await DailySqlAsync(filter, ct);
+    }
+
+    private async Task<IReadOnlyList<KeyValuePair<DateOnly, decimal>>> DailySqlAsync(BreakdownRowFilter filter, CancellationToken ct)
         => (await Plain(filter)
                 .GroupBy(t => t.PostedDate ?? t.EffectiveDate)
                 .Select(g => new { g.Key, Amount = g.Sum(t => t.Amount.Amount) })
@@ -157,6 +317,24 @@ internal sealed class EfBreakdownStore(FlowLedgerDbContext db) : IBreakdownStore
             .Select(g => KeyValuePair.Create(g.Key, g.Amount)).ToList();
 
     public async Task<IReadOnlyList<Transaction>> TopAsync(BreakdownRowFilter filter, int take, CancellationToken ct = default)
+    {
+        if (!HasTextFilter(filter))
+        {
+            return await TopSqlAsync(filter, take, ct);
+        }
+
+        var rows = new List<BreakdownRow>();
+        await foreach (var row in MatchingAsync(filter, ct))
+        {
+            rows.Add(row);
+        }
+
+        var ids = rows.OrderByDescending(r => r.Amount).ThenByDescending(r => r.Day).ThenBy(r => r.Id.ToString("D"), StringComparer.Ordinal).Take(take).Select(r => r.Id).ToList();
+        var loaded = ids.Count == 0 ? [] : await db.Transactions.AsNoTracking().Where(t => ids.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
+        return ids.Where(loaded.ContainsKey).Select(id => loaded[id]).ToList();
+    }
+
+    private async Task<IReadOnlyList<Transaction>> TopSqlAsync(BreakdownRowFilter filter, int take, CancellationToken ct)
         => await Plain(filter)
             .OrderByDescending(t => t.Amount.Amount).ThenByDescending(t => t.PostedDate ?? t.EffectiveDate).ThenBy(t => t.Id)
             .Take(take)

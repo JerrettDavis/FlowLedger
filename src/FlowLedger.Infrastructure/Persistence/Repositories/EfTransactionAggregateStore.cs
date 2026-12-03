@@ -1,4 +1,5 @@
 using FlowLedger.Application.Features.Query;
+using FlowLedger.Infrastructure.Encryption.Columns;
 using FlowLedger.Application.Features.Transactions;
 using FlowLedger.Domain.Aggregates;
 using FlowLedger.Domain.ValueObjects;
@@ -13,6 +14,8 @@ namespace FlowLedger.Infrastructure.Persistence.Repositories;
 /// </summary>
 internal sealed class EfTransactionAggregateStore(FlowLedgerDbContext db) : ITransactionAggregateStore
 {
+    private readonly TransactionTextOptions _text = TransactionTextOptions.Of(db);
+
     public async Task<IReadOnlyList<Transaction>> ListTransferCandidatesAsync(int max, CancellationToken ct = default)
     {
         var real = db.Transactions.AsNoTracking().Where(TransactionStatusExtensions.RealTransaction);
@@ -81,35 +84,98 @@ internal sealed class EfTransactionAggregateStore(FlowLedgerDbContext db) : ITra
             plain = plain.Where(t => t.CategoryId == null || !nonSpending.Contains(t.CategoryId.Value));
         }
 
-        var plainRows = plain.Select(t => new Row
-        {
-            Category = t.CategoryId,
-            Merchant = t.MerchantName == null || t.MerchantName.Trim() == string.Empty ? t.Description : t.MerchantName,
-            Date = t.PostedDate ?? t.EffectiveDate,
-            Effective = t.EffectiveDate,
-            Direction = t.Direction,
-            Amount = t.Amount.Amount,
-        });
-
         var parts = q.Where(t => t.Splits.Any()).SelectMany(t => t.Splits, (t, s) => new { t, s });
         if (nonSpending.Count > 0)
         {
             parts = parts.Where(x => x.s.CategoryId == null || !nonSpending.Contains(x.s.CategoryId.Value));
         }
 
-        var splitRows = parts.Select(x => new Row
+        if (_text.Enabled && shape == AggregateShape.Merchant)
         {
-            Category = x.s.CategoryId,
-            Merchant = x.t.MerchantName == null || x.t.MerchantName.Trim() == string.Empty ? x.t.Description : x.t.MerchantName,
-            Date = x.t.PostedDate ?? x.t.EffectiveDate,
-            Effective = x.t.EffectiveDate,
-            Direction = x.t.Direction,
-            Amount = x.s.Amount.Amount,
-        });
+            var plainMerchants = plain.Select(t => new MerchantRow(
+                t.Id, EF.Property<TenantId>(t, "TenantId"), t.Direction, t.Amount.Amount, t.EffectiveDate, StoredText.Of(t.MerchantName), StoredText.Of(t.Description)));
+            var splitMerchants = parts.Select(x => new MerchantRow(
+                x.t.Id, EF.Property<TenantId>(x.t, "TenantId"), x.t.Direction, x.s.Amount.Amount, x.t.EffectiveDate, StoredText.Of(x.t.MerchantName), StoredText.Of(x.t.Description)));
+            return await GroupByMerchantInMemoryAsync(plainMerchants, splitMerchants, ct);
+        }
+
+        // With encrypted text only the merchant shape needs the text, and it took the in-memory route above: the projection below must not name a text column.
+        var plainRows = _text.Enabled
+            ? plain.Select(t => new Row
+            {
+                Category = t.CategoryId,
+                Date = t.PostedDate ?? t.EffectiveDate,
+                Effective = t.EffectiveDate,
+                Direction = t.Direction,
+                Amount = t.Amount.Amount,
+            })
+            : plain.Select(t => new Row
+            {
+                Category = t.CategoryId,
+                Merchant = t.MerchantName == null || t.MerchantName.Trim() == string.Empty ? t.Description : t.MerchantName,
+                Date = t.PostedDate ?? t.EffectiveDate,
+                Effective = t.EffectiveDate,
+                Direction = t.Direction,
+                Amount = t.Amount.Amount,
+            });
+
+        var splitRows = _text.Enabled
+            ? parts.Select(x => new Row
+            {
+                Category = x.s.CategoryId,
+                Date = x.t.PostedDate ?? x.t.EffectiveDate,
+                Effective = x.t.EffectiveDate,
+                Direction = x.t.Direction,
+                Amount = x.s.Amount.Amount,
+            })
+            : parts.Select(x => new Row
+            {
+                Category = x.s.CategoryId,
+                Merchant = x.t.MerchantName == null || x.t.MerchantName.Trim() == string.Empty ? x.t.Description : x.t.MerchantName,
+                Date = x.t.PostedDate ?? x.t.EffectiveDate,
+                Effective = x.t.EffectiveDate,
+                Direction = x.t.Direction,
+                Amount = x.s.Amount.Amount,
+            });
 
         var groups = await GroupRowsAsync(plainRows, shape, ct);
         groups.AddRange(await GroupRowsAsync(splitRows, shape, ct));
         return groups;
+    }
+
+    /// <summary>One plain transaction, or one part of a split one, reduced to what the merchant grouping needs; the merchant and description stay sealed until asked for.</summary>
+    private sealed record MerchantRow(Guid Id, TenantId Tenant, TransactionDirection Direction, decimal Amount, DateOnly Effective, string? StoredMerchant, string? StoredDescription);
+
+    /// <summary>
+    /// Merchant grouping with encrypted text (issue #296): the plain transactions and the parts of the split ones are streamed as lean rows, the merchant is the merchant
+    /// name or, when that is blank, the description (opened only then), and the groups are summed here. Same rows, same sums, same keys as the SQL <c>GROUP BY</c>.
+    /// </summary>
+    private async Task<List<AggregateGroup>> GroupByMerchantInMemoryAsync(IQueryable<MerchantRow> plain, IQueryable<MerchantRow> splitParts, CancellationToken ct)
+    {
+        // Like the SQL path, the plain rows and the split parts are grouped separately (the caller merges them).
+        var plainGroups = new Dictionary<string, (decimal Debit, decimal Credit, long Rows, DateOnly Newest)>(StringComparer.Ordinal);
+        var splitGroups = new Dictionary<string, (decimal Debit, decimal Credit, long Rows, DateOnly Newest)>(StringComparer.Ordinal);
+
+        async Task FillAsync(IQueryable<MerchantRow> source, Dictionary<string, (decimal Debit, decimal Credit, long Rows, DateOnly Newest)> groups)
+        {
+            await foreach (var row in source.Take(TransactionTextOptions.ScanLimit).AsAsyncEnumerable().WithCancellation(ct))
+            {
+                var merchant = _text.Open(row.StoredMerchant, row.Tenant.Value, "merchant_name", row.Id) is { } name && name.Trim(' ').Length > 0
+                    ? name
+                    : _text.Open(row.StoredDescription, row.Tenant.Value, "description", row.Id) ?? string.Empty;
+                var (debit, credit, rows, newest) = groups.GetValueOrDefault(merchant);
+                groups[merchant] = (
+                    debit + (row.Direction == TransactionDirection.Debit ? row.Amount : 0m),
+                    credit + (row.Direction == TransactionDirection.Credit ? row.Amount : 0m),
+                    rows + 1,
+                    rows == 0 || row.Effective > newest ? row.Effective : newest);
+            }
+        }
+
+        await FillAsync(plain, plainGroups);
+        await FillAsync(splitParts, splitGroups);
+        return plainGroups.Concat(splitGroups)
+            .Select(g => new AggregateGroup(null, g.Key, 0, 0, g.Value.Debit, g.Value.Credit, g.Value.Rows, g.Value.Newest)).ToList();
     }
 
     private static async Task<List<AggregateGroup>> GroupRowsAsync(IQueryable<Row> rows, AggregateShape shape, CancellationToken ct)

@@ -91,7 +91,7 @@ internal static class ColumnEncryptionCommand
             }
 
             var sample = int.TryParse(ValueOf(args, "--sample"), System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : ColumnEncryptionBackfill.DefaultSampleSize;
-            var report = await service.VerifyAsync(sample, tenant);
+            var report = await service.VerifyAsync(sample, tenant, allColumns: args.Contains("--require-decrypted"));
             foreach (var r in report)
             {
                 Console.WriteLine($"{r.Table}.{r.Column}: {r.Envelopes} encrypted, {r.Found} plaintext remaining, sampled {r.Sampled}, failed {r.Failed}.");

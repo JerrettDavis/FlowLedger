@@ -50,15 +50,15 @@ in-memory (decrypt then filter per tenant) is the planned route. `blind-index-la
 | `sheet_bills.section` | plaintext | Fixed section name (`Bills`, `Detected`), filtered in SQL. |
 | `sheet_bills.frequency` | plaintext | Enum text. |
 | `sheet_payments.source` | plaintext | Enum text (`Manual`, `Auto`). |
-| `transactions.description` | blind-index-later | Sorted and searched in SQL, and the unique `fingerprint` embeds it (see below). Blocked until the fingerprint is a keyed hash. |
-| `transactions.merchant_name` | blind-index-later | `ILike` filter and `GROUP BY` in `EfBreakdownStore`, coalesce projection in `EfTransactionAggregateStore`, sort in `TransactionRepository`. |
-| `transactions.notes` | encrypt-later | Only the transaction search (`TransactionRepository.FilteredAsync`, together with description and merchant) reads it in SQL. Move search in memory with description and merchant. |
-| `transactions.suggested_name` | encrypt-later | Only the merchant sort coalesce (`MerchantName ?? SuggestedName ?? Description`) reads it in SQL. |
-| `transactions.tags` | encrypt-later | `ILike` filter and `GROUP BY` in `EfBreakdownStore` (tag breakdown). |
+| `transactions.description` | encrypt | Group `TransactionText` (`TenantProtection:TransactionTextEncryption`). Searched and sorted in memory after decrypt (`TransactionRepository`); the blind fingerprint no longer embeds it. |
+| `transactions.merchant_name` | encrypt | Group `TransactionText`. Filter, `GROUP BY`, sort and coalesce projection moved in memory (`TransactionRepository`, `EfBreakdownStore`, `EfTransactionAggregateStore`). |
+| `transactions.notes` | encrypt | Group `TransactionText`. Transaction search runs in memory after decrypt. |
+| `transactions.suggested_name` | encrypt | Group `TransactionText`. The merchant sort key (`MerchantName ?? SuggestedName ?? Description`) is built in memory. |
+| `transactions.tags` | encrypt | Group `TransactionText`. Tag filter and tag breakdown run in memory after decrypt (`EfBreakdownStore`). |
 | `transactions.fingerprint` | blind-index-later | Was not a hash: `account\|date\|amount\|UPPERCASED DESCRIPTION` in clear under a unique index. The groundwork now ships behind `TenantProtection:BlindFingerprint` (default false): new rows store `b1:` + HMAC (`b1p:` when provider anchored), a resumable `--fingerprint-backfill` rewrites the old ones, dedupe matches both forms during the rollout. Stays `blind-index-later` until the flag is on everywhere and the backfill is verified. |
 | `transactions.provider_category` | plaintext | Bank taxonomy label, not user text. |
-| `transaction_splits.notes` | encrypt-later | Owned collection row (no tenant column), same plumbing as `asset_valuations.note`. |
-| `merged_transactions.snapshot` | encrypt-later | JSON copy of the dropped transaction (description, merchant, notes). Written by raw SQL (`DuplicateStore`), so it needs an explicit cipher call; do it with the transaction text. |
+| `transaction_splits.notes` | encrypt-later | Owned collection row (no tenant column, composite owner key), needs owner plumbing in the interceptors and a join in the backfill. Entity-only reads, so nothing blocks it except that plumbing; deliberately left plaintext in #296 stage 1 (a split note is a short user remark, not a bank descriptor). |
+| `merged_transactions.snapshot` | encrypt | Group `TransactionText`. `DuplicateStore.MergeAsync` seals it explicitly (raw-SQL insert; AAD tenant, table, column, duplicate id). The key column is `duplicate_id`. `DataRetention` blanks it to the empty string without reading it; readers treat the empty string as "nothing to open". |
 | `merged_transactions.fingerprint` | plaintext | Same value as `transactions.fingerprint`, so it carries the clear description until rewritten: the same fingerprint backfill converts it (same key label, so a tombstone equals the row it was cut from). Equality-queried for re-import tombstones. |
 | `merged_transactions.reason` | plaintext | Short system reason. |
 | `duplicate_dismissals.pair_key` | plaintext | Two row ids, no text. |
@@ -124,27 +124,42 @@ in-memory (decrypt then filter per tenant) is the planned route. `blind-index-la
   `tenants`): no tenant column, handled by the identity/directory split (P2), not by column encryption.
 * **Amounts, dates, category ids, directions, statuses, currencies**: plaintext by the ADR (they feed SQL sums, budgets, forecasts and tax).
 
-## Why the transaction text is not in this release
+## Transaction text (issue #296)
 
-`transactions.description`, `merchant_name`, `notes`, `suggested_name`, `tags` and the `fingerprint` that embeds the description are the
-headline columns, and they are deliberately left plaintext here. Encrypting them now would either break features or encrypt nothing:
+`transactions.description`, `merchant_name`, `notes`, `suggested_name`, `tags` and `merged_transactions.snapshot` are the `TransactionText`
+group of the catalog. They are encrypted only when `TenantProtection:TransactionTextEncryption=true` (default false), which needs
+`ColumnEncryption`, the blind fingerprint **on** (`BlindFingerprint`, not just the read stage) and, before the backfill touches a row, no clear
+fingerprint left (`--fingerprint-verify --require-complete` exits 0). The host refuses to start with the flag on and the blind fingerprint off, the
+backfill refuses to run while a clear fingerprint remains, and the startup guard reports clear fingerprints with the flag on. With the flag off
+nothing in this section changes: the catalog group is inactive, the query guard lets SQL use the columns and the stores keep their SQL queries.
 
-1. **The fingerprint leaks the description.** `TransactionFingerprint` is the raw string `account|date|amount|DESCRIPTION`, stored in
-   `transactions.fingerprint` and `merged_transactions.fingerprint`, with a unique index and equality dedupe. Encrypting the description
-   while this stays is cosmetic. **Groundwork delivered** (the follow-up to #294, see the
-   [addendum](../adr/0023-p4-column-encryption-addendum.md#blind-transaction-fingerprint-follow-up)): the fingerprint can now be an HMAC blind
-   index behind `TenantProtection:BlindFingerprint`, with backfill, verify and dual-form dedupe. It must be on and verified before any
-   transaction text column is encrypted.
-2. **Four SQL query sites read the text** and must move in memory (decrypt per tenant, then filter, sort, group):
-   * `TransactionRepository`: `ListAsync` sort by merchant/description, `FilteredAsync` search (`ToLower().Contains` over description, merchant, notes).
-   * `EfBreakdownStore`: merchant `ILike` filter, `GROUP BY MerchantName`, tag `ILike` and `GROUP BY` tags.
-   * `EfTransactionAggregateStore`: the merchant coalesce projection feeding `GroupBy(r => r.Merchant)`.
-   * `DuplicateStore` / `merged_transactions.snapshot`: raw-SQL write of the dropped row's text.
-3. **Exports.** A tenant export bundle is a raw CSV copy of the tables (`DatabaseSnapshotService`), so encrypted columns appear as
-   ciphertext in it. Portability needs decrypt-on-export before transaction text (or any column users expect to read in an export) moves.
+What was done to each site (flag on; flag off keeps the SQL path, and parity tests compare both on the same seeded data):
 
-The machinery in this change (ambient context via interceptors, legacy-tolerant reads, query guard, backfill, verify) is column-generic:
-the follow-up adds catalog rows, rewrites the sites above, and re-keys the fingerprint.
+| Site | Flag on |
+| --- | --- |
+| `TransactionRepository.ListAsync` / `ListAfterAsync` / `CountMatchingAsync` | A text search keeps every non-text filter, the date and amount orders and the keyset in SQL and streams the ordered rows, matching `description`, `merchant_name` and `notes` in memory and stopping when the page is full. A text sort (merchant or description) keeps only `(id, dates, sort key)` of the matching rows, sorts those and loads just the page. A count streams and counts. |
+| `EfBreakdownStore` | The merchant and tag filters, the merchant and tag grouping and the totals, sums, daily series and top list that depend on them run on the streamed, decrypted rows. Category and account groupings with no text filter stay a SQL `GROUP BY`, and their projection no longer names a text column. |
+| `EfTransactionAggregateStore` | The merchant shape groups the plain rows and the split parts in memory (merchant name, else description). Category and month shapes stay SQL. |
+| `DuplicateStore.MergeAsync` | Seals the snapshot JSON with `IEnvelopeCipher.Encrypt` before the raw `INSERT`. |
+| `ColumnExportDecryptor` | Decrypts these columns in the tenant bundle (the key column of `merged_transactions` is `duplicate_id`). A whole-database snapshot stays ciphertext. |
+
+Everything else that touches the text already worked on loaded entities and needs no change: categorization rules and merchant aliases (matched
+against `Transaction` objects in `CategorizationService`), recurring and transfer detection, imports, the sync dedupe, the CSV/JSON exports, and the
+AI features (they receive decrypted entities and keep the text in memory only).
+
+**Known differences of the in-memory path** (documented, not hidden): the in-memory text order is case-insensitive then ordinal (the same on every host, no ICU or glibc dependency), while the database orders by its own collation
+(a C-locale database equals it for text without mixed-case initials; a linguistic `en_US.UTF-8` one also ignores punctuation and accents), so rows that differ only
+that way can order differently (date, creation time and id tie-breaks are identical); the case-insensitive
+match uses `ToLowerInvariant` and `OrdinalIgnoreCase`, which equals the SQL `lower()`/`ILIKE` for the text a bank sends and may differ for exotic
+Unicode case folding.
+
+**Limits and cost.** Every in-memory read is bounded by `TransactionTextOptions.ScanLimit` (the per tenant quota, 500,000 rows), so a real ledger is
+never truncated and a runaway request cannot read more than the quota. A text search over a quota sized tenant is a full decrypt of that tenant; see
+the measured numbers in the PR and `TransactionTextPerformanceTests`. There is deliberately **no cache** of decrypted text between requests (it would
+put plaintext in process memory for longer than a request and need outbox invalidation); a short-lived per-request stream is the design.
+
+**Left plaintext on purpose.** `transaction_splits.notes` (owner plumbing, see its row above), `transactions.provider_category` (bank taxonomy label) and
+`transactions.fingerprint` (blind hash already, separate flag). `categories`, `budgets` and the category rule patterns keep the decisions above.
 
 ## Search, rules, duplicate and transfer detection
 
@@ -159,32 +174,22 @@ the follow-up adds catalog rows, rewrites the sites above, and re-keys the finge
 
 ## Transaction text encryption plan
 
-Tracked in [#296](https://github.com/JerrettDavis/FlowLedger/issues/296). Nothing here is implemented yet; the order matters.
+Tracked in [#296](https://github.com/JerrettDavis/FlowLedger/issues/296). Implemented behind `TenantProtection:TransactionTextEncryption` (default
+false); the section above describes the result. What remains is rollout and the owned `transaction_splits.notes`.
 
-**Columns:** `transactions.description`, `merchant_name`, `notes`, `suggested_name`, `tags`, `transaction_splits.notes` (owned row, tenant from the
-owner), `merged_transactions.snapshot` (raw-SQL write, also holds the dropped row's clear fingerprint until the fingerprint backfill ran).
+**Task list status**
 
-**Prerequisite (done, flag off):** the blind fingerprint, rolled out in the order of the addendum (read both, write blind, backfill, verify).
-
-**Redesign, one site at a time, each behind result parity tests:**
-
-| Site | Today (SQL) | Target |
-| --- | --- | --- |
-| `TransactionRepository.ListAsync` / `FilteredAsync` | `ORDER BY` merchant/description, `ToLower().Contains` over description, merchant, notes | Date/id keyset paging stays SQL on plaintext columns. Text search and text sort load the tenant's rows once (bounded by `TransactionQuota.ProcessingCap`), decrypt, filter, sort and page in memory. |
-| `EfBreakdownStore` | merchant `ILike`, `GROUP BY` merchant, tag `ILike` and `GROUP BY` | Load only (date, amount, direction, category, merchant, tags) for the window, decrypt, group in memory. |
-| `EfTransactionAggregateStore` | merchant coalesce projection feeding `GroupBy` | Same projection after decrypt; totals by category/date stay SQL. |
-| `DuplicateStore.MergeAsync` | raw `INSERT ... snapshot` | Explicit `IEnvelopeCipher.Encrypt` of the snapshot with the row context; `DataRetention` blanks it without reading it. |
-
-**Open design decisions** (measure first): streaming projection versus a per-tenant cache invalidated by the outbox events (`TenantResultCache`
-exists); a p95 latency budget for list and search on a quota sized tenant; whether exact word search gets a blind token column or stays a scan.
-
-**Task list**
-
-1. Roll out the blind fingerprint to all instances and verify (`--fingerprint-verify --require-complete` exits 0).
-2. Introduce a text read port in Application and move the four sites behind it, with parity tests (flag off and on give the same results).
-3. Add the catalog rows (the model gate, query guard, backfill, verify and decrypt-all are column generic and pick them up); owner plumbing for the owned split rows.
-4. Explicit cipher calls in the raw-SQL writers (`DuplicateStore`, suspicious dismissals, merchant aliases, category rule patterns).
-5. New flag `TenantProtection:TransactionTextEncryption` (default false) with the P4 rollback story (write-off mode, decrypt-all, startup guard).
-6. Export: decrypt the transaction CSV columns for the tenant bundle (`ColumnExportDecryptor`).
-7. Benchmark and decide cache versus streaming; set the latency budget.
-8. Rollout: dry run, one tenant, all, verify, strict reads. Rollback: decrypt-all, then flag off.
+1. Roll out the blind fingerprint to all instances and verify (`--fingerprint-verify --require-complete` exits 0). Operator step, enforced by the
+   host check, the backfill refusal and the startup guard.
+2. Text read port: the stores are the port (`ITransactionRepository`, `IBreakdownStore`, `ITransactionAggregateStore` are Application abstractions that
+   never expose a SQL predicate); each is parity tested flag on versus off. Done.
+3. Catalog rows (`EncryptedColumnGroups.TransactionText`): done for the transaction columns and the merge snapshot. `transaction_splits.notes`
+   (owner plumbing) is the open item.
+4. Explicit cipher calls in raw-SQL writers: `DuplicateStore` done. Suspicious dismissals, merchant aliases and category rule patterns are separate
+   rows of this inventory (not transaction text) and keep their own decisions.
+5. Flag, write-off mode (`ColumnEncryptionWrite=false`), decrypt-all (all groups), reencrypt (all groups), startup guard (per group): done.
+6. Export decryption: done.
+7. Benchmark: `TransactionTextPerformanceTests` (large seeded tenant) and the numbers in the PR. Decision: streaming, no cache.
+8. Rollout: fingerprint backfill and verify, `--column-encryption-backfill --dry-run`, one tenant (`--tenant`), all, `--column-encryption-verify
+   --require-complete`, then `ColumnEncryptionAllowLegacyPlaintext=false`. Rollback: `ColumnEncryptionWrite=false` on every instance, decrypt-all until 0
+   remain, `--column-encryption-verify --require-decrypted` exits 0, then the flag off.

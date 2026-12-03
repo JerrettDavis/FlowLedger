@@ -38,11 +38,12 @@ internal sealed record ColumnReencryptProgress(string Table, string Column, long
 /// alone for the next pass instead of being overwritten. A dry run reads and counts only: it never creates a key. Verify decrypts a
 /// sample and counts the plaintext still left; it never encrypts, so it creates no key either.
 /// </summary>
-internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> dataSources, IEnvelopeCipher cipher, IAuditLog? audit, TimeProvider clock)
+internal sealed class ColumnEncryptionBackfill(
+    IReadOnlyList<NpgsqlDataSource> dataSources, IEnvelopeCipher cipher, IAuditLog? audit, TimeProvider clock, EncryptedColumnGroups activeGroups = EncryptedColumnGroups.Core)
 {
     /// <summary>One database (sharding off).</summary>
-    public ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnvelopeCipher cipher, IAuditLog? audit, TimeProvider clock)
-        : this([dataSource], cipher, audit, clock)
+    public ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnvelopeCipher cipher, IAuditLog? audit, TimeProvider clock, EncryptedColumnGroups activeGroups = EncryptedColumnGroups.Core)
+        : this([dataSource], cipher, audit, clock, activeGroups)
     {
     }
 
@@ -57,7 +58,8 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
 
     /// <summary>DI factory: the shared data source, the envelope cipher and (when registered) the audit log.</summary>
     public static ColumnEncryptionBackfill Create(IServiceProvider services) => new(
-        DataSourcesOf(services), services.GetRequiredService<IEnvelopeCipher>(), services.GetService<IAuditLog>(), services.GetRequiredService<TimeProvider>());
+        DataSourcesOf(services), services.GetRequiredService<IEnvelopeCipher>(), services.GetService<IAuditLog>(), services.GetRequiredService<TimeProvider>(),
+        services.GetService<ColumnEncryptionSettings>()?.Groups ?? EncryptedColumnGroups.Core);
 
     /// <summary>ADR 0023 P5: every ledger shard's data source (just the one when sharding is off). Tenant rows live on their tenant's shard.</summary>
     private static IReadOnlyList<NpgsqlDataSource> DataSourcesOf(IServiceProvider services)
@@ -70,7 +72,8 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         var results = new List<ColumnProgress>();
-        foreach (var column in EncryptedColumnCatalog.All)
+        await RequireBlindFingerprintsAsync(ct);
+        foreach (var column in EncryptedColumnCatalog.In(activeGroups))
         {
             var parts = new List<ColumnProgress>();
             foreach (var source in dataSources)
@@ -84,11 +87,47 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
         return results;
     }
 
-    public async Task<IReadOnlyList<ColumnProgress>> VerifyAsync(int sampleSize = DefaultSampleSize, Guid? onlyTenant = null, CancellationToken ct = default)
+    /// <summary>
+    /// Counts the clear (unhashed) transaction fingerprints on every shard. Transaction text may only be encrypted while none remain: the clear
+    /// fingerprint is <c>account|date|amount|DESCRIPTION</c> and would carry the very text the envelope hides.
+    /// </summary>
+    public async Task<long> ClearFingerprintsAsync(CancellationToken ct = default)
+    {
+        long total = 0;
+        foreach (var source in dataSources)
+        {
+            await using var conn = await OpenAsync(source, ct);
+            foreach (var table in new[] { "transactions", "merged_transactions" })
+            {
+                await using var count = new NpgsqlCommand($"SELECT count(*) FROM \"{table}\" WHERE fingerprint IS NOT NULL AND fingerprint !~ '{BlindFingerprint.StoredPattern}'", conn);
+                total += Convert.ToInt64(await count.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
+            }
+        }
+
+        return total;
+    }
+
+    private async Task RequireBlindFingerprintsAsync(CancellationToken ct)
+    {
+        if ((activeGroups & EncryptedColumnGroups.TransactionText) == 0)
+        {
+            return;
+        }
+
+        var clear = await ClearFingerprintsAsync(ct);
+        if (clear > 0)
+        {
+            throw new InvalidOperationException(
+                $"{clear} clear transaction fingerprint(s) remain: transaction text cannot be encrypted until the blind fingerprint is complete. Run --fingerprint-backfill, then --fingerprint-verify --require-complete (exit 0).");
+        }
+    }
+
+    /// <summary>Verify of the active groups, or of every catalog column (<paramref name="allColumns"/>, for the rollback check that no envelope remains anywhere).</summary>
+    public async Task<IReadOnlyList<ColumnProgress>> VerifyAsync(int sampleSize = DefaultSampleSize, Guid? onlyTenant = null, CancellationToken ct = default, bool allColumns = false)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(sampleSize, 1);
         var results = new List<ColumnProgress>();
-        foreach (var column in EncryptedColumnCatalog.All)
+        foreach (var column in allColumns ? EncryptedColumnCatalog.All : EncryptedColumnCatalog.In(activeGroups))
         {
             var parts = new List<ColumnProgress>();
             foreach (var source in dataSources)
@@ -115,9 +154,9 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
         {
             var page = new List<(Guid Tenant, Guid Key, string Value)>();
             await using (var read = new NpgsqlCommand(
-                $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" " +
-                $"WHERE \"{c.Column}\" IS NOT NULL AND \"{c.Column}\" NOT LIKE 'e1:%' AND (tenant_id, id) > (@t, @k) " +
-                $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, id LIMIT @n", conn))
+                $"SELECT tenant_id, \"{c.KeyColumn}\", \"{c.Column}\" FROM \"{c.Table}\" " +
+                $"WHERE \"{c.Column}\" IS NOT NULL AND \"{c.Column}\" <> '' AND \"{c.Column}\" NOT LIKE 'e1:%' AND (tenant_id, \"{c.KeyColumn}\") > (@t, @k) " +
+                $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, \"{c.KeyColumn}\" LIMIT @n", conn))
             {
                 read.Parameters.AddWithValue("t", lastTenant);
                 read.Parameters.AddWithValue("k", lastKey);
@@ -143,7 +182,7 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
                 {
                     var sealedValue = cipher.Encrypt(plain, new EncryptionContext(tenant, c.Table, c.Column, key.ToString("D")));
                     await using var update = new NpgsqlCommand(
-                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND id = @k AND \"{c.Column}\" = @old", conn);
+                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND \"{c.KeyColumn}\" = @k AND \"{c.Column}\" = @old", conn);
                     update.Parameters.AddWithValue("new", sealedValue);
                     update.Parameters.AddWithValue("t", tenant);
                     update.Parameters.AddWithValue("k", key);
@@ -235,7 +274,7 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
         {
             var page = new List<(Guid Key, string Value)>();
             await using (var read = new NpgsqlCommand(
-                $"SELECT id, \"{c.Column}\" FROM \"{c.Table}\" WHERE tenant_id = @only AND \"{c.Column}\" ~ '{EnvelopeRegex}' AND {notTarget} AND id > @k ORDER BY id LIMIT @n", conn))
+                $"SELECT \"{c.KeyColumn}\", \"{c.Column}\" FROM \"{c.Table}\" WHERE tenant_id = @only AND \"{c.Column}\" ~ '{EnvelopeRegex}' AND {notTarget} AND \"{c.KeyColumn}\" > @k ORDER BY \"{c.KeyColumn}\" LIMIT @n", conn))
             {
                 read.Parameters.AddWithValue("only", tenant);
                 read.Parameters.AddWithValue("k", key);
@@ -276,7 +315,7 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
                     }
 
                     await using var update = new NpgsqlCommand(
-                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND id = @k AND \"{c.Column}\" = @old", conn);
+                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND \"{c.KeyColumn}\" = @k AND \"{c.Column}\" = @old", conn);
                     update.Parameters.AddWithValue("new", sealedValue);
                     update.Parameters.AddWithValue("t", tenant);
                     update.Parameters.AddWithValue("k", rowKey);
@@ -322,9 +361,9 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
         {
             var page = new List<(Guid Tenant, Guid Key, string Value)>();
             await using (var read = new NpgsqlCommand(
-                $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" " +
-                $"WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' AND (tenant_id, id) > (@t, @k) " +
-                $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, id LIMIT @n", conn))
+                $"SELECT tenant_id, \"{c.KeyColumn}\", \"{c.Column}\" FROM \"{c.Table}\" " +
+                $"WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' AND (tenant_id, \"{c.KeyColumn}\") > (@t, @k) " +
+                $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, \"{c.KeyColumn}\" LIMIT @n", conn))
             {
                 read.Parameters.AddWithValue("t", lastTenant);
                 read.Parameters.AddWithValue("k", lastKey);
@@ -360,7 +399,7 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
                     }
 
                     await using var update = new NpgsqlCommand(
-                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND id = @k AND \"{c.Column}\" = @old", conn);
+                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND \"{c.KeyColumn}\" = @k AND \"{c.Column}\" = @old", conn);
                     update.Parameters.AddWithValue("new", plain);
                     update.Parameters.AddWithValue("t", tenant);
                     update.Parameters.AddWithValue("k", key);
@@ -402,7 +441,7 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
         await using var conn = await OpenAsync(dataSource, ct);
         long plaintext, envelopes;
         await using (var count = new NpgsqlCommand(
-            $"SELECT count(*) FILTER (WHERE \"{c.Column}\" NOT LIKE 'e1:%'), count(*) FILTER (WHERE \"{c.Column}\" ~ '{EnvelopeRegex}') " +
+            $"SELECT count(*) FILTER (WHERE \"{c.Column}\" <> '' AND \"{c.Column}\" NOT LIKE 'e1:%'), count(*) FILTER (WHERE \"{c.Column}\" ~ '{EnvelopeRegex}') " +
             $"FROM \"{c.Table}\" WHERE \"{c.Column}\" IS NOT NULL AND (@only IS NULL OR tenant_id = @only)", conn))
         {
             count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
@@ -413,7 +452,7 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
 
         long sampled = 0, failed = 0;
         await using var sample = new NpgsqlCommand(
-            $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' " +
+            $"SELECT tenant_id, \"{c.KeyColumn}\", \"{c.Column}\" FROM \"{c.Table}\" WHERE \"{c.Column}\" ~ '{EnvelopeRegex}' " +
             $"AND (@only IS NULL OR tenant_id = @only) ORDER BY random() LIMIT @n", conn);
         sample.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
         sample.Parameters.AddWithValue("n", sampleSize);

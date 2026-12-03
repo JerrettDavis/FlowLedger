@@ -1,6 +1,7 @@
 using FlowLedger.Application.Abstractions;
 using FlowLedger.Domain.Aggregates;
 using FlowLedger.Domain.ValueObjects;
+using FlowLedger.Infrastructure.Encryption.Columns;
 using Microsoft.EntityFrameworkCore;
 
 namespace FlowLedger.Infrastructure.Persistence.Repositories;
@@ -8,9 +9,13 @@ namespace FlowLedger.Infrastructure.Persistence.Repositories;
 internal sealed class TransactionRepository : ITransactionRepository
 {
     private readonly FlowLedgerDbContext _db;
+    private readonly TransactionTextOptions _text;
 
     public TransactionRepository(FlowLedgerDbContext db)
-        => _db = db;
+    {
+        _db = db;
+        _text = TransactionTextOptions.Of(db);
+    }
 
     public async Task<Transaction?> GetByIdAsync(TransactionId id, CancellationToken ct = default)
         => await _db.Transactions.FirstOrDefaultAsync(t => t.Id == id.Value, ct);
@@ -28,6 +33,11 @@ internal sealed class TransactionRepository : ITransactionRepository
         bool descending = true,
         TransactionFilter? filter = null)
     {
+        if (_text.Enabled && (!string.IsNullOrWhiteSpace(search) || sort is TransactionSortKey.Merchant or TransactionSortKey.Description))
+        {
+            return await ListInMemoryAsync(accountId, from, to, skip, take, everydayOnly, search, sort, descending, filter, ct);
+        }
+
         var query = await FilteredAsync(accountId, from, to, everydayOnly, search, ct, filter);
 
         // Sorted in SQL before paging, so "sort by amount" orders the whole result and not just the page on screen (#209).
@@ -61,7 +71,8 @@ internal sealed class TransactionRepository : ITransactionRepository
         ITransactionRepository.TransactionKeyset? after, AccountId? accountId, DateOnly? from, DateOnly? to, int take, bool descending, bool everydayOnly,
         string? search, CancellationToken ct = default, TransactionFilter? filter = null)
     {
-        var query = await FilteredAsync(accountId, from, to, everydayOnly, search, ct, filter);
+        var inMemorySearch = _text.Enabled && !string.IsNullOrWhiteSpace(search);
+        var query = await FilteredAsync(accountId, from, to, everydayOnly, inMemorySearch ? null : search, ct, filter);
 
         // The same total order as ListAsync's date sort: date (direction as asked), then newest-created first, then id.
         if (after is { } k)
@@ -75,7 +86,108 @@ internal sealed class TransactionRepository : ITransactionRepository
         }
 
         var ordered = descending ? query.OrderByDescending(t => t.EffectiveDate) : query.OrderBy(t => t.EffectiveDate);
-        return await ordered.ThenByDescending(t => t.CreatedAt).ThenBy(t => t.Id).Take(take).ToListAsync(ct);
+        var ranked = ordered.ThenByDescending(t => t.CreatedAt).ThenBy(t => t.Id);
+        if (inMemorySearch)
+        {
+            // The keyset and every non-text filter stayed in SQL; the text match runs on the decrypted rows of the stream and stops after one page.
+            return await StreamMatchesAsync(ranked, TransactionTextQueries.Term(search!), skip: 0, take, ct);
+        }
+
+        return await ranked.Take(take).ToListAsync(ct);
+    }
+
+    /// <summary>
+    /// Streams the lean rows of <paramref name="ordered"/> (non-text filters already applied in SQL), keeps the ones matching the search term and loads the requested
+    /// page of them; reading stops once the page is full. Only the matching page is ever materialized as entities.
+    /// </summary>
+    private async Task<IReadOnlyList<Transaction>> StreamMatchesAsync(IQueryable<Transaction> ordered, string loweredTerm, int skip, int take, CancellationToken ct)
+    {
+        var ids = new List<Guid>(Math.Min(take, 1000));
+        var seen = 0;
+        await foreach (var row in TextRow.Of(ordered.Take(TransactionTextOptions.ScanLimit)).AsAsyncEnumerable().WithCancellation(ct))
+        {
+            if (!row.Matches(_text, loweredTerm))
+            {
+                continue;
+            }
+
+            if (seen++ < skip)
+            {
+                continue;
+            }
+
+            ids.Add(row.Id);
+            if (ids.Count >= take)
+            {
+                break;
+            }
+        }
+
+        return await LoadInOrderAsync(ids, ct);
+    }
+
+    /// <summary>The entities of <paramref name="ids"/>, in that order (a row deleted meanwhile is skipped).</summary>
+    private async Task<IReadOnlyList<Transaction>> LoadInOrderAsync(List<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var byId = new Dictionary<Guid, Transaction>(ids.Count);
+        foreach (var chunk in ids.Chunk(1000))
+        {
+            foreach (var row in await _db.Transactions.AsNoTracking().Where(t => chunk.Contains(t.Id)).ToListAsync(ct))
+            {
+                byId[row.Id] = row;
+            }
+        }
+
+        return ids.Where(byId.ContainsKey).Select(id => byId[id]).ToList();
+    }
+
+    /// <summary>
+    /// Text search and text sort with encrypted transaction text (issue #296). Date, id, account, category, status and amount filters, the date and amount
+    /// orders and the keyset all stay SQL on plaintext columns. The text part runs in memory per tenant: a search streams the ordered rows and stops
+    /// when the page is full; a text sort keeps only (id, dates, sort key) of every matching row, sorts those, and loads just the page.
+    /// </summary>
+    private async Task<IReadOnlyList<Transaction>> ListInMemoryAsync(
+        AccountId? accountId, DateOnly? from, DateOnly? to, int skip, int take, bool everydayOnly, string? search, TransactionSortKey sort, bool descending,
+        TransactionFilter? filter, CancellationToken ct)
+    {
+        var query = await FilteredAsync(accountId, from, to, everydayOnly, null, ct, filter);
+        var term = string.IsNullOrWhiteSpace(search) ? null : TransactionTextQueries.Term(search);
+
+        if (sort is not (TransactionSortKey.Merchant or TransactionSortKey.Description))
+        {
+            // Date and amount orders are plaintext: SQL orders, memory only matches the text.
+            IOrderedQueryable<Transaction> ordered = (sort, descending) switch
+            {
+                (TransactionSortKey.Amount, false) => query.OrderBy(t => t.Amount.Amount).ThenBy(t => t.EffectiveDate),
+                (TransactionSortKey.Amount, true) => query.OrderByDescending(t => t.Amount.Amount).ThenByDescending(t => t.EffectiveDate),
+                (_, false) => query.OrderBy(t => t.EffectiveDate),
+                _ => query.OrderByDescending(t => t.EffectiveDate),
+            };
+            return await StreamMatchesAsync(ordered.ThenByDescending(t => t.CreatedAt).ThenBy(t => t.Id), term!, skip, take, ct);
+        }
+
+        var keys = new List<(Guid Id, DateOnly Effective, DateTimeOffset Created, string Key)>();
+        var scan = query.OrderByDescending(t => t.EffectiveDate).ThenByDescending(t => t.CreatedAt).ThenBy(t => t.Id).Take(TransactionTextOptions.ScanLimit);
+        await foreach (var row in TextRow.Of(scan).AsAsyncEnumerable().WithCancellation(ct))
+        {
+            if (term is null || row.Matches(_text, term))
+            {
+                keys.Add((row.Id, row.Effective, row.Created, sort == TransactionSortKey.Merchant ? row.MerchantSortKey(_text) : row.Description(_text)));
+            }
+        }
+
+        // Same total order as the SQL path: text (direction as asked), date (same direction), newest created first, id.
+        var byKey = descending
+            ? keys.OrderByDescending(k => k.Key, TransactionTextQueries.TextOrder).ThenByDescending(k => k.Effective)
+            : keys.OrderBy(k => k.Key, TransactionTextQueries.TextOrder).ThenBy(k => k.Effective);
+        var pageIds = byKey.ThenByDescending(k => k.Created).ThenBy(k => k.Id.ToString("D"), StringComparer.Ordinal)
+            .Skip(skip).Take(take).Select(k => k.Id).ToList();
+        return await LoadInOrderAsync(pageIds, ct);
     }
 
     public async Task<int> CountMatchingAsync(
@@ -86,7 +198,25 @@ internal sealed class TransactionRepository : ITransactionRepository
         bool everydayOnly = false,
         string? search = null,
         TransactionFilter? filter = null)
-        => await (await FilteredAsync(accountId, from, to, everydayOnly, search, ct, filter)).CountAsync(ct);
+    {
+        if (_text.Enabled && !string.IsNullOrWhiteSpace(search))
+        {
+            var term = TransactionTextQueries.Term(search);
+            var count = 0;
+            var query = await FilteredAsync(accountId, from, to, everydayOnly, null, ct, filter);
+            await foreach (var row in TextRow.Of(query.Take(TransactionTextOptions.ScanLimit)).AsAsyncEnumerable().WithCancellation(ct))
+            {
+                if (row.Matches(_text, term))
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
+
+        return await (await FilteredAsync(accountId, from, to, everydayOnly, search, ct, filter)).CountAsync(ct);
+    }
 
     private async Task<IQueryable<Transaction>> FilteredAsync(
         AccountId? accountId, DateOnly? from, DateOnly? to, bool everydayOnly, string? search, CancellationToken ct, TransactionFilter? filter = null)

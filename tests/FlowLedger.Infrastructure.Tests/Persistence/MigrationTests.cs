@@ -95,6 +95,8 @@ public sealed class MigrationTests : IAsyncLifetime
             "20261126184928_AccountOptimisticConcurrency",
             // ADR 0023 P4: only widens varchar columns so sealed values fit. Narrowing them back could truncate or reject sealed values, and a wider column is harmless.
             "20261203014441_WidenEncryptedColumns",
+            // Issue #296: the same widening for the transaction text columns (description, merchant, notes, suggested name, tags).
+            "20261203095749_WidenTransactionTextColumns",
             // Same again for transactions, recurring flows, categories, budgets and savings goals (#157).
             "20261126224716_RowVersionOnTransactionsFlowsCategoriesBudgetsGoals",
         };

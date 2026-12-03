@@ -48,24 +48,38 @@ internal static class ProtectionStateGuard
         Enum.TryParse<CiphertextGuardMode>(configuration[ModeKey], ignoreCase: true, out var mode) ? mode : CiphertextGuardMode.FailClosed;
 
     /// <summary>One line per column that holds protected data although its feature flag is off. Empty when everything is consistent.</summary>
-    public static async Task<IReadOnlyList<string>> FindAsync(NpgsqlDataSource dataSource, bool columnEncryptionOn, BlindFingerprintMode fingerprint, CancellationToken ct)
+    public static Task<IReadOnlyList<string>> FindAsync(NpgsqlDataSource dataSource, bool columnEncryptionOn, BlindFingerprintMode fingerprint, CancellationToken ct) =>
+        FindAsync(dataSource, columnEncryptionOn ? EncryptedColumnGroups.Core : EncryptedColumnGroups.None, fingerprint, ct);
+
+    /// <summary>
+    /// <paramref name="active"/> is the set of catalog groups whose flag is on. A column of a group that is off must hold no envelope; with the text group on,
+    /// no clear transaction fingerprint may remain (it would carry the description the envelope hides).
+    /// </summary>
+    public static async Task<IReadOnlyList<string>> FindAsync(NpgsqlDataSource dataSource, EncryptedColumnGroups active, BlindFingerprintMode fingerprint, CancellationToken ct)
     {
         var findings = new List<string>();
-        if (columnEncryptionOn && fingerprint != BlindFingerprintMode.Off)
-        {
-            return findings;
-        }
-
+        var textOn = (active & EncryptedColumnGroups.TransactionText) != 0;
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await RlsSession.UnscopeAsync(conn, "protection-state-guard", ct);
 
-        if (!columnEncryptionOn)
+        foreach (var c in EncryptedColumnCatalog.All.Where(c => (c.Group & active) == 0))
         {
-            foreach (var c in EncryptedColumnCatalog.All)
+            if (await ExistsAsync(conn, c.Table, c.Column, ColumnEncryptionBackfill.EnvelopeRegex, ct))
             {
-                if (await ExistsAsync(conn, c.Table, c.Column, ColumnEncryptionBackfill.EnvelopeRegex, ct))
+                var flag = c.Group == EncryptedColumnGroups.TransactionText ? ColumnEncryptionSettings.TransactionTextKey : ColumnEncryptionSettings.FlagKey;
+                findings.Add($"{c.Table}.{c.Column} holds encrypted values but {flag} is off. Run --column-encryption-decrypt-all until it reports 0 remaining, or set the flag back on.");
+            }
+        }
+
+        if (textOn)
+        {
+            foreach (var table in new[] { "transactions", "merged_transactions" })
+            {
+                await using var clear = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM \"{table}\" WHERE fingerprint IS NOT NULL AND fingerprint !~ @p)", conn) { CommandTimeout = 30 };
+                clear.Parameters.AddWithValue("p", BlindFingerprint.StoredPattern);
+                if ((bool)(await clear.ExecuteScalarAsync(ct) ?? false))
                 {
-                    findings.Add($"{c.Table}.{c.Column} holds encrypted values but {ColumnEncryptionSettings.FlagKey} is off. Run --column-encryption-decrypt-all until it reports 0 remaining, or set the flag back on.");
+                    findings.Add($"{table}.fingerprint still holds clear fingerprints (account|date|amount|DESCRIPTION) while {ColumnEncryptionSettings.TransactionTextKey} is on, so the description is readable from it. Run --fingerprint-backfill until --fingerprint-verify --require-complete exits 0.");
                 }
             }
         }
@@ -74,7 +88,7 @@ internal static class ProtectionStateGuard
         {
             foreach (var table in new[] { "transactions", "merged_transactions" })
             {
-                if (await ExistsAsync(conn, table, "fingerprint", "^b1p?:[0-9a-f]{64}$", ct))
+                if (await ExistsAsync(conn, table, "fingerprint", BlindFingerprint.StoredPattern, ct))
                 {
                     findings.Add($"{table}.fingerprint holds blind (hashed) fingerprints but {BlindFingerprintSettings.ReadKey} and {BlindFingerprintSettings.FlagKey} are off, so dedupe would miss them. Set {BlindFingerprintSettings.ReadKey} (or {BlindFingerprintSettings.FlagKey}) back on.");
                 }
@@ -119,7 +133,7 @@ internal sealed partial class ProtectionStateGuardService(IServiceProvider servi
         IReadOnlyList<string> findings;
         try
         {
-            var columnsOn = ColumnEncryptionSettings.From(configuration).Enabled;
+            var columnsOn = ColumnEncryptionSettings.From(configuration).Groups;
             var fingerprint = BlindFingerprintSettings.From(configuration).Mode;
             var shards = services.GetService<FlowLedger.Infrastructure.Sharding.LedgerShards>();
             if (shards is { Enabled: true })

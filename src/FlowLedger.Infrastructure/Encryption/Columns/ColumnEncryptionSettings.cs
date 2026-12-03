@@ -1,5 +1,6 @@
 using FlowLedger.SharedKernel.Encryption;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -12,15 +13,67 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 /// no plaintext left, and any plaintext that appears afterwards fails loudly. <c>TenantProtection:ColumnEncryptionWrite</c> (default true)
 /// is the rollback switch: false keeps reads decrypting but makes new and edited rows store plaintext, so
 /// <c>--column-encryption-decrypt-all</c> can converge to zero ciphertext (it requires legacy plaintext to stay tolerated).
+/// <c>TenantProtection:TransactionTextEncryption</c> (default false, issue #296) adds the transaction text columns (description, merchant, notes,
+/// suggested name, tags and the merge snapshot) to the encrypted set. It sits on top of <c>ColumnEncryption</c> and the blind fingerprint, and has the
+/// same rollback story (write-off mode, decrypt-all, startup guard).
 /// </summary>
-internal sealed record ColumnEncryptionSettings(bool Enabled, bool AllowLegacyPlaintext, bool WriteCiphertext = true)
+internal sealed record ColumnEncryptionSettings(bool Enabled, bool AllowLegacyPlaintext, bool WriteCiphertext = true, bool TransactionText = false)
 {
     public const string FlagKey = "TenantProtection:ColumnEncryption";
     public const string LegacyKey = "TenantProtection:ColumnEncryptionAllowLegacyPlaintext";
     public const string WriteKey = "TenantProtection:ColumnEncryptionWrite";
+    public const string TransactionTextKey = "TenantProtection:TransactionTextEncryption";
+
+    /// <summary>The catalog groups that are on: none while the column flag is off; the text group only with its own flag.</summary>
+    public EncryptedColumnGroups Groups => !Enabled ? EncryptedColumnGroups.None
+        : TransactionText ? EncryptedColumnGroups.All
+        : EncryptedColumnGroups.Core;
 
     public static ColumnEncryptionSettings From(IConfiguration configuration) =>
-        new(configuration.GetValue(FlagKey, false), configuration.GetValue(LegacyKey, true), configuration.GetValue(WriteKey, true));
+        new(configuration.GetValue(FlagKey, false), configuration.GetValue(LegacyKey, true), configuration.GetValue(WriteKey, true), configuration.GetValue(TransactionTextKey, false));
+}
+
+/// <summary>
+/// What a store needs to know about transaction text encryption, read from the interceptors of the context it was given (so a context built without
+/// them, in a test or a tool, behaves exactly like the flag being off, and one built with them can never run an SQL text query by mistake). While
+/// <see cref="Enabled"/>, searching or sorting by text and grouping by merchant or tag run in memory per tenant after decrypt; <see cref="ScanLimit"/>
+/// bounds how many rows one request decrypts (the per tenant quota, so it never truncates a real ledger).
+/// </summary>
+internal sealed record TransactionTextOptions(bool Enabled, IEnvelopeCipher? Cipher = null, bool WriteCiphertext = true, bool AllowLegacyPlaintext = true)
+{
+    public const int ScanLimit = FlowLedger.Application.Features.Transactions.TransactionQuota.MaxPerTenant;
+
+    public static TransactionTextOptions Off { get; } = new(false);
+
+    /// <summary>The options of <paramref name="db"/>: on when its options carry the column interceptors of a configuration with the transaction text group.</summary>
+    public static TransactionTextOptions Of(DbContext db)
+    {
+        var interceptors = db.GetService<IDbContextOptions>().FindExtension<CoreOptionsExtension>()?.Interceptors;
+        if (interceptors is null)
+        {
+            return Off;
+        }
+
+        var save = interceptors.OfType<ColumnEncryptionSaveInterceptor>().FirstOrDefault();
+        var read = interceptors.OfType<ColumnDecryptionMaterializationInterceptor>().FirstOrDefault();
+        return save is not null && read is not null && (save.Groups & EncryptedColumnGroups.TransactionText) != 0
+            ? new TransactionTextOptions(true, save.Cipher, save.SealWrites, read.AllowLegacyPlaintext)
+            : Off;
+    }
+
+    /// <summary>
+    /// Opens a stored value of a <c>transactions</c> text column the way the materializer does (legacy plaintext tolerated only while allowed, an envelope
+    /// that does not authenticate always throws), for the lean projections that read <see cref="StoredText.Of"/> instead of loading the entity.
+    /// </summary>
+    public string? Open(string? stored, Guid tenantId, string column, Guid rowId)
+    {
+        if (stored is null || stored.Length == 0 || Cipher is null || (AllowLegacyPlaintext && !Cipher.IsEnvelope(stored)))
+        {
+            return stored;
+        }
+
+        return Cipher.Decrypt(stored, new EncryptionContext(tenantId, "transactions", column, rowId.ToString("D")));
+    }
 }
 
 internal static class ColumnEncryptionRegistration
@@ -43,6 +96,11 @@ internal static class ColumnEncryptionRegistration
 
         if (!settings.Enabled)
         {
+            if (settings.TransactionText)
+            {
+                throw new InvalidOperationException($"{ColumnEncryptionSettings.TransactionTextKey} is true but {ColumnEncryptionSettings.FlagKey} is not: transaction text encryption sits on top of column encryption.");
+            }
+
             return services;
         }
 
@@ -57,8 +115,14 @@ internal static class ColumnEncryptionRegistration
             throw new InvalidOperationException($"{ColumnEncryptionSettings.WriteKey}=false (rollback mode) needs {ColumnEncryptionSettings.LegacyKey}=true: plaintext written during the rollback must stay readable.");
         }
 
+        if (settings.TransactionText && BlindFingerprintSettings.From(configuration).Mode != BlindFingerprintMode.WriteBlind)
+        {
+            // A clear fingerprint (account|date|amount|DESCRIPTION) under the unique index would carry every description this flag encrypts.
+            throw new InvalidOperationException($"{ColumnEncryptionSettings.TransactionTextKey} is true but {BlindFingerprintSettings.FlagKey} is not: the blind fingerprint must be on (and --fingerprint-verify --require-complete clean) before transaction text is encrypted.");
+        }
+
         services.AddSingleton(settings);
-        services.AddSingleton(sp => new ColumnEncryptionInterceptors(sp.GetRequiredService<IEnvelopeCipher>(), settings.AllowLegacyPlaintext, settings.WriteCiphertext));
+        services.AddSingleton(sp => new ColumnEncryptionInterceptors(sp.GetRequiredService<IEnvelopeCipher>(), settings.AllowLegacyPlaintext, settings.WriteCiphertext, settings.Groups));
         services.AddSingleton(sp => new ColumnExportDecryptor(sp.GetRequiredService<IEnvelopeCipher>()));
         services.AddSingleton(ColumnEncryptionBackfill.Create);
         return services;

@@ -47,6 +47,9 @@ internal static class BlindFingerprint
 {
     public const string KeyLabel = "transactions.fingerprint";
 
+    /// <summary>Postgres regex for a stored blind fingerprint (<c>b1:</c> or <c>b1p:</c> and 64 hex digits).</summary>
+    public const string StoredPattern = "^b1p?:[0-9a-f]{64}$";
+
     public static bool IsBlind(string value) =>
         value.StartsWith(TransactionFingerprint.BlindPrefix, StringComparison.Ordinal) || value.StartsWith(TransactionFingerprint.BlindProviderPrefix, StringComparison.Ordinal);
 
