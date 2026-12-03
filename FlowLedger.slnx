@@ -5,6 +5,7 @@
     <Project Path="src/FlowLedger.Application/FlowLedger.Application.csproj" />
     <Project Path="src/FlowLedger.Contracts/FlowLedger.Contracts.csproj" />
     <Project Path="src/FlowLedger.Domain/FlowLedger.Domain.csproj" />
+    <Project Path="src/FlowLedger.Identity/FlowLedger.Identity.csproj" />
     <Project Path="src/FlowLedger.Infrastructure/FlowLedger.Infrastructure.csproj" />
     <Project Path="src/FlowLedger.Integrations.Abstractions/FlowLedger.Integrations.Abstractions.csproj" />
     <Project Path="src/FlowLedger.Integrations.Mx/FlowLedger.Integrations.Mx.csproj" />

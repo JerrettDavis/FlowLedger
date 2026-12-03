@@ -30,7 +30,8 @@ public sealed class NoRuntimeSchemaTests
         foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(root, file).Replace('\\', '/');
-            if (relative.Contains("/Migrations/") || relative.Contains("/obj/") || relative.Contains("/bin/"))
+            // ADR 0023 P3: the generated row-level-security policies (ALTER TABLE ... ENABLE ROW LEVEL SECURITY); no table, column or index is created.
+            if (relative.Contains("/Migrations/") || relative.Contains("/obj/") || relative.Contains("/bin/") || relative.EndsWith("Persistence/Rls/RowLevelSecuritySql.cs", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -63,6 +64,7 @@ public sealed class NoRuntimeSchemaTests
             ["FlowLedger.Infrastructure/Persistence/DatabaseDataSource.cs"] = "builds the one shared, bounded NpgsqlDataSource (#180)",
             ["FlowLedger.Infrastructure/Persistence/HostDb.cs"] = "hands that data source to the host-wide EF contexts",
             ["FlowLedger.Infrastructure/DependencyInjection.cs"] = "registers the shared NpgsqlDataSource",
+            ["FlowLedger.Infrastructure/Persistence/Rls/RlsSession.cs"] = "ADR 0023 P3: sets the row-level-security session settings and opens the explicit unscoped raw connection",
         };
 
         var root = InfrastructureRoot();

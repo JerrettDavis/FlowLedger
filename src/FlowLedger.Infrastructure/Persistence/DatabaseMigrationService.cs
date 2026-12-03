@@ -60,6 +60,7 @@ internal sealed partial class DatabaseMigrationService : IHostedService
             if (pending.Count == 0)
             {
                 LogEFCoreSchemaIsUp(_logger);
+                await ApplyRowLevelSecurityAsync(db, cancellationToken);
                 return;
             }
 
@@ -68,6 +69,7 @@ internal sealed partial class DatabaseMigrationService : IHostedService
             await SnapshotBeforeMigratingAsync(db, cancellationToken);
             await db.Database.MigrateAsync(cancellationToken);
             LogEFCoreMigrationsAppliedSuccessfully(_logger);
+            await ApplyRowLevelSecurityAsync(db, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -75,6 +77,29 @@ internal sealed partial class DatabaseMigrationService : IHostedService
             throw;
         }
     }
+
+    /// <summary>
+    /// ADR 0023 P3: with <c>TenantProtection:RowLevelSecurity</c> on, (re)applies the policies generated from the EF model. Idempotent and
+    /// run after every migrate (also when nothing is pending), so a table added by a new migration is covered on the same run.
+    /// Needs the table owner, i.e. the migration role. With the flag off this is a no-op.
+    /// </summary>
+    private async Task ApplyRowLevelSecurityAsync(FlowLedgerDbContext db, CancellationToken ct)
+    {
+        if (!Rls.RowLevelSecurityOptions.IsEnabled(_config))
+        {
+            return;
+        }
+
+        var sql = Rls.RowLevelSecuritySql.Generate(db.Model);
+#pragma warning disable EF1002 // generated from the EF model, validated identifiers only, no request input
+        await db.Database.ExecuteSqlRawAsync(sql, ct);
+#pragma warning restore EF1002
+        var tableCount = Rls.RowLevelSecuritySql.Tables(db.Model).Count;
+        LogRowLevelSecurityApplied(_logger, tableCount);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Row-level security policies applied to {Tables} tenant tables.")]
+    private static partial void LogRowLevelSecurityApplied(ILogger logger, int tables);
 
     /// <summary>
     /// Destructive-migration guard: on a database that already has applied migrations, refuses to continue when a pending

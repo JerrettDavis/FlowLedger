@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 
 namespace FlowLedger.Web.Auth;
@@ -19,6 +18,9 @@ public static class AuthSetup
 
     /// <summary>Unix seconds when the sign-in happened (#159). Stamped on first sight for cookies issued before the cap existed.</summary>
     public const string SessionStartClaim = "fl_session_start";
+
+    /// <summary>FlowLedger's own login page (ADR 0022); the cookie handler redirects unauthenticated requests here when sign-up is on.</summary>
+    public const string LoginPath = "/auth/login";
 
     public const string LegacyCookieName = "flowledger.auth";
     public const string HostCookieName = "__Host-flowledger.auth";
@@ -70,15 +72,29 @@ public static class AuthSetup
                 break;
         }
 
+        // ADR 0022: a local session issued before a password reset (or change) must not survive it.
+        if (!await SessionClaims.IsLocalSessionCurrentAsync(ctx.Principal, ctx.HttpContext.RequestServices))
+        {
+            ctx.RejectPrincipal();
+            await ctx.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return;
+        }
+
         await TenantMappingValidator.ValidateAsync(ctx);
     }
 
     public static OidcOptions AddFlowLedgerAuth(this WebApplicationBuilder builder)
     {
         var oidc = builder.Configuration.GetSection(OidcOptions.SectionName).Get<OidcOptions>() ?? new OidcOptions();
+        // ADR 0022: FlowLedger's own sign-up (local accounts, social providers). Closed (the default) leaves everything below exactly as it was.
+        oidc.LocalSignupMode = FlowLedger.ServiceDefaults.PublicSignup.Resolve(builder.Configuration);
         if (oidc.Enabled)
         {
             oidc.SignUpMode = FlowLedger.ServiceDefaults.MultiUserSettings.ResolveSignUpMode(builder.Configuration);
+        }
+
+        if (oidc.SignInEnabled)
+        {
             oidc.SessionAbsoluteMaxDays = FlowLedger.ServiceDefaults.MultiUserSettings.Int(builder.Configuration, FlowLedger.ServiceDefaults.MultiUserSettings.SessionAbsoluteMaxDaysKey, DefaultSessionAbsoluteMaxDays);
             oidc.LegacyCookieName = FlowLedger.ServiceDefaults.MultiUserSettings.Flag(builder.Configuration, FlowLedger.ServiceDefaults.MultiUserSettings.SessionLegacyCookieNameKey);
         }
@@ -89,20 +105,30 @@ public static class AuthSetup
         // Identity-resolution client: API key only (no tenant yet; that is what we are asking for).
         builder.Services.AddHttpClient(IdentityClientName, c => c.BaseAddress = new Uri("https+http://api")).AddServiceDiscovery();
 
-        if (!oidc.Enabled)
+        if (!oidc.SignInEnabled)
         {
             builder.Services.AddAuthentication();
             builder.Services.AddAuthorization();
             return oidc;
         }
 
-        builder.Services.AddAuthentication(o =>
+        builder.Services.AddSingleton<IUserResolver, ApiUserResolver>();
+
+        var auth = builder.Services.AddAuthentication(o =>
             {
                 o.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-                o.DefaultChallengeScheme = OpenIdConnectDefaults.AuthenticationScheme;
+                // With FlowLedger's own sign-up on, an unauthenticated visitor lands on the FlowLedger login page (cookie LoginPath), which
+                // offers the OIDC provider only on ShowOnHosts. Otherwise the default challenge is the OIDC provider, as it always was.
+                o.DefaultChallengeScheme = oidc.SignupEnabled ? CookieAuthenticationDefaults.AuthenticationScheme : OpenIdConnectDefaults.AuthenticationScheme;
             })
             .AddCookie(o =>
             {
+                if (oidc.SignupEnabled)
+                {
+                    o.LoginPath = LoginPath;
+                    o.ReturnUrlParameter = "returnUrl";
+                }
+
                 // #159: __Host- (Secure, Path=/, no Domain) outside Development; Auth:Session:LegacyCookieName=true keeps the old name.
                 o.Cookie.Name = CookieName(builder.Environment.IsDevelopment(), oidc.LegacyCookieName);
                 o.Cookie.HttpOnly = true;
@@ -116,8 +142,16 @@ public static class AuthSetup
                 // #159: sliding expiry alone never ends an active session; the absolute cap (Auth:Session:AbsoluteMaxDays) does, then the
                 // login -> tenant mapping is re-checked every few minutes so an unlinked/moved login loses the old tenant's data.
                 o.Events.OnValidatePrincipal = ctx => ValidateSessionAsync(ctx, oidc.SessionAbsoluteMaxDays);
-            })
-            .AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, o =>
+            });
+
+        if (oidc.SignupEnabled)
+        {
+            SignupSetup.Add(builder, oidc, auth);
+        }
+
+        if (oidc.Enabled)
+        {
+            auth.AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, o =>
             {
                 o.Authority = oidc.Authority;
                 o.ClientId = oidc.ClientId;
@@ -165,42 +199,22 @@ public static class AuthSetup
                             return;
                         }
 
-                        var apiKey = ctx.HttpContext.RequestServices.GetRequiredService<IOptions<FlowLedger.Web.ApiClient.ApiAuthOptions>>().Value.Key;
-                        var http = ctx.HttpContext.RequestServices.GetRequiredService<IHttpClientFactory>().CreateClient(IdentityClientName);
-                        using var req = new HttpRequestMessage(HttpMethod.Post, "/api/users/resolve")
-                        {
-                            Content = JsonContent.Create(new
-                            {
-                                issuer,
-                                subject = sub,
-                                email = principal.FindFirstValue("email"),
-                                emailVerified = string.Equals(principal.FindFirstValue("email_verified"), "true", StringComparison.OrdinalIgnoreCase),
-                                displayName = principal.FindFirstValue(oidc.NameClaim) ?? principal.FindFirstValue("name") ?? principal.FindFirstValue("preferred_username"),
-                                // #145: an unknown login only gets a new tenant when the sign-up mode allows it (Open, or InviteOnly + allowlist hit).
-                                allowProvisioning = oidc.AllowsNewTenants,
-                            }),
-                        };
-                        req.Headers.TryAddWithoutValidation("X-Api-Key", apiKey);
-                        using var resp = await http.SendAsync(req, ctx.HttpContext.RequestAborted);
-                        if (resp.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                        var resolver = ctx.HttpContext.RequestServices.GetRequiredService<IUserResolver>();
+                        var user = await resolver.ResolveAsync(new ResolveRequest(
+                            issuer,
+                            sub,
+                            principal.FindFirstValue("email"),
+                            string.Equals(principal.FindFirstValue("email_verified"), "true", StringComparison.OrdinalIgnoreCase),
+                            principal.FindFirstValue(oidc.NameClaim) ?? principal.FindFirstValue("name") ?? principal.FindFirstValue("preferred_username"),
+                            // #145: an unknown login only gets a new tenant when the sign-up mode allows it (Open, or InviteOnly + allowlist hit).
+                            oidc.AllowsNewTenants), ctx.HttpContext.RequestAborted);
+                        if (user is null)
                         {
                             ctx.Fail("Sign-up is closed: this account is not registered and is not on the FlowLedger invite list.");
                             return;
                         }
 
-                        resp.EnsureSuccessStatusCode();
-                        var user = await resp.Content.ReadFromJsonAsync<ResolveResponse>(cancellationToken: ctx.HttpContext.RequestAborted)
-                                   ?? throw new InvalidOperationException("Empty user-resolution response.");
-
-                        var id = (ClaimsIdentity)principal.Identity!;
-                        id.AddClaim(new Claim(TenantClaim, user.TenantId.ToString()));
-                        id.AddClaim(new Claim(UserClaim, user.UserId.ToString()));
-                        // #159: when this session began; the absolute lifetime cap counts from here and survives sliding renewals.
-                        id.AddClaim(new Claim(SessionStartClaim, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture)));
-                        if (user.IsHousehold)
-                        {
-                            id.AddClaim(new Claim(HouseholdAccess.Claim, "true"));
-                        }
+                        SessionClaims.Add((ClaimsIdentity)principal.Identity!, user, SessionClaims.Oidc, DateTimeOffset.UtcNow);
 
                         // Just resolved: the first periodic mapping re-check is due one interval from now.
                         ctx.Properties!.Items[TenantMappingValidator.CheckedItem] =
@@ -216,6 +230,7 @@ public static class AuthSetup
                     },
                 };
             });
+        }
 
         builder.Services.AddAuthorization(o =>
             o.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
@@ -234,7 +249,7 @@ public static class AuthSetup
     /// </summary>
     public static void EnsureSignInConfigured(OidcOptions oidc, IHostEnvironment env, IConfiguration cfg)
     {
-        if (oidc.Enabled || env.IsDevelopment() || cfg.GetValue(AllowAnonymousKey, false))
+        if (oidc.SignInEnabled || env.IsDevelopment() || cfg.GetValue(AllowAnonymousKey, false))
         {
             return;
         }
@@ -258,7 +273,7 @@ public static class AuthSetup
         var keyPath = cfg[DataProtectionKeyPathKey];
         if (string.IsNullOrWhiteSpace(keyPath))
         {
-            if (oidc.Enabled && !env.IsDevelopment())
+            if (oidc.SignInEnabled && !env.IsDevelopment())
             {
                 throw new InvalidOperationException(
                     $"{DataProtectionKeyPathKey} is not set. Without a persisted key ring every restart invalidates all sessions " +
@@ -275,10 +290,20 @@ public static class AuthSetup
 
     public static void MapFlowLedgerAuthEndpoints(this WebApplication app)
     {
-        app.MapGet("/auth/login", (string? returnUrl) =>
-                Results.Challenge(new AuthenticationProperties { RedirectUri = SafeLocal(returnUrl) },
-                    [OpenIdConnectDefaults.AuthenticationScheme]))
-            .AllowAnonymous();
+        var oidc = app.Services.GetRequiredService<OidcOptions>();
+
+        if (oidc.SignupEnabled)
+        {
+            // ADR 0022: FlowLedger's own login page, local accounts and social providers.
+            app.MapFlowLedgerSignupEndpoints(oidc);
+        }
+        else
+        {
+            app.MapGet("/auth/login", (string? returnUrl) =>
+                    Results.Challenge(new AuthenticationProperties { RedirectUri = SafeLocal(returnUrl) },
+                        [OpenIdConnectDefaults.AuthenticationScheme]))
+                .AllowAnonymous();
+        }
 
         // After linking a login the tenant claim in the cookie is stale: clear only the local cookie, then re-challenge
         // (the IdP session is still alive, so the user is not prompted again) to re-resolve identity -> tenant.
@@ -291,9 +316,21 @@ public static class AuthSetup
                     return Results.StatusCode(StatusCodes.Status400BadRequest);
                 }
 
+                var target = string.IsNullOrEmpty(returnUrl) ? "/account/logins" : SafeLocal(returnUrl);
+                var source = ctx.User.FindFirst(SessionClaims.LoginSourceClaim)?.Value;
                 await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-                return Results.Challenge(new AuthenticationProperties { RedirectUri = string.IsNullOrEmpty(returnUrl) ? "/account/logins" : SafeLocal(returnUrl) },
-                    [OpenIdConnectDefaults.AuthenticationScheme]);
+                if (SessionClaims.IsOidcSession(ctx.User, oidc))
+                {
+                    return Results.Challenge(new AuthenticationProperties { RedirectUri = target }, [OpenIdConnectDefaults.AuthenticationScheme]);
+                }
+
+                // A social session re-challenges its own provider (still signed in there, so no prompt); a local account signs in again on the login page.
+                if (source is not null && SignupSetup.FindProvider(ctx.RequestServices, source) is { } provider)
+                {
+                    return Results.Challenge(new AuthenticationProperties { RedirectUri = target }, [provider.Scheme]);
+                }
+
+                return Results.Redirect($"{LoginPath}?returnUrl={Uri.EscapeDataString(target)}");
             })
             .RequireAuthorization();
 
@@ -302,15 +339,16 @@ public static class AuthSetup
                 statusCode: StatusCodes.Status401Unauthorized))
             .AllowAnonymous();
 
-        // POST only (logout is state-changing); the layout renders a form with an antiforgery token.
-        app.MapPost("/auth/logout", () =>
+        // POST only (logout is state-changing); the layout renders a form with an antiforgery token. Only an OIDC session ends at the OIDC provider:
+        // a local or social session has no provider session to end there (and the provider may be unreachable for public users).
+        app.MapPost("/auth/logout", (HttpContext ctx) =>
                 Results.SignOut(new AuthenticationProperties { RedirectUri = "/" },
-                    [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]))
+                    SessionClaims.IsOidcSession(ctx.User, oidc)
+                        ? [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]
+                        : [CookieAuthenticationDefaults.AuthenticationScheme]))
             .RequireAuthorization();
     }
-
-    private static string SafeLocal(string? url) =>
+    internal static string SafeLocal(string? url) =>
         !string.IsNullOrEmpty(url) && url.StartsWith('/') && !url.StartsWith("//", StringComparison.Ordinal) && !url.StartsWith("/\\", StringComparison.Ordinal) && !url.Any(char.IsControl) ? url : "/";
 
-    private sealed record ResolveResponse(Guid UserId, Guid TenantId, bool IsHousehold = false);
 }

@@ -113,8 +113,22 @@ public static partial class DependencyInjection
         });
 
         services.AddSingleton(sp => new HostDb(sp.GetRequiredService<Npgsql.NpgsqlDataSource>()));
+
+        // ADR 0023 P3: Postgres row-level security as a second, independent tenant barrier. Off by default; with the flag off nothing
+        // below is registered and no connection or query changes.
+        var rowLevelSecurity = FlowLedger.Infrastructure.Persistence.Rls.RowLevelSecurityOptions.IsEnabled(configuration);
+        if (rowLevelSecurity)
+        {
+            services.AddSingleton<FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor>();
+        }
+
         services.AddDbContext<FlowLedgerDbContext>((serviceProvider, options) =>
         {
+            if (rowLevelSecurity)
+            {
+                options.AddInterceptors(serviceProvider.GetRequiredService<FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor>());
+            }
+
             options.UseNpgsql(serviceProvider.GetRequiredService<Npgsql.NpgsqlDataSource>(), npgsql =>
             {
                 npgsql.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name);

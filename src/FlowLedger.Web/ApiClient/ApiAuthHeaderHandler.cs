@@ -35,7 +35,7 @@ internal sealed class ApiAuthHeaderHandler(IOptions<ApiAuthOptions> options, Flo
 
         // Single-household mode (no OIDC): the configured tenant is authoritative. With OIDC the signed-in user's own
         // tenant is set per client (see FlowLedgerApiClient) and a missing one must fail closed, never default.
-        if (!oidc.Enabled && !string.IsNullOrEmpty(_options.TenantId))
+        if (!oidc.SignInEnabled && !string.IsNullOrEmpty(_options.TenantId))
         {
             request.Headers.Remove("X-Tenant-Id");
             request.Headers.TryAddWithoutValidation("X-Tenant-Id", _options.TenantId);

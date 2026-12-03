@@ -13,5 +13,5 @@ public static class HouseholdAccess
 
     /// <summary>Single-household mode (no OIDC) has only the configured household tenant, so it is always allowed.</summary>
     public static bool IsHousehold(ClaimsPrincipal? user, OidcOptions oidc) =>
-        !oidc.Enabled || string.Equals(user?.FindFirst(Claim)?.Value, "true", StringComparison.Ordinal);
+        !oidc.SignInEnabled || string.Equals(user?.FindFirst(Claim)?.Value, "true", StringComparison.Ordinal);
 }
