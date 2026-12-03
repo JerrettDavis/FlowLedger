@@ -27,6 +27,9 @@ internal sealed record ColumnProgress(string Table, string Column, long Found, l
 /// <param name="Remaining">Envelopes still in the column when the pass ended (the number that must be zero before the flag goes off).</param>
 internal sealed record ColumnDecryptProgress(string Table, string Column, long Found, long Decrypted, long Skipped, long Failed, long Remaining);
 
+/// <summary>Per column result of a DEK-rotation re-encrypt pass. <paramref name="Remaining"/> is the number of envelopes of the tenant still under an older version.</summary>
+internal sealed record ColumnReencryptProgress(string Table, string Column, long Found, long Rewritten, long Skipped, long Failed, long Remaining);
+
 /// <summary>
 /// ADR 0023 P4 online backfill and verify. Both talk to Postgres directly in the explicit unscoped mode (RLS-safe), never through the
 /// application model. The backfill encrypts one catalog column at a time, per tenant under that tenant's DEK, in keyset-paged batches
@@ -192,6 +195,122 @@ internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> d
         }
 
         return results;
+    }
+
+    /// <summary>
+    /// DEK rotation (ADR 0023 P6): rewrites every envelope of one tenant that is not under <paramref name="targetVersion"/> as an envelope under it.
+    /// Same mechanics as the backfill (online, keyset pages by (tenant, id), compare-and-swap on the old envelope, idempotent because a row already at
+    /// the target version is never selected, resumable, RLS unscoped, one audit event per batch) and it never exposes plaintext at rest: each value is
+    /// opened and re-sealed in memory. Runs on every shard (the tenant's rows are on one; the others find nothing). An envelope that does not
+    /// authenticate is left in place and counted. A dry run reads and counts only.
+    /// </summary>
+    public async Task<IReadOnlyList<ColumnReencryptProgress>> ReencryptAsync(Guid tenant, int targetVersion, bool dryRun, int batchSize = DefaultBatchSize, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(targetVersion, 1);
+        var results = new List<ColumnReencryptProgress>();
+        foreach (var column in EncryptedColumnCatalog.All)
+        {
+            var parts = new List<ColumnReencryptProgress>();
+            foreach (var source in dataSources)
+            {
+                parts.Add(await ReencryptColumnAsync(source, column, tenant, targetVersion, dryRun, batchSize, ct));
+            }
+
+            results.Add(new ColumnReencryptProgress(
+                column.Table, column.Column, parts.Sum(p => p.Found), parts.Sum(p => p.Rewritten), parts.Sum(p => p.Skipped), parts.Sum(p => p.Failed), parts.Sum(p => p.Remaining)));
+        }
+
+        return results;
+    }
+
+    private async Task<ColumnReencryptProgress> ReencryptColumnAsync(
+        NpgsqlDataSource dataSource, EncryptedColumn c, Guid tenant, int targetVersion, bool dryRun, int batchSize, CancellationToken ct)
+    {
+        long found = 0, written = 0, skipped = 0, failed = 0;
+        var key = Guid.Empty;
+        var notTarget = $"\"{c.Column}\" NOT LIKE 'e1:{targetVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)}:%'";
+        await using var conn = await OpenAsync(dataSource, ct);
+        while (true)
+        {
+            var page = new List<(Guid Key, string Value)>();
+            await using (var read = new NpgsqlCommand(
+                $"SELECT id, \"{c.Column}\" FROM \"{c.Table}\" WHERE tenant_id = @only AND \"{c.Column}\" ~ '{EnvelopeRegex}' AND {notTarget} AND id > @k ORDER BY id LIMIT @n", conn))
+            {
+                read.Parameters.AddWithValue("only", tenant);
+                read.Parameters.AddWithValue("k", key);
+                read.Parameters.AddWithValue("n", batchSize);
+                await using var reader = await read.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    page.Add((reader.GetGuid(0), reader.GetString(1)));
+                }
+            }
+
+            if (page.Count == 0)
+            {
+                break;
+            }
+
+            found += page.Count;
+            long batchWritten = 0, batchFailed = 0;
+            if (!dryRun)
+            {
+                foreach (var (rowKey, envelope) in page)
+                {
+                    var context = new EncryptionContext(tenant, c.Table, c.Column, rowKey.ToString("D"));
+                    string sealedValue;
+                    try
+                    {
+                        sealedValue = cipher.Encrypt(cipher.Decrypt(envelope, context), context);
+                    }
+                    catch (EnvelopeDecryptionException)
+                    {
+                        batchFailed++;
+                        continue;
+                    }
+
+                    if (!sealedValue.StartsWith($"e1:{targetVersion.ToString(System.Globalization.CultureInfo.InvariantCulture)}:", StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException($"The tenant's current data key is not version {targetVersion}; refusing to re-encrypt under it.");
+                    }
+
+                    await using var update = new NpgsqlCommand(
+                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND id = @k AND \"{c.Column}\" = @old", conn);
+                    update.Parameters.AddWithValue("new", sealedValue);
+                    update.Parameters.AddWithValue("t", tenant);
+                    update.Parameters.AddWithValue("k", rowKey);
+                    update.Parameters.AddWithValue("old", envelope);
+                    if (await update.ExecuteNonQueryAsync(ct) == 1)
+                    {
+                        batchWritten++;
+                    }
+                    else
+                    {
+                        skipped++;
+                    }
+                }
+
+                written += batchWritten;
+                failed += batchFailed;
+            }
+
+            key = page[^1].Key;
+            if (!dryRun)
+            {
+                await RecordAsync("column-encryption.reencrypt", $"{c.Table}.{c.Column} batch={page.Count} rewritten={batchWritten} failed={batchFailed} target=v{targetVersion} last={key:D}", tenant, ct);
+            }
+        }
+
+        long remaining;
+        await using (var count = new NpgsqlCommand(
+            $"SELECT count(*) FROM \"{c.Table}\" WHERE tenant_id = @only AND \"{c.Column}\" ~ '{EnvelopeRegex}' AND {notTarget}", conn))
+        {
+            count.Parameters.AddWithValue("only", tenant);
+            remaining = Convert.ToInt64(await count.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return new ColumnReencryptProgress(c.Table, c.Column, found, written, skipped, failed, remaining);
     }
 
     private async Task<ColumnDecryptProgress> DecryptColumnAsync(NpgsqlDataSource dataSource, EncryptedColumn c, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)

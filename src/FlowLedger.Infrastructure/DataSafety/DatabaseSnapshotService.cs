@@ -33,7 +33,16 @@ internal sealed class DatabaseSnapshotService
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private readonly string _connectionString;
 
-    public DatabaseSnapshotService(string connectionString) => _connectionString = connectionString;
+    private readonly string _schema;
+
+    /// <param name="schema">The schema to snapshot. <c>public</c> is the ledger; <c>directory</c> is the tenant directory database (ADR 0023 P6), which is snapshotted whole and never tenant-scoped.</param>
+    public DatabaseSnapshotService(string connectionString, string schema = "public")
+    {
+        _connectionString = connectionString;
+        _schema = schema;
+    }
+
+    private string Qualified(string table) => _schema == "public" ? Quote(table) : Quote(_schema) + "." + Quote(table);
 
     public static string DefaultBackupRoot() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".flowledger", "backups");
@@ -56,7 +65,10 @@ internal sealed class DatabaseSnapshotService
 
         var tables = new List<string>();
         await using (var cmd = new NpgsqlCommand(
-            "SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1", conn, tx))
+            "SELECT table_name FROM information_schema.tables WHERE table_schema=@schema AND table_type='BASE TABLE' ORDER BY 1", conn, tx)
+        {
+            Parameters = { new NpgsqlParameter("schema", _schema) },
+        })
         await using (var r = await cmd.ExecuteReaderAsync(ct))
         {
             while (await r.ReadAsync(ct))
@@ -69,7 +81,7 @@ internal sealed class DatabaseSnapshotService
         if (tables.Contains("__EFMigrationsHistory"))
         {
             await using var cmd = new NpgsqlCommand(
-                "SELECT \"MigrationId\" FROM \"__EFMigrationsHistory\" ORDER BY 1", conn, tx);
+                $"SELECT \"MigrationId\" FROM {Qualified("__EFMigrationsHistory")} ORDER BY 1", conn, tx);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
@@ -92,7 +104,7 @@ internal sealed class DatabaseSnapshotService
         {
             foreach (var table in tables)
             {
-                selects[table] = $"SELECT * FROM {Quote(table)}";
+                selects[table] = $"SELECT * FROM {Qualified(table)}";
             }
         }
 

@@ -138,6 +138,11 @@ public sealed partial class BackupRunner
     /// </summary>
     internal IReadOnlyList<FlowLedger.Infrastructure.Sharding.ShardConnection> ExtraShards { get; init; } = [];
 
+    /// <summary>ADR 0023 P6: the tenant directory database (<c>ConnectionStrings:directory</c>), backed up in the same cycle when the directory is enabled. Null when it is not.</summary>
+    internal string? DirectoryConnection { get; init; }
+
+    private string DirectoryRoot => Path.Combine(_settings.BackupRoot, "directory");
+
     private string ShardRoot(string shard) => Path.Combine(_settings.BackupRoot, "shard-" + shard);
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
@@ -208,6 +213,30 @@ public sealed partial class BackupRunner
                     drillSummary = drillSummary is null ? null : drillSummary with
                     {
                         Problems = [.. drillSummary.Problems, .. shardDrill.Problems.Select(p => $"[shard {shard.Name}] {p}")],
+                    };
+                }
+            }
+
+            if (DirectoryConnection is { Length: > 0 } directoryConnection)
+            {
+                // ADR 0023 P6: the tenant directory holds the wrapped DEKs, the tenant to shard map and the logins. Same cycle, same verification,
+                // same drill and retention as a ledger shard. (The KEK is deliberately in neither database; it must be escrowed separately.)
+                var (directoryDir, directoryManifest) = await new DatabaseSnapshotService(directoryConnection, FlowLedger.Infrastructure.TenantDirectory.DirectoryDbContext.Schema)
+                    .CreateAsync(DirectoryRoot, "scheduled backup (tenant directory)", "backup", ct);
+                snapshotDirs.Add(directoryDir);
+                rows += directoryManifest.Tables.Sum(t => t.Rows);
+                if (_settings.DrillAfterBackup)
+                {
+                    var directoryDrill = await SnapshotRestoreDrill.RunDirectoryAsync(directoryConnection, directoryDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], ct);
+                    drillOk = (drillOk ?? true) && directoryDrill.Ok;
+                    if (!directoryDrill.Ok)
+                    {
+                        error ??= "Restore drill failed on the tenant directory: " + string.Join("; ", directoryDrill.Problems);
+                    }
+
+                    drillSummary = drillSummary is null ? null : drillSummary with
+                    {
+                        Problems = [.. drillSummary.Problems, .. directoryDrill.Problems.Select(p => $"[directory] {p}")],
                     };
                 }
             }
@@ -403,6 +432,11 @@ public sealed partial class BackupRunner
     private void Prune()
     {
         PruneRoot(_settings.BackupRoot);
+        if (DirectoryConnection is { Length: > 0 })
+        {
+            PruneRoot(DirectoryRoot);
+        }
+
         foreach (var shard in ExtraShards)
         {
             PruneRoot(ShardRoot(shard.Name));

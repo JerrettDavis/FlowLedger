@@ -214,6 +214,26 @@ public sealed class ShardingIntegrationTests(ShardingFixture fx) : IClassFixture
     }
 
     [DockerFact]
+    public async Task Request_contexts_share_EF_internal_services_per_shard_instead_of_rebuilding_them_per_scope()
+    {
+        // EF builds a new internal service provider for every distinct interceptor/options set: a per-context interceptor would make
+        // every request expensive (and trips EF's "many service providers" guard). The routing guard is one shared instance.
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        await fx.AssignAsync(a, "primary");
+        await fx.AssignAsync(b, "two");
+
+        var modelSources = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        for (var i = 0; i < 12; i++)
+        {
+            await using var scope = fx.ScopeFor(i % 2 == 0 ? a : b);
+            modelSources.Add(((Microsoft.EntityFrameworkCore.Infrastructure.IInfrastructure<IServiceProvider>)scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>()).Instance.GetRequiredService<Microsoft.EntityFrameworkCore.Infrastructure.IModelSource>());
+        }
+
+        modelSources.Count.Should().BeLessThanOrEqualTo(2, "at most one internal provider per shard, never one per scope");
+    }
+
+    [DockerFact]
     public async Task A_tenant_with_no_shard_row_defaults_to_primary()
     {
         var unassigned = Guid.NewGuid();
@@ -380,7 +400,7 @@ public sealed class ShardingIntegrationTests(ShardingFixture fx) : IClassFixture
             {
                 ExtraShards = runner.ExtraShards,
             };
-            var result = await configured.RunAsync();
+            var result = await KeyLifecycleFixture.RunBackupAsync(configured);
 
             result.Ok.Should().BeTrue(result.Error);
             result.DrillOk.Should().BeTrue();
