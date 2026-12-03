@@ -39,7 +39,7 @@ public sealed class DirectoryBillingStoreTests(IntegrationTestFixture fixture)
         }
 
         public EntitlementService Gate(Guid tenant, BillingOptions? options = null) =>
-            new(options ?? Options(), new StoredLicenceProvider(Store, () => tenant), Clock, Catalogue);
+            new(options ?? Granting(), new StoredLicenceProvider(Store, () => tenant), Clock, Catalogue);
     }
 
     private static readonly FeatureKey BaseFeature = FeatureKey.From("demo.base");
@@ -48,10 +48,20 @@ public sealed class DirectoryBillingStoreTests(IntegrationTestFixture fixture)
 
     private static readonly IReadOnlyList<FeatureDefinition> Catalogue =
     [
-        new(BaseFeature, new ReleaseTrain(2025, 1), FeatureAccess.BasePlan),
-        new(NewFeature, new ReleaseTrain(2026, 2), FeatureAccess.BasePlan),
-        new(PlusFeature, new ReleaseTrain(2025, 1), FeatureAccess.AddOn, "plus"),
+        new(BaseFeature, new ReleaseTrain(2025, 1)),
+        new(NewFeature, new ReleaseTrain(2026, 2)),
+        new(PlusFeature, new ReleaseTrain(2025, 1)),
     ];
+
+    /// <summary>The fixture options with the demo features granted: the base plan lists base/new, the plus add-on lists plus.</summary>
+    private static BillingOptions Granting()
+    {
+        var o = Options();
+        o.BasePlan.Features = ["demo.base", "demo.new"];
+        o.AddOns[0].Features = ["demo.plus"];
+        o.Packages[0].Features = ["demo.base"];
+        return o;
+    }
 
     private async Task<Harness> NewAsync(DateTimeOffset? now = null)
     {
@@ -342,7 +352,65 @@ public sealed class DirectoryBillingStoreTests(IntegrationTestFixture fixture)
         (await CountAsync(h, "billing_events")).Should().Be(0);
     }
 
+    // ── standalone packages: paid periods must not depend on the base plan ──
+
+    [DockerFact]
+    public async Task A_connectivity_only_subscription_gets_paid_periods_and_can_sync_but_holds_no_base_feature()
+    {
+        var h = await NewAsync();
+        var tenant = h.AddTenant();
+        var customer = await MapCustomerAsync(h, tenant);
+
+        await Apply(h, Event("evt_sub", BillingEventKind.SubscriptionChanged, customer, "sub_c", D(2026, 3, 1), status: "active", connectivity: true, basePlan: false));
+        (await Apply(h, Event("evt_inv", BillingEventKind.InvoicePaid, customer, "sub_c", D(2026, 3, 1), D(2026, 3, 1), D(2026, 4, 1), connectivity: true, basePlan: false)))
+            .Should().Be(BillingApplyOutcome.Applied);
+
+        var licence = h.Store.Load(tenant)!;
+        licence.PaidPeriods.Should().ContainSingle("the paid invoice is paid time whichever lines it carries");
+        licence.HasBasePlan.Should().BeFalse();
+        licence.ConnectivityPaid.Should().BeTrue();
+
+        var gate = h.Gate(tenant);
+        gate.AllowsProviderSync().Should().BeTrue();
+        gate.Allows(BaseFeature, new ReleaseTrain(2026, 2)).Should().BeFalse("connectivity alone does not buy the base plan's features");
+    }
+
+    [DockerFact]
+    public async Task A_standalone_package_subscription_is_stored_and_grants_what_the_package_lists_and_connectivity()
+    {
+        var h = await NewAsync();
+        var tenant = h.AddTenant();
+        var customer = await MapCustomerAsync(h, tenant);
+
+        await Apply(h, Event("evt_sub", BillingEventKind.SubscriptionChanged, customer, "sub_p", D(2026, 3, 1), status: "active", basePlan: false, packages: ["premium"]));
+        await Apply(h, Event("evt_inv", BillingEventKind.InvoicePaid, customer, "sub_p", D(2026, 3, 1), D(2026, 3, 1), D(2026, 4, 1), basePlan: false, packages: ["premium"]));
+
+        var licence = h.Store.Load(tenant)!;
+        licence.PackageIds.Should().Equal("premium");
+        licence.HasBasePlan.Should().BeFalse();
+
+        var gate = h.Gate(tenant);
+        gate.AllowsProviderSync().Should().BeTrue("the premium package includes connectivity");
+        gate.Allows(BaseFeature, new ReleaseTrain(2026, 2)).Should().BeTrue("the premium package lists demo.base");
+        gate.Allows(NewFeature, new ReleaseTrain(2026, 2)).Should().BeFalse();
+    }
+
     // ── pure assembly ────────────────────────────────────────────────────────
+
+    [Fact]
+    public void Assemble_carries_the_base_flag_and_packages_of_the_subscriptions_that_are_billing()
+    {
+        var periods = new List<PaidPeriod> { new(D(2026, 1, 1), D(2026, 2, 1)) };
+        var conn = new DirectorySubscriptionRecord { StripeSubscriptionId = "a", Status = "active", HasBasePlan = false, Connectivity = true, UpdatedUtc = D(2026, 1, 5) };
+        var pkg = new DirectorySubscriptionRecord { StripeSubscriptionId = "b", Status = "active", HasBasePlan = false, PackageIds = ["premium"], UpdatedUtc = D(2026, 1, 6) };
+
+        DirectoryBillingStore.Assemble(periods, [conn])!.HasBasePlan.Should().BeFalse();
+        var both = DirectoryBillingStore.Assemble(periods, [conn, pkg])!;
+        both.PackageIds.Should().Equal("premium");
+        both.ConnectivityPaid.Should().BeTrue();
+        DirectoryBillingStore.Assemble(periods, [new DirectorySubscriptionRecord { StripeSubscriptionId = "c", Status = "active", UpdatedUtc = D(2026, 1, 7) }])!
+            .HasBasePlan.Should().BeTrue("a row stored before packages existed always had the base plan");
+    }
 
     [Fact]
     public void Assemble_returns_nothing_without_paid_periods()

@@ -22,7 +22,12 @@ internal static class BillingEndpoints
     internal const string ProviderKey = "stripe";
     internal const string SignatureHeader = "Stripe-Signature";
 
-    internal sealed record CheckoutRequest(IReadOnlyList<string>? AddOns, bool IncludeConnectivity = true);
+    /// <summary>
+    /// <c>Packages</c> are <c>Billing:Packages</c> ids; <c>IncludeBasePlan</c> false sells add-ons or standalone connectivity without the base plan.
+    /// A standalone package replaces the base plan, a package that extends it always brings it.
+    /// </summary>
+    internal sealed record CheckoutRequest(
+        IReadOnlyList<string>? AddOns, bool IncludeConnectivity = true, IReadOnlyList<string>? Packages = null, bool IncludeBasePlan = true);
 
     internal static IEndpointRouteBuilder MapBillingEndpoints(this IEndpointRouteBuilder app)
     {
@@ -69,9 +74,10 @@ internal static class BillingEndpoints
         ILoggerFactory logs,
         CancellationToken ct)
     {
-        if (!catalogue.TryBuildCheckout(request?.AddOns, request?.IncludeConnectivity ?? true, out var lines, out var error))
+        if (!catalogue.TryBuildCheckout(
+                request?.AddOns, request?.IncludeConnectivity ?? true, out var lines, out var error, request?.Packages, request?.IncludeBasePlan ?? true))
         {
-            return Results.Problem(title: "Unknown add-on", detail: error, statusCode: StatusCodes.Status400BadRequest);
+            return Results.Problem(title: "Invalid selection", detail: error, statusCode: StatusCodes.Status400BadRequest);
         }
 
         try

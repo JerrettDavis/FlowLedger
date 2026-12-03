@@ -41,6 +41,15 @@ internal sealed class StripeBillingProvider : IBillingProvider
             CancelUrl = _options.CancelUrl,
             LineItems = [.. lines.Select(l => new SessionLineItemOptions { Price = l.PriceId, Quantity = l.Quantity })],
         };
+        if (_options.AutomaticTax)
+        {
+            // Stripe Tax needs a customer address. Checkout must collect it and, because we pass an existing Customer, be told to save it back
+            // (customer_update[address]=auto); otherwise Stripe rejects the session ("requires a valid address on the Customer").
+            options.AutomaticTax = new SessionAutomaticTaxOptions { Enabled = true };
+            options.BillingAddressCollection = "required";
+            options.CustomerUpdate = new SessionCustomerUpdateOptions { Address = "auto" };
+        }
+
         return await CallAsync(async () => new Uri((await _client.V1.Checkout.Sessions.CreateAsync(options, cancellationToken: ct)).Url));
     }
 

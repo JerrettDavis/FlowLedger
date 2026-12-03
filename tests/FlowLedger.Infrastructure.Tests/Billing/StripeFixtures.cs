@@ -26,6 +26,7 @@ internal static class StripeFixtures
         ],
         BasePlan = new() { Name = "Base", MonthlyPrice = 5m, PriceId = "price_base" },
         AddOns = [new() { Id = "plus", Name = "Plus", MonthlyPrice = 10m, PriceId = "price_plus" }],
+        Packages = [new() { Id = "premium", Name = "Premium", MonthlyPrice = 8m, PriceId = "price_premium", Standalone = true, IncludesConnectivity = true }],
         Connectivity = new() { MonthlyMinimum = 5m, Included = false, PriceId = "price_conn" },
         Licence = new() { AccrualMode = LicenceAccrualMode.Monthly, MonthsPerTrain = 12 },
         Stripe = new()
@@ -137,6 +138,9 @@ internal static class StripeFixtures
     public static BillingWebhookEvent Event(
         string id, BillingEventKind kind, string customer, string? subscription, DateTimeOffset created,
         DateTimeOffset? start = null, DateTimeOffset? end = null, string? status = null, DateTimeOffset? endedAt = null,
-        IReadOnlyList<string>? addOns = null, bool connectivity = false) =>
-        new(id, kind.ToString(), kind, created, customer, subscription, status, start, end, endedAt, addOns ?? [], connectivity, true);
+        IReadOnlyList<string>? addOns = null, bool connectivity = false, bool basePlan = true, IReadOnlyList<string>? packages = null) =>
+        new(id, kind.ToString(), kind, created, customer, subscription, status, start, end, endedAt, addOns ?? [], connectivity, basePlan)
+        {
+            PackageIds = packages ?? [],
+        };
 }

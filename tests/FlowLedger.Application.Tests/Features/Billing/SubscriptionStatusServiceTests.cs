@@ -17,6 +17,11 @@ public sealed class SubscriptionStatusServiceTests
     private static SubscriptionStatus Status(DateTimeOffset now, LicenceRecord? licence, BillingOptions? options = null)
     {
         var o = options ?? Enabled();
+        if (options is null)
+        {
+            o.BasePlan.Features = ["tax.estimator"];   // these scenarios read the base-plan path; the shipped config sells tax as an add-on
+        }
+
         var clock = TestClock.At(now);
         var provider = new FixedLicence(licence);
         return new SubscriptionStatusService(o, provider, new EntitlementService(o, provider, clock), clock).Current();
@@ -35,7 +40,7 @@ public sealed class SubscriptionStatusServiceTests
         status.Lapse.Lapsed.Should().BeFalse();
         status.Connectivity.SyncAllowed.Should().BeFalse();
         status.Connectivity.Reason.Should().Contain("needs a subscription");
-        status.Features.Should().ContainSingle().Which.Should().Match<FeatureStatus>(
+        status.Features.Single(f => f.Key == "tax.estimator").Should().Match<FeatureStatus>(
             f => f.Key == "tax.estimator" && !f.Allowed && f.Reason == "Needs a subscription." && f.IntroducedInTrain == "2026.1");
         status.AddOns.Select(a => a.Held).Should().AllBeEquivalentTo(false);
     }
@@ -51,8 +56,8 @@ public sealed class SubscriptionStatusServiceTests
         status.PaidThrough.Should().Be(D(2026, 4, 1));
         status.CoveredTrain.Should().Be("2026.2");
         status.Plan.Held.Should().BeTrue();
-        status.Features.Single().Allowed.Should().BeTrue();
-        status.Features.Single().Reason.Should().BeNull();
+        status.Features.Single(f => f.Key == "tax.estimator").Allowed.Should().BeTrue();
+        status.Features.Single(f => f.Key == "tax.estimator").Reason.Should().BeNull();
         status.Connectivity.Should().Match<ConnectivityStatus>(c => c.Paid && c.SyncAllowed && c.Reason == null);
         status.AddOns.Single(a => a.Id == "plus").Held.Should().BeTrue();
         status.AddOns.Single(a => a.Id == "pro").Held.Should().BeFalse();
@@ -73,8 +78,8 @@ public sealed class SubscriptionStatusServiceTests
         status.PaidThrough.Should().Be(D(2026, 1, 1));
         status.CoveredTrain.Should().Be("2025.2");
         status.CoverageNote.Should().Be("Your licence covers features up to release 2025.2; newer releases need an active subscription.");
-        status.Features.Single().Allowed.Should().BeFalse();
-        status.Features.Single().Reason.Should().Contain("2026.1").And.Contain("newer than your lapsed licence covers");
+        status.Features.Single(f => f.Key == "tax.estimator").Allowed.Should().BeFalse();
+        status.Features.Single(f => f.Key == "tax.estimator").Reason.Should().Contain("2026.1").And.Contain("newer than your lapsed licence covers");
         status.Connectivity.SyncAllowed.Should().BeFalse("connectivity is never part of the fallback licence");
         status.Connectivity.Reason.Should().Contain("paused");
         status.AddOns.Single(a => a.Id == "pro").Held.Should().BeTrue("a lapsed licence keeps the add-ons it had");
@@ -91,7 +96,7 @@ public sealed class SubscriptionStatusServiceTests
 
         status.State.Should().Be("lapsed");
         status.CoveredTrain.Should().Be("2026.1");
-        status.Features.Single().Allowed.Should().BeTrue();
+        status.Features.Single(f => f.Key == "tax.estimator").Allowed.Should().BeTrue();
     }
 
     [Fact]
@@ -114,7 +119,7 @@ public sealed class SubscriptionStatusServiceTests
         var status = Status(D(2026, 3, 1), licence);
 
         status.State.Should().Be("active");
-        status.Features.Single().Allowed.Should().BeTrue();
+        status.Features.Single(f => f.Key == "tax.estimator").Allowed.Should().BeTrue();
         status.Connectivity.Included.Should().BeFalse();
         status.Connectivity.Paid.Should().BeFalse();
         status.Connectivity.SyncAllowed.Should().BeFalse();

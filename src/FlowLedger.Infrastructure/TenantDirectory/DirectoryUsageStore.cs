@@ -57,10 +57,17 @@ internal sealed class DirectoryUsageStore(DirectoryDb directory, DirectoryTenant
         await using var db = directory.Create();
         var periods = await db.Licences.AsNoTracking().Where(l => l.PeriodStart < end && l.PeriodEnd > start)
             .Select(l => new { l.TenantRef, l.PeriodStart, l.PeriodEnd }).ToListAsync(ct);
-        var subscriptions = await db.Subscriptions.AsNoTracking().Select(s => new { s.TenantRef, s.AddOnIds }).ToListAsync(ct);
+        var subscriptions = await db.Subscriptions.AsNoTracking().Select(s => new { s.TenantRef, s.AddOnIds, s.PackageIds, s.HasBasePlan }).ToListAsync(ct);
         var addOns = subscriptions.GroupBy(s => s.TenantRef)
             .ToDictionary(g => g.Key, g => (IReadOnlyCollection<string>)[.. g.SelectMany(s => s.AddOnIds).Distinct(StringComparer.OrdinalIgnoreCase)]);
-        return [.. periods.Select(p => new PaidTenantPeriod(p.TenantRef, p.PeriodStart, p.PeriodEnd, addOns.GetValueOrDefault(p.TenantRef) ?? []))];
+        var packages = subscriptions.GroupBy(s => s.TenantRef)
+            .ToDictionary(g => g.Key, g => (IReadOnlyCollection<string>)[.. g.SelectMany(s => s.PackageIds).Distinct(StringComparer.OrdinalIgnoreCase)]);
+        var withBase = subscriptions.Where(s => s.HasBasePlan).Select(s => s.TenantRef).ToHashSet();
+        return [.. periods.Select(p => new PaidTenantPeriod(p.TenantRef, p.PeriodStart, p.PeriodEnd, addOns.GetValueOrDefault(p.TenantRef) ?? [])
+        {
+            PackageIds = packages.GetValueOrDefault(p.TenantRef) ?? [],
+            HasBasePlan = withBase.Contains(p.TenantRef) || !addOns.ContainsKey(p.TenantRef),
+        })];
     }
 
     private async Task<List<DirectoryUsageSnapshotRecord>> LoadAsync(DateOnly from, DateOnly to, CancellationToken ct)

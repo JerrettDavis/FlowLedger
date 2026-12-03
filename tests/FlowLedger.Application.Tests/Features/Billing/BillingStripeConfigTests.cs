@@ -140,15 +140,15 @@ public sealed class BillingStripeConfigTests
 
     private static readonly IReadOnlyList<FeatureDefinition> Catalogue =
     [
-        new(Base, T2025_1, FeatureAccess.BasePlan),
-        new(Next, T2026_2, FeatureAccess.BasePlan),
+        new(Base, T2025_1),
+        new(Next, T2026_2),
     ];
 
     private static EntitlementService Gate(LicenceRecord? licence, DateTimeOffset now)
     {
         var tenant = Guid.NewGuid();
         var store = new FakeLicenceStore(licence is null ? [] : new() { [tenant] = licence });
-        return new EntitlementService(Enabled(), new StoredLicenceProvider(store, () => tenant), TestClock.At(now), Catalogue);
+        return new EntitlementService(EnabledWithDemoGrants(), new StoredLicenceProvider(store, () => tenant), TestClock.At(now), Catalogue);
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class BillingStripeConfigTests
     [Fact]
     public void No_current_tenant_means_no_licence()
     {
-        var gate = new EntitlementService(Enabled(), new StoredLicenceProvider(new FakeLicenceStore([]), () => null), TestClock.At(D(2026, 3, 1)), Catalogue);
+        var gate = new EntitlementService(EnabledWithDemoGrants(), new StoredLicenceProvider(new FakeLicenceStore([]), () => null), TestClock.At(D(2026, 3, 1)), Catalogue);
 
         gate.Allows(Base, T2026_2).Should().BeFalse();
     }

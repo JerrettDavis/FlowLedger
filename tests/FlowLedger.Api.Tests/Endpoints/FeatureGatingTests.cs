@@ -39,7 +39,7 @@ public sealed class FeatureGatingTests
         Mode = BillingMode.Enabled,
         AppReleaseTrain = "2026.1",
         Trains = [new TrainReleaseOptions { Train = "2026.1", ReleasedOn = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) }],
-        BasePlan = new PlanOptions { Name = "Base", MonthlyPrice = 5m },
+        BasePlan = new PlanOptions { Name = "Base", MonthlyPrice = 5m, Features = ["tax.estimator"] },
         Licence = new LicenceBillingOptions { AccrualMode = LicenceAccrualMode.Monthly, MonthsPerTrain = 12 },
     };
 
@@ -155,10 +155,16 @@ public sealed class FeatureGatingTests
 
         options.Mode.Should().Be(BillingMode.Disabled);
         options.BasePlan.MonthlyPrice.Should().Be(5m);
-        options.AddOns.Select(a => a.MonthlyPrice).Should().Equal(10m, 25m, 50m);
+        options.AddOns.Select(a => (a.Id, a.MonthlyPrice)).Should().Equal(("tax", 5m));
+        options.Packages.Select(p => (p.Id, p.MonthlyPrice, p.Standalone)).Should().Equal(("business", 10m, false), ("premium", 8m, true));
         options.Connectivity.MonthlyMinimum.Should().Be(5m);
-        options.Connectivity.Included.Should().BeFalse();
-        options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.Monthly);
+        options.Connectivity.Included.Should().BeTrue("the base package includes connectivity");
+        options.Connectivity.Standalone.Should().BeTrue("connectivity is also sold solo");
+        options.BasePlan.Features.Should().NotContain("tax.estimator", "tax is not part of the base package");
+        options.AddOns.Single().Features.Should().Equal("tax.estimator");
+        options.Stripe.AutomaticTax.Should().BeFalse();
+        options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.ContinuousYear, "JetBrains-style continuous year is the shipped default");
+        options.Licence.MonthsPerTrain.Should().Be(12);
         options.ProviderCostPlans.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new ProviderCostPlanOptions { Name = "Quiltt", MonthlyBase = 100m, IncludedActiveUsers = 50, PerAdditionalUser = 2m });
     }
@@ -179,9 +185,9 @@ public sealed class FeatureGatingTests
                 ["Billing:Stripe:CancelUrl"] = "https://flow.example.test/cancel",
                 ["Billing:Stripe:PortalReturnUrl"] = "https://flow.example.test/settings",
                 ["Billing:BasePlan:PriceId"] = "price_base",
-                ["Billing:AddOns:0:PriceId"] = "price_plus",
-                ["Billing:AddOns:1:PriceId"] = "price_pro",
-                ["Billing:AddOns:2:PriceId"] = "price_max",
+                ["Billing:AddOns:0:PriceId"] = "price_tax",
+                ["Billing:Packages:0:PriceId"] = "price_business",
+                ["Billing:Packages:1:PriceId"] = "price_premium",
                 ["Billing:Connectivity:PriceId"] = "price_conn",
             })
             .Build();
@@ -190,6 +196,25 @@ public sealed class FeatureGatingTests
 
         options.Mode.Should().Be(BillingMode.Enabled);
         options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.ContinuousYear);
+        BillingOptionsValidator.Validate(options).Should().BeEmpty("the shipped catalogue plus Price ids and Stripe settings is a complete configuration");
+    }
+
+    [Fact]
+    public void The_shipped_catalogue_with_billing_Disabled_allows_every_feature_and_provider_sync_exactly_as_before()
+    {
+        var configuration = new ConfigurationBuilder().AddJsonFile(RepoFile("src", "FlowLedger.Api", "appsettings.json")).Build();
+        var provider = Provider(configuration);
+
+        var entitlements = provider.GetRequiredService<IEntitlementService>();
+        entitlements.Enabled.Should().BeFalse();
+        foreach (var feature in FeatureCatalogue.All)
+        {
+            entitlements.Allows(feature.Key, entitlements.AppReleaseTrain).Should().BeTrue(feature.Key.Value);
+        }
+
+        entitlements.Allows(FeatureKey.From("never.heard.of.it"), entitlements.AppReleaseTrain).Should().BeTrue();
+        entitlements.AllowsProviderSync().Should().BeTrue();
+        new OpenProviderSyncGate().Allows(Guid.NewGuid()).Should().BeTrue();
     }
 
     [Fact]

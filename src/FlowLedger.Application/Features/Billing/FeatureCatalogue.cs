@@ -1,30 +1,17 @@
 namespace FlowLedger.Application.Features.Billing;
 
-/// <summary>Which paid entitlement unlocks a feature.</summary>
-internal enum FeatureAccess
-{
-    /// <summary>Available to everyone; only the app's own release train limits it.</summary>
-    Free = 0,
-
-    /// <summary>Needs the base plan.</summary>
-    BasePlan = 1,
-
-    /// <summary>Needs the named add-on (<see cref="FeatureDefinition.AddOnId"/>).</summary>
-    AddOn = 2,
-}
-
 /// <summary>
 /// A gated capability. <paramref name="IntroducedInTrain"/> is the feature train that first shipped it: a lapsed licence keeps the
-/// feature only if its covered train is at least that new (ADR 0024).
+/// feature only if its covered train is at least that new (ADR 0024). Which plan, package or add-on grants it is configuration
+/// (<c>Billing:BasePlan:Features</c>, <c>Billing:AddOns:*:Features</c>, <c>Billing:Packages:*:Features</c>), never code.
 /// <paramref name="GatesEndpoints"/> marks features exposed over HTTP; the architecture test requires an endpoint group
-/// carrying <see cref="RequiresFeatureAttribute"/> for each of them, and for no unknown key.
+/// carrying <see cref="RequiresFeatureAttribute"/> for each of them, and for no unknown key. Features with no endpoint yet (the base
+/// groups, business accounts) are listed so the catalogue is transparent, and are not enforced anywhere until an endpoint adopts them.
 /// <paramref name="DisplayName"/> is the human label shown on the subscription page (the key is used when it is null).
 /// </summary>
 internal sealed record FeatureDefinition(
     FeatureKey Key,
     ReleaseTrain IntroducedInTrain,
-    FeatureAccess Access,
-    string? AddOnId = null,
     bool GatesEndpoints = true,
     string? DisplayName = null);
 
@@ -33,9 +20,21 @@ internal static class FeatureCatalogue
 {
     public static readonly FeatureKey TaxEstimator = FeatureKey.From("tax.estimator");
 
+    /// <summary>Business accounts (separate business ledgers and their tax). No endpoint is gated by it yet.</summary>
+    public static readonly FeatureKey BusinessAccounts = FeatureKey.From("business.accounts");
+
+    private static readonly ReleaseTrain FirstTrain = new(2026, 1);
+
     public static IReadOnlyList<FeatureDefinition> All { get; } =
     [
-        new(TaxEstimator, new ReleaseTrain(2026, 1), FeatureAccess.BasePlan, DisplayName: "Tax estimate"),
+        new(TaxEstimator, FirstTrain, DisplayName: "Tax estimate"),
+        new(BusinessAccounts, FirstTrain, GatesEndpoints: false, DisplayName: "Business accounts"),
+        new(FeatureKey.From("core.dashboard"), FirstTrain, GatesEndpoints: false, DisplayName: "Dashboard"),
+        new(FeatureKey.From("core.money"), FirstTrain, GatesEndpoints: false, DisplayName: "Money"),
+        new(FeatureKey.From("core.plan"), FirstTrain, GatesEndpoints: false, DisplayName: "Plan"),
+        new(FeatureKey.From("core.analyze"), FirstTrain, GatesEndpoints: false, DisplayName: "Analyze"),
+        new(FeatureKey.From("core.organize"), FirstTrain, GatesEndpoints: false, DisplayName: "Organize"),
+        new(FeatureKey.From("integrations.base"), FirstTrain, GatesEndpoints: false, DisplayName: "Base integrations"),
     ];
 
     public static FeatureDefinition? Find(FeatureKey key) => All.FirstOrDefault(f => f.Key == key);

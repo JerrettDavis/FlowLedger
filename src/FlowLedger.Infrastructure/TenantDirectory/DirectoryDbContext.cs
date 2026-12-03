@@ -98,6 +98,8 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
             b.Property(r => r.Status).HasColumnName("status");
             b.Property(r => r.AddOnIds).HasColumnName("add_on_ids");
             b.Property(r => r.Connectivity).HasColumnName("connectivity");
+            b.Property(r => r.HasBasePlan).HasColumnName("has_base_plan").HasDefaultValue(true);
+            b.Property(r => r.PackageIds).HasColumnName("package_ids");
             b.Property(r => r.PeriodStart).HasColumnName("period_start");
             b.Property(r => r.PeriodEnd).HasColumnName("period_end");
             b.Property(r => r.EndedUtc).HasColumnName("ended_utc");

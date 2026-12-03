@@ -33,7 +33,11 @@ internal sealed record BillingWebhookEvent(
     DateTimeOffset? EndedAt,
     IReadOnlyList<string> AddOnIds,
     bool HasConnectivity,
-    bool HasBasePlan);
+    bool HasBasePlan)
+{
+    /// <summary>The configured package ids on the subscription or invoice.</summary>
+    public IReadOnlyList<string> PackageIds { get; init; } = [];
+}
 
 /// <summary>The signature is missing, malformed, wrong, or older or newer than the replay tolerance. Carries no payload or secret.</summary>
 internal sealed class BillingWebhookSignatureException(string message) : Exception(message);

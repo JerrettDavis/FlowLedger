@@ -16,11 +16,11 @@ public sealed class EntitlementServiceTests
 
     private static readonly IReadOnlyList<FeatureDefinition> Catalogue =
     [
-        new(Free, T2025_1, FeatureAccess.Free),
-        new(Old, T2025_1, FeatureAccess.BasePlan),
-        new(Mid, T2025_2, FeatureAccess.BasePlan),
-        new(New, T2026_2, FeatureAccess.BasePlan),
-        new(Pro, T2025_1, FeatureAccess.AddOn, "pro"),
+        new(Free, T2025_1),
+        new(Old, T2025_1),
+        new(Mid, T2025_2),
+        new(New, T2026_2),
+        new(Pro, T2025_1),
     ];
 
     private sealed class FixedLicence(LicenceRecord? licence) : ILicenceProvider
@@ -29,7 +29,7 @@ public sealed class EntitlementServiceTests
     }
 
     private static EntitlementService Service(DateTimeOffset now, LicenceRecord? licence, BillingOptions? options = null) =>
-        new(options ?? Enabled(), new FixedLicence(licence), TestClock.At(now), Catalogue);
+        new(options ?? EnabledWithDemoGrants(), new FixedLicence(licence), TestClock.At(now), Catalogue);
 
     private static LicenceRecord PaidYear2025() => Licence([P(D(2025, 1, 1), D(2026, 1, 1))]);
 
@@ -38,7 +38,7 @@ public sealed class EntitlementServiceTests
     [Fact]
     public void Disabled_billing_allows_everything_even_unknown_features_with_no_licence()
     {
-        var options = Enabled();
+        var options = EnabledWithDemoGrants();
         options.Mode = BillingMode.Disabled;
         var svc = Service(D(2026, 3, 1), null, options);
 
@@ -57,17 +57,18 @@ public sealed class EntitlementServiceTests
     // ── fail closed while Enabled ────────────────────────────────────────────
 
     [Fact]
-    public void Enabled_with_no_licence_allows_only_free_features()
+    public void Enabled_with_no_licence_allows_nothing_and_a_feature_no_plan_lists_is_never_granted()
     {
         var svc = Service(D(2026, 3, 1), null);
 
-        svc.Allows(Free, T2026_2).Should().BeTrue();
+        svc.Allows(Free, T2026_2).Should().BeFalse();
+        Service(D(2025, 6, 1), PaidYear2025()).Allows(Free, T2026_2).Should().BeFalse("no plan, package or add-on lists it");
         svc.Allows(Old, T2026_2).Should().BeFalse();
         svc.Allows(Pro, T2026_2).Should().BeFalse();
     }
 
     [Fact]
-    public void An_unknown_feature_is_denied_while_Enabled()
+    public void An_unknown_feature_is_denied_while_EnabledWithDemoGrants()
     {
         Service(D(2025, 6, 1), PaidYear2025()).Allows(Unknown, T2026_2).Should().BeFalse();
     }
@@ -164,8 +165,8 @@ public sealed class EntitlementServiceTests
     {
         var gapped = Licence([P(D(2025, 1, 1), D(2025, 7, 1)), P(D(2025, 8, 1), D(2026, 2, 1))]);
 
-        Service(D(2026, 6, 1), gapped, Enabled(LicenceAccrualMode.Monthly)).Allows(Mid, T2026_2).Should().BeTrue();
-        Service(D(2026, 6, 1), gapped, Enabled(LicenceAccrualMode.ContinuousYear)).Allows(Mid, T2026_2).Should().BeFalse();
+        Service(D(2026, 6, 1), gapped, EnabledWithDemoGrants(LicenceAccrualMode.Monthly)).Allows(Mid, T2026_2).Should().BeTrue();
+        Service(D(2026, 6, 1), gapped, EnabledWithDemoGrants(LicenceAccrualMode.ContinuousYear)).Allows(Mid, T2026_2).Should().BeFalse();
     }
 
     [Fact]
@@ -175,7 +176,7 @@ public sealed class EntitlementServiceTests
         var svc = Service(D(2026, 3, 1), future);
 
         svc.Allows(Old, T2026_2).Should().BeFalse();
-        svc.Allows(Free, T2026_2).Should().BeTrue();
+        svc.Allows(Free, T2026_2).Should().BeFalse();
     }
 
     // ── provider connectivity ────────────────────────────────────────────────
@@ -191,21 +192,21 @@ public sealed class EntitlementServiceTests
     [Fact]
     public void Provider_sync_rides_on_the_base_plan_when_connectivity_is_included()
     {
-        Service(D(2025, 6, 1), PaidYear2025(), Enabled(connectivityIncluded: true)).AllowsProviderSync().Should().BeTrue();
+        Service(D(2025, 6, 1), PaidYear2025(), EnabledWithDemoGrants(connectivityIncluded: true)).AllowsProviderSync().Should().BeTrue();
     }
 
     [Fact]
     public void Provider_sync_pauses_on_lapse_even_though_features_fall_back()
     {
         var lapsed = Licence([P(D(2025, 1, 1), D(2026, 1, 1))], true);
-        var svc = Service(D(2026, 3, 1), lapsed, Enabled(connectivityIncluded: true));
+        var svc = Service(D(2026, 3, 1), lapsed, EnabledWithDemoGrants(connectivityIncluded: true));
 
         svc.AllowsProviderSync().Should().BeFalse();
         svc.Allows(Old, T2026_2).Should().BeTrue("the data and covered features stay");
     }
 
     [Fact]
-    public void Provider_sync_is_denied_without_a_licence_while_Enabled()
+    public void Provider_sync_is_denied_without_a_licence_while_EnabledWithDemoGrants()
     {
         Service(D(2026, 3, 1), null).AllowsProviderSync().Should().BeFalse();
     }
@@ -217,10 +218,10 @@ public sealed class EntitlementServiceTests
     }
 
     [Fact]
-    public void The_shipped_catalogue_has_valid_unique_keys_and_add_on_ids_for_add_on_features()
+    public void The_shipped_catalogue_has_valid_unique_keys_and_holds_only_code_facts()
     {
         FeatureCatalogue.All.Select(f => f.Key).Should().OnlyHaveUniqueItems();
-        FeatureCatalogue.All.Count(f => f.Access == FeatureAccess.AddOn && f.AddOnId is null).Should().Be(0);
         FeatureCatalogue.Find(FeatureCatalogue.TaxEstimator).Should().NotBeNull();
+        FeatureCatalogue.Find(FeatureCatalogue.BusinessAccounts).Should().NotBeNull();
     }
 }

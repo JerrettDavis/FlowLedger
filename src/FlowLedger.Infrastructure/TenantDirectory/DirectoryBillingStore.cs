@@ -99,7 +99,8 @@ internal sealed class DirectoryBillingStore(
         var billing = subscriptions.Where(s => s.EndedUtc is null && ActiveStatuses.Contains(s.Status)).ToList();
         var basis = billing.Count > 0 ? billing : [.. subscriptions.OrderByDescending(s => s.UpdatedUtc).Take(1)];
         var addOns = basis.SelectMany(s => s.AddOnIds).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return new LicenceRecord(periods, addOns, billing.Any(s => s.Connectivity));
+        var packages = basis.SelectMany(s => s.PackageIds).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return new LicenceRecord(periods, addOns, billing.Any(s => s.Connectivity), basis.Any(s => s.HasBasePlan), packages);
     }
 
     public async Task<BillingApplyOutcome> ApplyAsync(BillingWebhookEvent evt, CancellationToken ct)
@@ -223,6 +224,8 @@ internal sealed class DirectoryBillingStore(
         sub.Status = string.IsNullOrWhiteSpace(evt.Status) ? sub.Status : evt.Status;
         sub.AddOnIds = [.. evt.AddOnIds];
         sub.Connectivity = evt.HasConnectivity;
+        sub.HasBasePlan = evt.HasBasePlan;
+        sub.PackageIds = [.. evt.PackageIds];
         sub.PeriodStart = evt.PeriodStart ?? sub.PeriodStart;
         sub.PeriodEnd = evt.PeriodEnd ?? sub.PeriodEnd;
         sub.LastEventCreated = evt.Created;
@@ -307,6 +310,8 @@ internal sealed class DirectoryBillingStore(
         Status = evt.Kind == BillingEventKind.SubscriptionDeleted ? "canceled" : evt.Status ?? "incomplete",
         AddOnIds = [.. evt.AddOnIds],
         Connectivity = evt.HasConnectivity,
+        HasBasePlan = evt.HasBasePlan,
+        PackageIds = [.. evt.PackageIds],
         PeriodStart = evt.PeriodStart,
         PeriodEnd = evt.PeriodEnd,
         LastEventCreated = evt.Created,

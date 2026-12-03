@@ -55,11 +55,29 @@ public sealed class FeatureGatingRuleTests
     }
 
     [Fact]
-    public void Catalogue_keys_are_unique_and_add_on_features_name_their_add_on()
+    public void Catalogue_keys_are_unique_and_every_endpoint_gating_feature_is_granted_by_a_shipped_plan()
     {
         FeatureCatalogue.All.Select(f => f.Key).Should().OnlyHaveUniqueItems();
-        FeatureCatalogue.All.Where(f => f.Access == FeatureAccess.AddOn && string.IsNullOrWhiteSpace(f.AddOnId))
-            .Select(f => f.Key.Value).Should().BeEmpty();
+
+        // Plan membership is configuration (appsettings.json): the base plan, every add-on and every package list feature keys.
+        using var settings = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "FlowLedger.Api", "appsettings.json")));
+        var billing = settings.RootElement.GetProperty("Billing");
+        var granted = new HashSet<string>(StringComparer.Ordinal);
+        void Collect(System.Text.Json.JsonElement owner)
+        {
+            if (owner.TryGetProperty("Features", out var features))
+            {
+                granted.UnionWith(features.EnumerateArray().Select(f => f.GetString()!));
+            }
+        }
+
+        Collect(billing.GetProperty("BasePlan"));
+        billing.GetProperty("AddOns").EnumerateArray().ToList().ForEach(Collect);
+        billing.GetProperty("Packages").EnumerateArray().ToList().ForEach(Collect);
+
+        granted.Except(FeatureCatalogue.All.Select(f => f.Key.Value)).Should().BeEmpty("config may only list catalogue features");
+        FeatureCatalogue.All.Where(f => f.GatesEndpoints).Select(f => f.Key.Value).Except(granted).Should().BeEmpty(
+            "a gated feature that no shipped plan grants could never be used once billing is enabled");
     }
 
     /// <summary>The attribute only counts if the group is mapped through it: each attributed file calls RequireFeatureOf(typeof(ThatClass)) and no other file does.</summary>
