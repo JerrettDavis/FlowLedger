@@ -27,7 +27,7 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
     public bool SealWrites => sealWrites;
 
     /// <summary>Whether new and edited rows are sealed for a group (a group can be switched to read-only on its own, for example the transaction text while its rollback runs).</summary>
-    public bool Seals(EncryptedColumnGroups group) => (_sealed & group) != 0;
+    public bool Seals(EncryptedColumnGroups group) => (_sealed & group) != EncryptedColumnGroups.None;
 
     /// <summary>The catalog groups this interceptor seals.</summary>
     public EncryptedColumnGroups Groups => plans.Groups;

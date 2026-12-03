@@ -62,7 +62,7 @@ internal sealed record TransactionTextOptions(bool Enabled, IEnvelopeCipher? Cip
 
         var save = interceptors.OfType<ColumnEncryptionSaveInterceptor>().FirstOrDefault();
         var read = interceptors.OfType<ColumnDecryptionMaterializationInterceptor>().FirstOrDefault();
-        return save is not null && read is not null && (save.Groups & EncryptedColumnGroups.TransactionText) != 0
+        return save is not null && read is not null && (save.Groups & EncryptedColumnGroups.TransactionText) != EncryptedColumnGroups.None
             ? new TransactionTextOptions(true, save.Cipher, save.Seals(EncryptedColumnGroups.TransactionText), read.AllowLegacyPlaintext)
             : Off;
     }

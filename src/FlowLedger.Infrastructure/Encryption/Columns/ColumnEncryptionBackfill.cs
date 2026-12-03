@@ -109,7 +109,7 @@ internal sealed class ColumnEncryptionBackfill(
 
     private async Task RequireBlindFingerprintsAsync(CancellationToken ct)
     {
-        if ((activeGroups & EncryptedColumnGroups.TransactionText) != 0 && await ClearFingerprintsAsync(ct) is var clear and > 0)
+        if ((activeGroups & EncryptedColumnGroups.TransactionText) != EncryptedColumnGroups.None && await ClearFingerprintsAsync(ct) is var clear and > 0)
         {
             throw new InvalidOperationException(
                 $"{clear} clear transaction fingerprint(s) remain: transaction text cannot be encrypted until the blind fingerprint is complete. Run --fingerprint-backfill, then --fingerprint-verify --require-complete (exit 0).");

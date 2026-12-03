@@ -58,7 +58,7 @@ internal static class ProtectionStateGuard
     public static async Task<IReadOnlyList<string>> FindAsync(NpgsqlDataSource dataSource, EncryptedColumnGroups active, BlindFingerprintMode fingerprint, CancellationToken ct)
     {
         var findings = new List<string>();
-        var textOn = (active & EncryptedColumnGroups.TransactionText) != 0;
+        var textOn = (active & EncryptedColumnGroups.TransactionText) != EncryptedColumnGroups.None;
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await RlsSession.UnscopeAsync(conn, "protection-state-guard", ct);
 

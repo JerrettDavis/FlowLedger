@@ -67,16 +67,16 @@ internal static class EncryptedColumnCatalog
 
     /// <summary>The catalog entries of one entity type that belong to one of the <paramref name="groups"/> (default: every group).</summary>
     public static IEnumerable<EncryptedColumn> For(Type entity, EncryptedColumnGroups groups = EncryptedColumnGroups.All) =>
-        All.Where(c => c.Entity == entity && (c.Group & groups) != 0);
+        All.Where(c => c.Entity == entity && (c.Group & groups) != EncryptedColumnGroups.None);
 
     /// <summary>The catalog entries of the active <paramref name="groups"/>.</summary>
-    public static IEnumerable<EncryptedColumn> In(EncryptedColumnGroups groups) => All.Where(c => (c.Group & groups) != 0);
+    public static IEnumerable<EncryptedColumn> In(EncryptedColumnGroups groups) => All.Where(c => (c.Group & groups) != EncryptedColumnGroups.None);
 
     public static bool IsEncrypted(Type? entity, string property, EncryptedColumnGroups groups = EncryptedColumnGroups.All) =>
         Find(entity, property, groups) is not null;
 
     public static EncryptedColumn? Find(Type? entity, string property, EncryptedColumnGroups groups = EncryptedColumnGroups.All) =>
-        entity is null ? null : All.FirstOrDefault(c => (c.Group & groups) != 0 && c.Property == property && c.Entity.IsAssignableFrom(entity));
+        entity is null ? null : All.FirstOrDefault(c => (c.Group & groups) != EncryptedColumnGroups.None && c.Property == property && c.Entity.IsAssignableFrom(entity));
 }
 
 /// <summary>One encrypted property of an entity type, resolved against the EF model.</summary>
