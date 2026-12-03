@@ -99,7 +99,7 @@ internal sealed class ColumnEncryptionBackfill(
             await using var conn = await OpenAsync(source, ct);
             foreach (var table in new[] { "transactions", "merged_transactions" })
             {
-                await using var count = new NpgsqlCommand($"SELECT count(*) FROM \"{table}\" WHERE fingerprint IS NOT NULL AND fingerprint !~ '{BlindFingerprint.StoredPattern}'", conn);
+                await using var count = new NpgsqlCommand($"SELECT count(*) FROM \"{table}\" WHERE tenant_id IS NOT NULL AND fingerprint IS NOT NULL AND fingerprint !~ '{BlindFingerprint.StoredPattern}'", conn);
                 total += Convert.ToInt64(await count.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
             }
         }
@@ -123,11 +123,11 @@ internal sealed class ColumnEncryptionBackfill(
     }
 
     /// <summary>Verify of the active groups, or of every catalog column (<paramref name="allColumns"/>, for the rollback check that no envelope remains anywhere).</summary>
-    public async Task<IReadOnlyList<ColumnProgress>> VerifyAsync(int sampleSize = DefaultSampleSize, Guid? onlyTenant = null, CancellationToken ct = default, bool allColumns = false)
+    public async Task<IReadOnlyList<ColumnProgress>> VerifyAsync(int sampleSize = DefaultSampleSize, Guid? onlyTenant = null, CancellationToken ct = default, bool allColumns = false, EncryptedColumnGroups? groups = null)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(sampleSize, 1);
         var results = new List<ColumnProgress>();
-        foreach (var column in allColumns ? EncryptedColumnCatalog.All : EncryptedColumnCatalog.In(activeGroups))
+        foreach (var column in allColumns ? EncryptedColumnCatalog.All : EncryptedColumnCatalog.In(groups ?? activeGroups))
         {
             var parts = new List<ColumnProgress>();
             foreach (var source in dataSources)
@@ -216,11 +216,12 @@ internal sealed class ColumnEncryptionBackfill(
     /// selected, resumable, one audit event per batch, RLS unscoped). It only ever calls <c>Decrypt</c>, which never creates a key, and an
     /// envelope that does not authenticate is left in place and counted, never overwritten. A dry run reads and counts only.
     /// </summary>
-    public async Task<IReadOnlyList<ColumnDecryptProgress>> DecryptAllAsync(bool dryRun, int batchSize = DefaultBatchSize, Guid? onlyTenant = null, CancellationToken ct = default)
+    public async Task<IReadOnlyList<ColumnDecryptProgress>> DecryptAllAsync(
+        bool dryRun, int batchSize = DefaultBatchSize, Guid? onlyTenant = null, CancellationToken ct = default, EncryptedColumnGroups groups = EncryptedColumnGroups.All)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
         var results = new List<ColumnDecryptProgress>();
-        foreach (var column in EncryptedColumnCatalog.All)
+        foreach (var column in EncryptedColumnCatalog.In(groups))
         {
             var parts = new List<ColumnDecryptProgress>();
             foreach (var source in dataSources)

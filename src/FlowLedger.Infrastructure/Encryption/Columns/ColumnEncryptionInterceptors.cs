@@ -14,8 +14,10 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 /// its envelope; once the save finishes (or fails) the plaintext is put back on the entity and in its original-values snapshot, so
 /// callers and later change detection only ever see plaintext and a load-then-save with no edit issues no UPDATE.
 /// </summary>
-internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans, bool sealWrites = true) : SaveChangesInterceptor
+internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans, bool sealWrites = true, EncryptedColumnGroups? sealGroups = null) : SaveChangesInterceptor
 {
+    private readonly EncryptedColumnGroups _sealed = sealWrites ? sealGroups ?? plans.Groups : EncryptedColumnGroups.None;
+
     private sealed record Swap(EntityEntry Entry, string Property, string Plain);
 
     /// <summary>The cipher, for stores that must seal a column themselves because they write it with raw SQL (the merge snapshot).</summary>
@@ -23,6 +25,9 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
 
     /// <summary>False in rollback mode (<c>ColumnEncryptionWrite=false</c>): new and edited rows are stored as plaintext.</summary>
     public bool SealWrites => sealWrites;
+
+    /// <summary>Whether new and edited rows are sealed for a group (a group can be switched to read-only on its own, for example the transaction text while its rollback runs).</summary>
+    public bool Seals(EncryptedColumnGroups group) => (_sealed & group) != 0;
 
     /// <summary>The catalog groups this interceptor seals.</summary>
     public EncryptedColumnGroups Groups => plans.Groups;
@@ -78,7 +83,7 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
 
         // An execution-strategy retry (or a failure path that skipped the hook) re-enters here still holding swapped values: put the plaintext back first.
         Restore(context, saved: false);
-        if (!sealWrites)
+        if (_sealed == EncryptedColumnGroups.None)
         {
             return; // rollback mode (ColumnEncryptionWrite=false): reads still open envelopes, new and edited rows store plaintext
         }
@@ -91,7 +96,7 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
                 continue;
             }
 
-            foreach (var column in plan.Columns)
+            foreach (var column in plan.Columns.Where(c => (c.Group & _sealed) != 0))
             {
                 var property = entry.Property(column.Property.Name);
                 if (entry.State == EntityState.Modified && !property.IsModified)
@@ -290,11 +295,11 @@ internal sealed class EncryptedColumnQueryGuard(EncryptedColumnGroups groups = E
 /// <summary>The three interceptors of column encryption, built together so they share one plan cache.</summary>
 internal sealed class ColumnEncryptionInterceptors
 {
-    public ColumnEncryptionInterceptors(IEnvelopeCipher cipher, bool allowLegacyPlaintext, bool sealWrites = true, EncryptedColumnGroups groups = EncryptedColumnGroups.Core)
+    public ColumnEncryptionInterceptors(IEnvelopeCipher cipher, bool allowLegacyPlaintext, bool sealWrites = true, EncryptedColumnGroups groups = EncryptedColumnGroups.Core, EncryptedColumnGroups? sealGroups = null)
     {
         Groups = groups;
         var plans = new EncryptionPlans(groups);
-        Save = new ColumnEncryptionSaveInterceptor(cipher, plans, sealWrites);
+        Save = new ColumnEncryptionSaveInterceptor(cipher, plans, sealWrites, sealGroups);
         Materialize = new ColumnDecryptionMaterializationInterceptor(cipher, plans, allowLegacyPlaintext);
         Guard = new EncryptedColumnQueryGuard(groups);
     }

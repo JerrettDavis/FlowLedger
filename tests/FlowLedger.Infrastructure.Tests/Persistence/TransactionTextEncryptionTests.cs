@@ -543,6 +543,47 @@ public sealed class TransactionTextEncryptionTests : IAsyncLifetime
         (await NewBackfill(rig).VerifyAsync(allColumns: true)).Single(r => r.Table == "merged_transactions").Found.Should().Be(0, "a blanked snapshot is not plaintext left to encrypt");
     }
 
+    // ── text-only rollback ────────────────────────────────────────────────────
+
+    [DockerFact]
+    public async Task Text_only_rollback_reads_envelopes_writes_plaintext_and_leaves_the_core_columns_sealed()
+    {
+        var rig = NewRig(allowLegacyPlaintext: true);
+        var tenant = TestTenantContext.New();
+        var tenantId = TenantId.From(tenant.TenantId);
+        var account = Account.Create(tenantId, "Chase 4821", AccountType.Checking, Usd(1m), TestClock.Provider);
+        var sealedRow = Transaction.RecordActual(tenantId, account.AccountId, Usd(5m), TransactionDirection.Debit, "SEALED BEFORE ROLLBACK", Ago(2), null, TransactionSource.Manual, TestClock.Provider);
+        await using (var db = Ctx(tenant, rig))
+        {
+            db.Accounts.Add(account);
+            db.Transactions.Add(sealedRow);
+            await db.SaveChangesAsync();
+        }
+
+        (await RawAsync("transactions", "description", sealedRow.Id)).Should().StartWith("e1:");
+
+        // TenantProtection:TransactionTextEncryptionWrite=false: text is still read as envelopes, but new rows are plaintext while the account name stays sealed.
+        var options = new DbContextOptionsBuilder<FlowLedgerDbContext>().UseNpgsql(_fixture.ConnectionString);
+        options.AddInterceptors(rig.InterceptorsWith(allowLegacyPlaintext: true, sealWrites: true, sealGroups: EncryptedColumnGroups.Core).All);
+        options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning));
+        var plainRow = Transaction.RecordActual(tenantId, account.AccountId, Usd(6m), TransactionDirection.Debit, "PLAIN DURING ROLLBACK", Ago(1), null, TransactionSource.Manual, TestClock.Provider);
+        await using (var db = new FlowLedgerDbContext(options.Options, new NoOpDomainEventDispatcher(), tenant))
+        {
+            db.Transactions.Add(plainRow);
+            await db.SaveChangesAsync();
+            (await db.Transactions.AsNoTracking().OrderBy(t => t.EffectiveDate).Select(t => t.Id).ToListAsync()).Should().HaveCount(2);
+            (await db.Transactions.AsNoTracking().SingleAsync(t => t.Id == sealedRow.Id)).Description.Should().Be("SEALED BEFORE ROLLBACK");
+        }
+
+        (await RawAsync("transactions", "description", plainRow.Id)).Should().Be("PLAIN DURING ROLLBACK");
+
+        var back = await NewBackfill(rig).DecryptAllAsync(dryRun: false, groups: EncryptedColumnGroups.TransactionText);
+        back.Should().OnlyContain(r => r.Table == "transactions" || r.Table == "merged_transactions");
+        (await RawAsync("transactions", "description", sealedRow.Id)).Should().Be("SEALED BEFORE ROLLBACK");
+        (await RawAsync("accounts", "name", account.Id)).Should().StartWith("e1:", "the core group was not part of the text rollback");
+        (await NewBackfill(rig).VerifyAsync(groups: EncryptedColumnGroups.TransactionText)).Should().OnlyContain(r => r.Envelopes == 0);
+    }
+
     // ── export ────────────────────────────────────────────────────────────────
 
     [DockerFact]

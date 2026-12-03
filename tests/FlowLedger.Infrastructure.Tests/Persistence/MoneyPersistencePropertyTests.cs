@@ -46,7 +46,7 @@ public sealed class MoneyPersistencePropertyTests : IAsyncLifetime
             db.SaveChangesAsync().GetAwaiter().GetResult();
 
             using var reload = _fixture.CreateDbContext(tenant);
-            var stored = reload.Transactions.AsNoTracking().OrderBy(t => t.Description).ToList().Select(t => t.Amount.Amount).ToList();
+            var stored = reload.Transactions.AsNoTracking().ToList().Select(t => t.Amount.Amount).ToList();
             stored.Should().BeEquivalentTo(amounts, "each amount is stored without rounding");
             reload.Transactions.Sum(t => t.Amount.Amount).Should().Be(amounts.Sum(), "a total computed by the database equals the total of the inputs");
             stored.Sum().Should().Be(amounts.Sum());

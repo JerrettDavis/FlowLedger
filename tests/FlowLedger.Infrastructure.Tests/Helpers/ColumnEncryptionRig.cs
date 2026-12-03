@@ -45,7 +45,7 @@ internal sealed class ColumnEncryptionRig
         Environment.GetEnvironmentVariable(Env) == "1" || TextOn ? Shared.Value : null;
 
     /// <summary>Interceptors over the same cipher (same keys) with the rollback switch: <paramref name="sealWrites"/> false reads envelopes but stores plaintext.</summary>
-    public ColumnEncryptionInterceptors InterceptorsWith(bool allowLegacyPlaintext, bool sealWrites) => new(Cipher, allowLegacyPlaintext, sealWrites, Groups);
+    public ColumnEncryptionInterceptors InterceptorsWith(bool allowLegacyPlaintext, bool sealWrites, EncryptedColumnGroups? sealGroups = null) => new(Cipher, allowLegacyPlaintext, sealWrites, Groups, sealGroups);
 
     public DbContextOptionsBuilder<T> Apply<T>(DbContextOptionsBuilder<T> builder)
         where T : DbContext

@@ -15,6 +15,8 @@ namespace FlowLedger.Api;
 /// plaintext with the same online, keyset, compare-and-swap, resumable mechanics, never creates a key, and exits 3 while ciphertext remains
 /// (or any envelope failed to authenticate). It needs only <c>TenantEncryption:Enabled</c> (the key store and KEK), so it also works on a
 /// host whose column flag was already switched off. <c>--column-encryption-verify --require-decrypted</c> exits 3 while any envelope remains.
+/// <c>--group text|core</c> limits decrypt-all (and <c>--require-decrypted</c>) to the transaction text columns (issue #296) or to the others, for a rollback of
+/// one flag only (<c>TransactionTextEncryptionWrite=false</c> first, then decrypt-all <c>--group text</c>, then the text flag off).
 /// Prod is a user action: nothing here runs by itself.
 /// </summary>
 internal static class ColumnEncryptionCommand
@@ -55,7 +57,7 @@ internal static class ColumnEncryptionCommand
             if (decryptAll)
             {
                 var size = int.TryParse(ValueOf(args, "--batch"), System.Globalization.CultureInfo.InvariantCulture, out var db) && db > 0 ? db : ColumnEncryptionBackfill.DefaultBatchSize;
-                var back = await service.DecryptAllAsync(dryRun, size, tenant);
+                var back = await service.DecryptAllAsync(dryRun, size, tenant, groups: GroupOf(args));
                 Console.WriteLine(dryRun ? "DRY RUN (nothing was written, no key was created)" : "Decrypt-all finished.");
                 foreach (var r in back)
                 {
@@ -91,7 +93,7 @@ internal static class ColumnEncryptionCommand
             }
 
             var sample = int.TryParse(ValueOf(args, "--sample"), System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 0 ? s : ColumnEncryptionBackfill.DefaultSampleSize;
-            var report = await service.VerifyAsync(sample, tenant, allColumns: args.Contains("--require-decrypted"));
+            var report = await service.VerifyAsync(sample, tenant, allColumns: args.Contains("--require-decrypted") && GroupOf(args) == EncryptedColumnGroups.All, groups: args.Contains("--require-decrypted") ? GroupOf(args) : null);
             foreach (var r in report)
             {
                 Console.WriteLine($"{r.Table}.{r.Column}: {r.Envelopes} encrypted, {r.Found} plaintext remaining, sampled {r.Sampled}, failed {r.Failed}.");
@@ -116,6 +118,13 @@ internal static class ColumnEncryptionCommand
             return 1;
         }
     }
+
+    private static EncryptedColumnGroups GroupOf(string[] args) => ValueOf(args, "--group")?.ToLowerInvariant() switch
+    {
+        "text" => EncryptedColumnGroups.TransactionText,
+        "core" => EncryptedColumnGroups.Core,
+        _ => EncryptedColumnGroups.All,
+    };
 
     private static string? ValueOf(string[] args, string name)
     {

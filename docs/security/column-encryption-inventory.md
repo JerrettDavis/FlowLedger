@@ -165,8 +165,8 @@ put plaintext in process memory for longer than a request and need outbox invali
 
 | Feature | Needs | Decision |
 | --- | --- | --- |
-| Transaction search and sort by text | description, merchant, notes | In memory per tenant after decrypt (follow-up). Plaintext today. |
-| Category rules and merchant aliases | merchant text, pattern equality | Rules are loaded whole per tenant and matched in memory; the stored pattern needs a blind index for the uniqueness guard. Plaintext today. |
+| Transaction search and sort by text | description, merchant, notes | In memory per tenant after decrypt with `TenantProtection:TransactionTextEncryption` on (see "Transaction text (issue #296)"); SQL while it is off. |
+| Category rules and merchant aliases | merchant text, pattern equality | Rules are loaded whole per tenant and matched in memory against decrypted transactions (works with the text encrypted); the stored rule pattern itself needs a blind index for the uniqueness guard and stays plaintext. |
 | Duplicate detection | amount, date, account, description similarity | Runs in memory on loaded entities (`DuplicateDetector`); the only SQL piece is the fingerprint equality, which now matches both the clear and the blind form. `IsProviderAnchored` replaces the `pid:` prefix test so the blind form (`b1p:`) keeps the distinction. |
 | Transfer detection | amount, currency, date, account | SQL join on amounts and dates only (`ListTransferCandidatesAsync`); no text, unaffected. |
 | Sync dedupe | provider transaction id inside the fingerprint | Blind-indexed fingerprint (shipped, flag off by default; both forms matched during the rollout). |

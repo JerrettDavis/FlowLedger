@@ -80,7 +80,7 @@ internal static class EncryptedColumnCatalog
 }
 
 /// <summary>One encrypted property of an entity type, resolved against the EF model.</summary>
-internal sealed record ColumnPlan(IProperty Property, string Column);
+internal sealed record ColumnPlan(IProperty Property, string Column, EncryptedColumnGroups Group = EncryptedColumnGroups.Core);
 
 /// <summary>How to build the <see cref="EncryptionContext"/> of one entity type's rows: owning tenant, table, and the row id (its primary key minus the tenant).</summary>
 internal sealed class EntityEncryptionPlan(string table, IReadOnlyList<ColumnPlan> columns, IProperty tenant, IReadOnlyList<IProperty> keys)
@@ -161,7 +161,7 @@ internal sealed class EncryptionPlans(EncryptedColumnGroups groups = EncryptedCo
                 throw new InvalidOperationException($"Encrypted column catalog entry {c.Table}.{c.Column} does not match the model ({table}.{mapped}, {property.ClrType.Name}).");
             }
 
-            columns.Add(new ColumnPlan(property, c.Column));
+            columns.Add(new ColumnPlan(property, c.Column, c.Group));
         }
 
         return new EntityEncryptionPlan(table, columns, tenant, keys);

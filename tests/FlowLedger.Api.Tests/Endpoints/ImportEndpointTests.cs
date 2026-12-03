@@ -107,6 +107,41 @@ public sealed class ImportEndpointTests(FlowLedgerApiFactory factory) : IAsyncLi
     }
 
     [Fact]
+    public async Task Imported_transaction_text_is_stored_as_envelopes_only_when_the_text_switch_is_on_and_search_still_finds_it()
+    {
+        // Wiring proof for FLOWLEDGER_TEST_TRANSACTION_TEXT=1 (issue #296): the host's flags decide what is stored, the API answers the same either way.
+        var account = await CreateAccount();
+        var request = ImportRequestBuilder.A().IntoAccount(account.Id).OfCsv(TestCsv).Columns(0, 1, 2).WithHeaderRow(true).Build();
+        (await _client.PostAsJsonAsync("/api/imports", request)).EnsureSuccessStatusCode();
+
+        var stored = new List<string>();
+        await using (var conn = new Npgsql.NpgsqlConnection(factory.ConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new Npgsql.NpgsqlCommand("SELECT description FROM transactions ORDER BY effective_date", conn);
+            await using var reader = await cmd.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                stored.Add(reader.GetString(0));
+            }
+        }
+
+        stored.Should().HaveCount(2);
+        if (FlowLedgerApiFactory.TransactionTextOn)
+        {
+            stored.Should().OnlyContain(v => v.StartsWith("e1:", StringComparison.Ordinal) && !v.Contains("Coffee", StringComparison.OrdinalIgnoreCase) && !v.Contains("Grocery", StringComparison.OrdinalIgnoreCase));
+        }
+        else
+        {
+            stored.Should().BeEquivalentTo(["Coffee Shop", "Grocery Store"]);
+        }
+
+        var search = await _client.GetAsync("/api/transactions?search=grocery&sort=merchant");
+        search.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await search.Content.ReadAsStringAsync()).Should().Contain("Grocery Store").And.NotContain("Coffee Shop");
+    }
+
+    [Fact]
     public async Task Post_with_empty_csv_content_returns_400()
     {
         var account = await CreateAccount();

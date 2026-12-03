@@ -1,7 +1,7 @@
 using FlowLedger.Application.Features.Insights;
-using FlowLedger.Infrastructure.Encryption.Columns;
 using FlowLedger.Domain.Aggregates;
 using FlowLedger.Domain.ValueObjects;
+using FlowLedger.Infrastructure.Encryption.Columns;
 using Microsoft.EntityFrameworkCore;
 
 namespace FlowLedger.Infrastructure.Persistence.Repositories;

@@ -62,12 +62,23 @@ internal static class ProtectionStateGuard
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await RlsSession.UnscopeAsync(conn, "protection-state-guard", ct);
 
-        foreach (var c in EncryptedColumnCatalog.All.Where(c => (c.Group & active) == 0))
+        foreach (var table in EncryptedColumnCatalog.All.Where(c => (c.Group & active) == 0).GroupBy(c => c.Table))
         {
-            if (await ExistsAsync(conn, c.Table, c.Column, ColumnEncryptionBackfill.EnvelopeRegex, ct))
+            // One scan per table (all its columns OR-ed, stopping at the first hit): a default startup with every flag off must stay cheap on the big
+            // tables. Only a table that holds an envelope is asked again, column by column, to name the findings.
+            var columns = table.ToList();
+            if (!await ExistsAnyAsync(conn, table.Key, columns.Select(c => c.Column).ToList(), ColumnEncryptionBackfill.EnvelopeRegex, ct))
             {
-                var flag = c.Group == EncryptedColumnGroups.TransactionText ? ColumnEncryptionSettings.TransactionTextKey : ColumnEncryptionSettings.FlagKey;
-                findings.Add($"{c.Table}.{c.Column} holds encrypted values but {flag} is off. Run --column-encryption-decrypt-all until it reports 0 remaining, or set the flag back on.");
+                continue;
+            }
+
+            foreach (var c in columns)
+            {
+                if (await ExistsAsync(conn, c.Table, c.Column, ColumnEncryptionBackfill.EnvelopeRegex, ct))
+                {
+                    var flag = c.Group == EncryptedColumnGroups.TransactionText ? ColumnEncryptionSettings.TransactionTextKey : ColumnEncryptionSettings.FlagKey;
+                    findings.Add($"{c.Table}.{c.Column} holds encrypted values but {flag} is off. Run --column-encryption-decrypt-all until it reports 0 remaining, or set the flag back on.");
+                }
             }
         }
 
@@ -102,6 +113,17 @@ internal static class ProtectionStateGuard
     /// <paramref name="pattern"/> is a regex for the full stored shape, not a prefix: a free-text column (an asset note, a match text) that merely
     /// starts with "e1:" must not stop a host that never enabled protection.
     /// </summary>
+    private static async Task<bool> ExistsAnyAsync(NpgsqlConnection conn, string table, IReadOnlyList<string> columns, string pattern, CancellationToken ct)
+    {
+        var any = string.Join(" OR ", columns.Select(c => $"\"{c}\" ~ @p"));
+        await using var cmd = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM \"{table}\" WHERE {any})", conn)
+        {
+            CommandTimeout = 30,
+        };
+        cmd.Parameters.AddWithValue("p", pattern);
+        return (bool)(await cmd.ExecuteScalarAsync(ct) ?? false);
+    }
+
     private static async Task<bool> ExistsAsync(NpgsqlConnection conn, string table, string column, string pattern, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM \"{table}\" WHERE \"{column}\" ~ @p)", conn)

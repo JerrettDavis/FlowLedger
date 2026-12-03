@@ -220,6 +220,20 @@ public sealed class ColumnEncryptionModelTests
     }
 
     [Fact]
+    public void Stored_text_marker_reaches_the_ciphertext_in_a_projection_but_cannot_filter_or_sort_on_it()
+    {
+        using var db = NewTextContext();
+        db.Transactions.Select(t => new { t.Id, Stored = StoredText.Of(t.Description), Tags = StoredText.Of(EF.Property<string?>(t, "_tags")) }).ToQueryString().Should().Contain("description").And.Contain("tags");
+
+        var filter = () => db.Transactions.Where(t => StoredText.Of(t.Description) == "x").ToQueryString();
+        filter.Should().Throw<InvalidOperationException>("the marker is client side only, so a filter on it cannot be translated");
+        var sort = () => db.Transactions.OrderBy(t => StoredText.Of(t.MerchantName)).ToQueryString();
+        sort.Should().Throw<InvalidOperationException>();
+        var group = () => db.Transactions.GroupBy(t => StoredText.Of(t.MerchantName)).Select(g => g.Key).ToQueryString();
+        group.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void Text_group_columns_fit_the_widened_model_and_the_plan_covers_the_private_tags_field()
     {
         using var db = NewTextContext();
