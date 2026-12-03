@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace FlowLedger.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(FlowLedgerDbContext))]
-    [Migration("20261203013803_WidenEncryptedColumns")]
+    [Migration("20261203014441_WidenEncryptedColumns")]
     partial class WidenEncryptedColumns
     {
         /// <inheritdoc />
@@ -42,8 +42,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_at");
 
                     b.Property<string>("ExternalAccountRef")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(2064)
+                        .HasColumnType("character varying(2064)")
                         .HasColumnName("external_account_ref");
 
                     b.Property<bool>("HideTransactions")

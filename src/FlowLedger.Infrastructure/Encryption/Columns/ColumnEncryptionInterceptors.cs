@@ -189,7 +189,7 @@ internal sealed class ColumnDecryptionMaterializationInterceptor(IEnvelopeCipher
 internal sealed class EncryptedColumnQueryGuard : IQueryExpressionInterceptor
 {
 #pragma warning disable CA1822 // interface implementation
-    public Expression ProcessingQueryExpression(Expression queryExpression, QueryExpressionEventData eventData)
+    public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
     {
         new Visitor().Visit(queryExpression);
         return queryExpression;

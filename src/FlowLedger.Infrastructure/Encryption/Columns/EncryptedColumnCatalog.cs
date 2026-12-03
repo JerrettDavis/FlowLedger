@@ -24,6 +24,7 @@ internal static class EncryptedColumnCatalog
     public static IReadOnlyList<EncryptedColumn> All { get; } =
     [
         new(typeof(Account), nameof(Account.Name), "accounts", "name"),
+        new(typeof(Account), nameof(Account.ExternalAccountRef), "accounts", "external_account_ref"),
         new(typeof(Asset), nameof(Asset.SerialNumber), "assets", "serial_number"),
         new(typeof(Asset), nameof(Asset.Notes), "assets", "notes"),
         new(typeof(RecurringFlow), nameof(RecurringFlow.Counterparty), "recurring_flows", "counterparty"),

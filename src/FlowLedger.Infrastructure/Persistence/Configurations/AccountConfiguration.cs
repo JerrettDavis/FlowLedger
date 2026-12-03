@@ -75,7 +75,7 @@ internal sealed class AccountConfiguration : IEntityTypeConfiguration<Account>
 
         builder.Property(a => a.ExternalAccountRef)
             .HasColumnName("external_account_ref")
-            .HasMaxLength(500);
+            .HasMaxLength(FlowLedger.Infrastructure.Encryption.Columns.EncryptedColumnCatalog.SealedLength(500));
 
         builder.Property(a => a.CreatedAt)
             .HasColumnName("created_at")

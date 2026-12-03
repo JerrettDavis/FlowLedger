@@ -100,6 +100,17 @@ internal partial class WidenEncryptedColumns : Migration
             oldClrType: typeof(string),
             oldType: "character varying(200)",
             oldMaxLength: 200);
+
+        migrationBuilder.AlterColumn<string>(
+            name: "external_account_ref",
+            table: "accounts",
+            type: "character varying(2064)",
+            maxLength: 2064,
+            nullable: true,
+            oldClrType: typeof(string),
+            oldType: "character varying(500)",
+            oldMaxLength: 500,
+            oldNullable: true);
     }
 
     /// <inheritdoc />
