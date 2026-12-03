@@ -1,0 +1,191 @@
+using System.Net;
+using FlowLedger.Api.Endpoints;
+using FlowLedger.Application.Features.Billing;
+using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace FlowLedger.Api.Tests.Endpoints;
+
+/// <summary>ADR 0024 B1: [RequiresFeature] groups are untouched while Billing:Mode=Disabled and fail closed once billing is Enabled.</summary>
+public sealed class FeatureGatingTests
+{
+    [RequiresFeature("tax.estimator")]
+    private static class GatedHost;
+
+    private static class UngatedHost;
+
+    [RequiresFeature("not.in.the.catalogue")]
+    private static class UnknownKeyHost;
+
+    private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
+    private sealed class FixedLicence(LicenceRecord? licence) : ILicenceProvider
+    {
+        public LicenceRecord? Current() => licence;
+    }
+
+    private static readonly DateTimeOffset Now = new(2026, 3, 1, 0, 0, 0, TimeSpan.Zero);
+
+    private static BillingOptions EnabledOptions() => new()
+    {
+        Mode = BillingMode.Enabled,
+        AppReleaseTrain = "2026.1",
+        Trains = [new TrainReleaseOptions { Train = "2026.1", ReleasedOn = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) }],
+        BasePlan = new PlanOptions { Name = "Base", MonthlyPrice = 5m },
+        Licence = new LicenceBillingOptions { AccrualMode = LicenceAccrualMode.Monthly, MonthsPerTrain = 12 },
+    };
+
+    private static async Task<HttpClient> ClientAsync(BillingOptions options, LicenceRecord? licence)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Services.AddSingleton<IEntitlementService>(new EntitlementService(options, new FixedLicence(licence), new FixedTime(Now)));
+
+        var app = builder.Build();
+        app.MapGroup("/gated").RequireFeatureOf(typeof(GatedHost)).MapGet("/ping", () => Results.Ok("pong"));
+        await app.StartAsync();
+        return app.GetTestClient();
+    }
+
+    private static LicenceRecord ActiveLicence() =>
+        new([new PaidPeriod(new DateTimeOffset(2026, 2, 1, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 4, 1, 0, 0, 0, TimeSpan.Zero))], [], false);
+
+    [Fact]
+    public async Task While_billing_is_Disabled_a_gated_group_behaves_exactly_as_ungated()
+    {
+        var client = await ClientAsync(new BillingOptions(), licence: null);
+
+        var response = await client.GetAsync("/gated/ping");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Enabled_billing_denies_a_gated_group_with_403_and_the_feature_key_when_there_is_no_licence()
+    {
+        var client = await ClientAsync(EnabledOptions(), licence: null);
+
+        var response = await client.GetAsync("/gated/ping");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("tax.estimator");
+    }
+
+    [Fact]
+    public async Task Enabled_billing_admits_a_tenant_with_an_active_licence()
+    {
+        var client = await ClientAsync(EnabledOptions(), ActiveLicence());
+
+        (await client.GetAsync("/gated/ping")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public void Mapping_a_class_without_the_attribute_fails_at_startup()
+    {
+        var app = WebApplication.CreateBuilder().Build();
+        var act = () => app.MapGroup("/x").RequireFeatureOf(typeof(UngatedHost));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*no [RequiresFeature]*");
+    }
+
+    [Fact]
+    public void Mapping_a_class_whose_key_is_not_in_the_catalogue_fails_at_startup()
+    {
+        var app = WebApplication.CreateBuilder().Build();
+        var act = () => app.MapGroup("/x").RequireFeatureOf(typeof(UnknownKeyHost));
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*not a key in the feature catalogue*");
+    }
+
+    [Fact]
+    public void The_tax_endpoints_are_gated_by_the_tax_estimator_feature()
+    {
+        var attribute = typeof(TaxEndpoints).GetCustomAttributes(typeof(RequiresFeatureAttribute), inherit: false);
+
+        attribute.Should().ContainSingle().Which.Should().BeOfType<RequiresFeatureAttribute>()
+            .Which.FeatureKey.Should().Be("tax.estimator");
+    }
+
+    // ── configuration ────────────────────────────────────────────────────────
+
+    private static ServiceProvider Provider(IConfiguration configuration)
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(configuration);
+        services.AddSingleton(TimeProvider.System);
+        services.AddFlowLedgerBilling();
+        return services.BuildServiceProvider();
+    }
+
+    private static string RepoFile(params string[] parts)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "FlowLedger.slnx")))
+        {
+            dir = dir.Parent;
+        }
+
+        return Path.Combine([dir!.FullName, .. parts]);
+    }
+
+    [Fact]
+    public void Without_a_Billing_section_the_install_is_Disabled_and_every_feature_is_on()
+    {
+        var provider = Provider(new ConfigurationBuilder().Build());
+
+        provider.GetRequiredService<IOptions<BillingOptions>>().Value.Mode.Should().Be(BillingMode.Disabled);
+        var entitlements = provider.GetRequiredService<IEntitlementService>();
+        entitlements.Enabled.Should().BeFalse();
+        entitlements.Allows(FeatureCatalogue.TaxEstimator, entitlements.AppReleaseTrain).Should().BeTrue();
+    }
+
+    [Fact]
+    public void The_shipped_appsettings_bind_the_documented_prices_and_default_to_Disabled()
+    {
+        var configuration = new ConfigurationBuilder().AddJsonFile(RepoFile("src", "FlowLedger.Api", "appsettings.json")).Build();
+        var options = Provider(configuration).GetRequiredService<IOptions<BillingOptions>>().Value;
+
+        options.Mode.Should().Be(BillingMode.Disabled);
+        options.BasePlan.MonthlyPrice.Should().Be(5m);
+        options.AddOns.Select(a => a.MonthlyPrice).Should().Equal(10m, 25m, 50m);
+        options.Connectivity.MonthlyMinimum.Should().Be(5m);
+        options.Connectivity.Included.Should().BeFalse();
+        options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.Monthly);
+        options.ProviderCostPlans.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new ProviderCostPlanOptions { Name = "Quiltt", MonthlyBase = 100m, IncludedActiveUsers = 50, PerAdditionalUser = 2m });
+    }
+
+    [Fact]
+    public void The_shipped_values_are_a_valid_Enabled_configuration_once_the_mode_is_switched_on()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile(RepoFile("src", "FlowLedger.Api", "appsettings.json"))
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Billing:Mode"] = "Enabled", ["Billing:Licence:AccrualMode"] = "ContinuousYear" })
+            .Build();
+
+        var options = Provider(configuration).GetRequiredService<IOptions<BillingOptions>>().Value;
+
+        options.Mode.Should().Be(BillingMode.Enabled);
+        options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.ContinuousYear);
+    }
+
+    [Fact]
+    public void An_inconsistent_Enabled_configuration_refuses_to_start()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Billing:Mode"] = "Enabled" })
+            .Build();
+
+        var act = () => Provider(configuration).GetRequiredService<IOptions<BillingOptions>>().Value;
+
+        act.Should().Throw<OptionsValidationException>().WithMessage("*Billing:Trains*");
+    }
+}
