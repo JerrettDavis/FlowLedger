@@ -1,0 +1,135 @@
+namespace FlowLedger.Application.Features.Billing;
+
+/// <summary>
+/// Pure validation of <see cref="BillingOptions"/>. Disabled billing is always valid (nothing is read), so an install without a
+/// <c>Billing</c> section boots exactly as before; Enabled billing must be complete and internally consistent or the host refuses to start.
+/// </summary>
+internal static class BillingOptionsValidator
+{
+    public static IReadOnlyList<string> Validate(BillingOptions options)
+    {
+        var errors = new List<string>();
+        if (options.Mode == BillingMode.Disabled)
+        {
+            return errors;
+        }
+
+        ValidateTrains(options, errors);
+
+        if (string.IsNullOrWhiteSpace(options.BasePlan.Name))
+        {
+            errors.Add("Billing:BasePlan:Name is required.");
+        }
+
+        NonNegative(options.BasePlan.MonthlyPrice, "Billing:BasePlan:MonthlyPrice", errors);
+        NonNegative(options.Connectivity.MonthlyMinimum, "Billing:Connectivity:MonthlyMinimum", errors);
+
+        if (!Enum.IsDefined(options.Licence.AccrualMode))
+        {
+            errors.Add("Billing:Licence:AccrualMode must be Monthly or ContinuousYear.");
+        }
+
+        if (options.Licence.MonthsPerTrain < 1)
+        {
+            errors.Add("Billing:Licence:MonthsPerTrain must be at least 1.");
+        }
+
+        ValidateAddOns(options, errors);
+        ValidateCostPlans(options, errors);
+        return errors;
+    }
+
+    private static void ValidateTrains(BillingOptions options, List<string> errors)
+    {
+        if (options.Trains.Count == 0)
+        {
+            errors.Add("Billing:Trains must list at least one release train.");
+        }
+
+        var seen = new List<(ReleaseTrain Train, DateTimeOffset At)>();
+        for (var i = 0; i < options.Trains.Count; i++)
+        {
+            if (!ReleaseTrain.TryParse(options.Trains[i].Train, out var train))
+            {
+                errors.Add($"Billing:Trains:{i}:Train '{options.Trains[i].Train}' is not a release train (Year.Sequence).");
+                continue;
+            }
+
+            if (seen.Any(s => s.Train == train))
+            {
+                errors.Add($"Billing:Trains lists {train} twice.");
+            }
+
+            seen.Add((train, options.Trains[i].ReleasedOn));
+        }
+
+        var ordered = seen.OrderBy(s => s.Train).ToList();
+        for (var i = 1; i < ordered.Count; i++)
+        {
+            if (ordered[i].At < ordered[i - 1].At)
+            {
+                errors.Add($"Billing:Trains: {ordered[i].Train} is released before {ordered[i - 1].Train}; release dates must not decrease with the train.");
+            }
+        }
+
+        if (!ReleaseTrain.TryParse(options.AppReleaseTrain, out var app))
+        {
+            errors.Add("Billing:AppReleaseTrain is required (Year.Sequence).");
+        }
+        else if (seen.All(s => s.Train != app))
+        {
+            errors.Add($"Billing:AppReleaseTrain {app} is not in Billing:Trains.");
+        }
+    }
+
+    private static void ValidateAddOns(BillingOptions options, List<string> errors)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < options.AddOns.Count; i++)
+        {
+            var addOn = options.AddOns[i];
+            if (string.IsNullOrWhiteSpace(addOn.Id))
+            {
+                errors.Add($"Billing:AddOns:{i}:Id is required.");
+            }
+            else if (!ids.Add(addOn.Id))
+            {
+                errors.Add($"Billing:AddOns lists '{addOn.Id}' twice.");
+            }
+
+            NonNegative(addOn.MonthlyPrice, $"Billing:AddOns:{i}:MonthlyPrice", errors);
+        }
+    }
+
+    private static void ValidateCostPlans(BillingOptions options, List<string> errors)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < options.ProviderCostPlans.Count; i++)
+        {
+            var plan = options.ProviderCostPlans[i];
+            if (string.IsNullOrWhiteSpace(plan.Name))
+            {
+                errors.Add($"Billing:ProviderCostPlans:{i}:Name is required.");
+            }
+            else if (!names.Add(plan.Name))
+            {
+                errors.Add($"Billing:ProviderCostPlans lists '{plan.Name}' twice.");
+            }
+
+            NonNegative(plan.MonthlyBase, $"Billing:ProviderCostPlans:{i}:MonthlyBase", errors);
+            NonNegative(plan.PerAdditionalUser, $"Billing:ProviderCostPlans:{i}:PerAdditionalUser", errors);
+            if (plan.IncludedActiveUsers < 0)
+            {
+                errors.Add($"Billing:ProviderCostPlans:{i}:IncludedActiveUsers must not be negative.");
+            }
+        }
+    }
+
+    private static void NonNegative(decimal value, string path, List<string> errors)
+    {
+        if (value < 0)
+        {
+            errors.Add($"{path} must not be negative.");
+        }
+    }
+}

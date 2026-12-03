@@ -6,6 +6,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="FlowLedger.Api.Tests" />
+    <InternalsVisibleTo Include="FlowLedger.Architecture.Tests" />
   </ItemGroup>
 
   <ItemGroup>

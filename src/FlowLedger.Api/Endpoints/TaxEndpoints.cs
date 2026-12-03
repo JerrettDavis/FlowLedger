@@ -1,14 +1,16 @@
+using FlowLedger.Application.Features.Billing;
 using FlowLedger.Application.Features.Tax;
 using Microsoft.AspNetCore.Mvc;
 
 namespace FlowLedger.Api.Endpoints;
 
 /// <summary>US federal tax liability estimate from the ledger plus what the user enters. Nothing is stored.</summary>
+[RequiresFeature("tax.estimator")]
 internal static class TaxEndpoints
 {
     internal static IEndpointRouteBuilder MapTaxEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/tax").WithTags("Tax").RequireRateLimiting("api");
+        var group = app.MapGroup("/api/tax").WithTags("Tax").RequireRateLimiting("api").RequireFeatureOf(typeof(TaxEndpoints));
 
         group.MapGet("/profile", async (TaxService svc, CancellationToken ct) => Results.Ok(await svc.GetProfileAsync(ct)))
             .WithName("GetTaxProfile")
