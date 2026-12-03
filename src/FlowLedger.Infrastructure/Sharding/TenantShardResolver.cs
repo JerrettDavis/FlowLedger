@@ -21,6 +21,18 @@ internal interface ITenantShardResolver
     void InvalidateAll();
 }
 
+/// <summary>The tenant is being moved between shards (ADR 0023 P5, shard-move): its rows are fenced, so no request or job may touch them until the move finishes or is rolled back.</summary>
+internal sealed class TenantMovingException(Guid tenant)
+    : InvalidOperationException($"Tenant {tenant:D} is being moved to another shard and is temporarily unavailable. Retry shortly.")
+{
+    /// <summary>Directory marker while a move is in flight: <c>moving:&lt;source&gt;:&lt;target&gt;</c>. A colon can never be part of a shard name, so it cannot collide with one.</summary>
+    public const string Prefix = "moving:";
+
+    public static string Marker(string source, string target) => Prefix + source + ":" + target;
+
+    public static bool IsMarker(string shard) => shard.StartsWith(Prefix, StringComparison.Ordinal);
+}
+
 /// <summary>Sharding off: one database, so every tenant is on <c>primary</c> and nothing is looked up.</summary>
 internal sealed class SinglePrimaryShardResolver : ITenantShardResolver
 {
@@ -104,6 +116,12 @@ internal sealed class DirectoryTenantShardResolver(
 
     private string Remember(Guid ledgerTenantId, string shard)
     {
+        if (TenantMovingException.IsMarker(shard))
+        {
+            _cache.TryRemove(ledgerTenantId, out _); // never cached: the fence must lift the moment the move ends
+            throw new TenantMovingException(ledgerTenantId);
+        }
+
         if (!shards.Contains(shard))
         {
             throw new UnknownShardException(shard); // fail closed, never fall back to primary

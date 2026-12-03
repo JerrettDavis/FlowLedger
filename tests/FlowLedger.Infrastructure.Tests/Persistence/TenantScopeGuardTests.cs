@@ -135,6 +135,7 @@ public sealed class TenantScopeGuardTests
     /// <summary>File name to reason. Statements in these files are host-wide or filter by another tenant-derived key.</summary>
     private static readonly Dictionary<string, string> RawSqlAllowlist = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["ShardMover.Data.cs"] = "ADR 0023 P5 tenant move: schema metadata queries, and COPY/INSERT/DELETE/hash statements whose tenant filter is built from the validated tenant id (its row selection is 'WHERE t.tenant_id = <literal>' or an EXISTS through a parent that carries it)",
         ["DatabaseSnapshotService.cs"] = "whole-database snapshot/restore, never per tenant",
         ["SnapshotImport.cs"] = "whole-database restore, never per tenant",
         ["SnapshotRestoreDrill.cs"] = "whole-database restore drill, never per tenant",
