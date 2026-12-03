@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace FlowLedger.Api.Tests;
@@ -18,6 +19,10 @@ public sealed class MigrateCommandTests(FlowLedgerApiFactory factory)
         "--Database:MigrationLockTimeoutSeconds=20",
         MigrateCommand.Flag, // last: the command-line provider would otherwise take the next argument as this flag's value
     ];
+
+    // One EF service provider per host is fine in production (one host); a test process starts dozens, and EF turns the 21st into an error (#317).
+    private static void Quiet(IServiceCollection services) => services.ConfigureDbContext<FlowLedger.Infrastructure.Persistence.FlowLedgerDbContext>(
+        options => options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning)));
 
     [Fact]
     public async Task Migrate_applies_the_schema_to_an_empty_database_and_is_idempotent()
@@ -39,8 +44,8 @@ public sealed class MigrateCommandTests(FlowLedgerApiFactory factory)
         Console.SetError(stderr);
         try
         {
-            (await MigrateCommand.RunAsync(Args(target, dir))).Should().Be(0, stderr.ToString());
-            (await MigrateCommand.RunAsync(Args(target, dir))).Should().Be(0, "a second run finds nothing pending: " + stderr);
+            (await MigrateCommand.RunAsync(Args(target, dir), Quiet)).Should().Be(0, stderr.ToString());
+            (await MigrateCommand.RunAsync(Args(target, dir), Quiet)).Should().Be(0, "a second run finds nothing pending: " + stderr);
         }
         finally
         {
@@ -58,6 +63,6 @@ public sealed class MigrateCommandTests(FlowLedgerApiFactory factory)
     {
         var dir = Path.Combine(Path.GetTempPath(), "fl-migrate-" + Guid.NewGuid().ToString("N"));
         var down = "Host=127.0.0.1;Port=1;Database=x;Username=u;Password=p;Timeout=1";
-        (await MigrateCommand.RunAsync(Args(down, dir))).Should().NotBe(0);
+        (await MigrateCommand.RunAsync(Args(down, dir), Quiet)).Should().NotBe(0);
     }
 }
