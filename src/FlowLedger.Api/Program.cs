@@ -42,6 +42,13 @@ if (args.Contains(BlindFingerprintCommand.BackfillFlag) || args.Contains(BlindFi
     return;
 }
 
+// One-shot key lifecycle (`--key-rotate-kek`, `--key-rotate-dek <tenant>`, `--tenant-crypto-shred <tenant>`, ADR 0023 P6).
+if (KeyLifecycleCommand.Handles(args))
+{
+    Environment.ExitCode = await KeyLifecycleCommand.RunAsync(args);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Operator setup wizard (#297): values the operator saved in /setup that the API applies (Apply=Api fields), below environment variables so the

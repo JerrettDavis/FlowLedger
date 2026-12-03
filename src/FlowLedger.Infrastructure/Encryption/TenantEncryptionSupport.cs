@@ -9,13 +9,25 @@ namespace FlowLedger.Infrastructure.Encryption;
 
 /// <summary>Process-local <see cref="ITenantKeyStore"/> for tests and dev. Keys are lost on restart, so it is never registered by default;
 /// P2 supplies the durable directory-store implementation.</summary>
-internal sealed class InMemoryTenantKeyStore : ITenantKeyStore
+internal sealed class InMemoryTenantKeyStore : ITenantKeyStore, ITenantKeyDestroyer
 {
+    public int DeleteKeys(Guid tenantId) => _records.Keys.Where(k => k.Item1 == tenantId).Count(k => _records.TryRemove(k, out _));
+
     private readonly ConcurrentDictionary<(Guid, int), TenantKeyRecord> _records = new();
 
     public IReadOnlyList<TenantKeyRecord> GetKeys(Guid tenantId) => [.. _records.Values.Where(r => r.TenantId == tenantId)];
 
     public void Save(TenantKeyRecord record) => _records[(record.TenantId, record.Version)] = record;
+}
+
+/// <summary>
+/// The irreversible half of a key store (ADR 0023 P6 crypto-shred): permanently deletes every DEK version of a tenant. Kept apart from
+/// <see cref="ITenantKeyStore"/> so only the operator command can reach it; nothing in the request path has a way to destroy keys.
+/// </summary>
+internal interface ITenantKeyDestroyer
+{
+    /// <summary>Deletes all wrapped DEK versions of the tenant and returns how many existed.</summary>
+    int DeleteKeys(Guid tenantId);
 }
 
 /// <summary>Default auditor: drops events (used when nothing else is registered).</summary>

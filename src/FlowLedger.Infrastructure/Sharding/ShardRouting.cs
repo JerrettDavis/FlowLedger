@@ -28,36 +28,52 @@ internal static class ShardRouting
 
         var resolver = services.GetRequiredService<ITenantShardResolver>();
         var shard = resolver.Resolve(tenant.TenantId); // throws TenantResolutionException / UnknownShardException: fail closed
-        options.AddInterceptors(new ShardRouteGuard(shard, resolver));
         return shards.DataSource(shard);
     }
 }
 
 /// <summary>
 /// Last line of defence against a context pinned to the wrong shard (for example a job scope whose tenant changed after the context was
-/// built): on every connection open it re-resolves the context's tenant and refuses when the shard differs from the one the context was
-/// routed to. The resolver is cached, so this costs a dictionary lookup.
+/// built): on every connection open it re-resolves the context's tenant and refuses when the connection points at another shard's database.
+/// The resolver is cached, so this costs a dictionary lookup.
 /// </summary>
-internal sealed class ShardRouteGuard(string shard, ITenantShardResolver resolver) : DbConnectionInterceptor
+internal sealed class ShardRouteGuard(ITenantShardResolver resolver, LedgerShards shards) : DbConnectionInterceptor
 {
-    public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
+    // One shared instance for every context (EF builds a new internal service provider per distinct interceptor instance, so a per-context
+    // guard would rebuild EF's services on every request). The shard a connection points at is read from the connection itself.
+    private readonly Dictionary<string, (string Host, int Port, string Database)> _targets = shards.All.ToDictionary(
+        s => s.Name,
+        s => { var b = new NpgsqlConnectionStringBuilder(s.ConnectionString); return (b.Host ?? string.Empty, b.Port, b.Database ?? string.Empty); },
+        StringComparer.Ordinal);
+
+    // After the open: a connection built from a data source only knows its host and port once it is open. Nothing has been sent on it yet.
+    public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
     {
-        Check(eventData);
-        return result;
+        Check(connection, eventData);
+        base.ConnectionOpened(connection, eventData);
     }
 
-    public override ValueTask<InterceptionResult> ConnectionOpeningAsync(DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+    public override Task ConnectionOpenedAsync(DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
     {
-        Check(eventData);
-        return ValueTask.FromResult(result);
+        Check(connection, eventData);
+        return base.ConnectionOpenedAsync(connection, eventData, cancellationToken);
     }
 
-    private void Check(ConnectionEventData eventData)
+    private void Check(DbConnection connection, ConnectionEventData eventData)
     {
-        if (eventData.Context is FlowLedgerDbContext { CurrentTenantId: { } tenant } && resolver.Resolve(tenant) != shard)
+        if (eventData.Context is not FlowLedgerDbContext { CurrentTenantId: { } tenant } || connection is not NpgsqlConnection npgsql)
+        {
+            return; // unscoped contexts are host-level (primary) or explicitly placed: nothing to compare
+        }
+
+        var expected = resolver.Resolve(tenant);
+        if (!_targets.TryGetValue(expected, out var target)
+            || !string.Equals(npgsql.Host, target.Host, StringComparison.OrdinalIgnoreCase)
+            || npgsql.Port != target.Port
+            || !string.Equals(npgsql.Database, target.Database, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                $"This context was routed to shard '{shard}' but its tenant now resolves to '{resolver.Resolve(tenant)}'. Refusing to open a connection to the wrong shard.");
+                $"This context was routed to a different database than its tenant's shard '{expected}' (the tenant moved, or the context was built for another tenant; connection {npgsql.Host}:{npgsql.Port}/{npgsql.Database}, expected {target.Host}:{target.Port}/{target.Database}). Refusing to open a connection to the wrong shard.");
         }
     }
 }
@@ -90,7 +106,7 @@ internal sealed class ShardedContexts(IServiceProvider root, LedgerShards shards
     private DbContextOptions<FlowLedgerDbContext> Build(string shard)
     {
         var builder = new DbContextOptionsBuilder<FlowLedgerDbContext>();
-        DependencyInjection.ConfigureLedgerContext(builder, root, shards.DataSource(shard), rowLevelSecurity, columnEncryption);
+        DependencyInjection.ConfigureLedgerContext(builder, root, shards.DataSource(shard), rowLevelSecurity, columnEncryption, sharding: true);
         return builder.Options;
     }
 
