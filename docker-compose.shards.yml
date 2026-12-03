@@ -1,0 +1,37 @@
+# FlowLedger - ledger shard overlay (ADR 0023 P5; issue #311). OPT-IN, and only on top of the open-signup overlay:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.open-signup.yml -f docker-compose.shards.yml --profile full up --build -d
+#
+# Adds ONE example shard named "two" (database flowledger_shard_two, runtime role flowledger_shard_two, migrator role
+# flowledger_migrator_shard_two). Compose cannot loop, so another shard is a copy of the blocks below with its name substituted (the name
+# becomes a config key: a-z, 0-9, '_' or '-', starting with a letter, never "primary"). Each shard has its own database and its OWN credentials,
+# so one leaked connection string exposes one shard; the startup guard refuses two shards that share a user or a database.
+#
+# Nothing routes tenants here until you also set TenantProtection__Sharding=true (needs TenantProtection__Directory=true: the directory holds the
+# tenant-to-shard map) and move tenants with `--shard-move` (docs/self-hosting/database.md). Secrets: the two shard passwords come from .env.
+
+x-shard-two-runtime: &shard-two-runtime
+  ConnectionStrings__flowledger-shard-two: >-
+    Host=postgres;Port=5432;Database=flowledger_shard_two;Username=flowledger_shard_two;Password=${SHARD_TWO_APP_PASSWORD:?Set SHARD_TWO_APP_PASSWORD in .env (openssl rand -hex 32)}
+
+services:
+  db-init:
+    environment:
+      SHARDS: two
+      SHARD_TWO_APP_PASSWORD: ${SHARD_TWO_APP_PASSWORD:?Set SHARD_TWO_APP_PASSWORD in .env (openssl rand -hex 32)}
+      SHARD_TWO_MIGRATOR_PASSWORD: ${SHARD_TWO_MIGRATOR_PASSWORD:?Set SHARD_TWO_MIGRATOR_PASSWORD in .env (openssl rand -hex 32)}
+
+  migrate:
+    environment:
+      <<: *shard-two-runtime
+      # --migrate swaps this in for ConnectionStrings:flowledger-shard-two (ADR 0023 P5).
+      ConnectionStrings__flowledger-migrator-shard-two: >-
+        Host=postgres;Port=5432;Database=flowledger_shard_two;Username=flowledger_migrator_shard_two;Password=${SHARD_TWO_MIGRATOR_PASSWORD:?Set SHARD_TWO_MIGRATOR_PASSWORD in .env (openssl rand -hex 32)}
+
+  api:
+    environment:
+      <<: *shard-two-runtime
+
+  worker:
+    environment:
+      <<: *shard-two-runtime

@@ -93,3 +93,7 @@ created by another major version, so the container will refuse to start. Use a d
 In compose a one-shot `migrate` service (`dotnet FlowLedger.Api.dll --migrate`) applies pending migrations before the api and worker start; the api itself does not migrate in Production unless `DATABASE__MIGRATEONSTARTUP=true` (Development always auto-migrates). A verified `premigrate-*` snapshot is taken first for a database that
 already has data, and startup aborts if the snapshot fails (see backups-and-recovery.md). Run only one version of the app against
 a database during an upgrade.
+
+## Separate roles and databases for the open-signup stack
+
+The compose overlay `docker-compose.open-signup.yml` creates (idempotently, through the one-shot `db-init` service) the ledger runtime role `flowledger_app` (NOBYPASSRLS, DML only), the migrator role `flowledger_migrator` used only by `--migrate` (`ConnectionStrings__flowledger-migrator`), and a database and role each for the tenant directory, the identity store and optional shards (`ConnectionStrings__flowledger-shard-<name>`, `ConnectionStrings__flowledger-migrator-shard-<name>`). Setup, existing-install ownership hand-over and the AppHost equivalents: [open-signup-compose.md](open-signup-compose.md).

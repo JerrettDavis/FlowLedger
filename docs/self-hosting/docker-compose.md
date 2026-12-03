@@ -186,3 +186,7 @@ docker compose --profile full down
 # Stop and remove containers + volumes (wipes database)
 docker compose --profile full down -v
 ```
+
+## Open sign-up, billing and tenant protection (optional overlays)
+
+`docker-compose.open-signup.yml` and `docker-compose.shards.yml` add the directory, identity and shard databases, a `NOBYPASSRLS` runtime role next to a distinct migrator role, and forward the `Signup__*`, `Auth__External__*`, `Email__Smtp__*`, `Billing__*`, `TenantProtection__*` and `Setup__*` settings. They are opt-in: the base file is unchanged. See [open-signup-compose.md](open-signup-compose.md).

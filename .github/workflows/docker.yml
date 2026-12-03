@@ -337,6 +337,79 @@ jobs:
         if: always()
         run: docker compose --profile full down -v
 
+  # ── Default-off proof (#311): the base compose file knows nothing about the open-signup stack. No images, no stack: pure `docker compose config`.
+  compose-default-off:
+    name: Compose default-off (base file unchanged)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Base compose renders no open-signup keys, services or roles
+        run: sh eng/ci/compose-default-off-check.sh
+
+  # ── Open-signup stack with every flag ON (#311): directory + identity + shard databases, separate runtime/migrator roles (NOBYPASSRLS runtime),
+  # sign-up, billing (Stripe TEST placeholders, never a live key) and row-level security. Throwaway values only, nothing here is a secret.
+  compose-open-signup-smoke:
+    name: Compose smoke test (open-signup flags on)
+    runs-on: ubuntu-latest
+    needs: build
+    env:
+      COMPOSE_FILES: -f docker-compose.yml -f docker-compose.open-signup.yml -f docker-compose.shards.yml
+      POSTGRES_PASSWORD: ci_test_password
+      API__KEY: ci-integration-key-not-for-production-0123456789
+      API__TENANTSIGNINGKEY: ci-e2e-tenant-signing-key-0123456789abcdef
+      API__TENANTID: e2e00000-0000-4000-8000-000000000001
+      FLOWLEDGER_APP_PASSWORD: aa11aa11aa11aa11aa11aa11aa11aa11
+      FLOWLEDGER_MIGRATOR_PASSWORD: bb22bb22bb22bb22bb22bb22bb22bb22
+      FLOWLEDGER_DIRECTORY_PASSWORD: cc33cc33cc33cc33cc33cc33cc33cc33
+      FLOWLEDGER_IDENTITY_PASSWORD: dd44dd44dd44dd44dd44dd44dd44dd44
+      SHARD_TWO_APP_PASSWORD: ee55ee55ee55ee55ee55ee55ee55ee55
+      SHARD_TWO_MIGRATOR_PASSWORD: ff66ff66ff66ff66ff66ff66ff66ff66
+      Signup__Mode: Invite
+      Signup__PublicBaseUrl: https://app.example.test
+      Signup__AllowedEmails__0: owner@example.test
+      Email__Smtp__Host: smtp.example.test
+      Email__Smtp__StartTls: "false"
+      Email__Smtp__FromAddress: noreply@example.test
+      Billing__Mode: Enabled
+      Billing__BasePlan__PriceId: price_ci_base
+      Billing__AddOns__0__PriceId: price_ci_tax
+      Billing__Packages__0__PriceId: price_ci_business
+      Billing__Packages__1__PriceId: price_ci_premium
+      Billing__Connectivity__PriceId: price_ci_connect
+      Billing__Stripe__SecretKey: sk_test_ci_not_a_real_key
+      Billing__Stripe__WebhookSecret: whsec_ci_not_a_real_secret
+      Billing__Stripe__SuccessUrl: https://app.example.test/billing/success
+      Billing__Stripe__CancelUrl: https://app.example.test/billing/cancel
+      Billing__Stripe__PortalReturnUrl: https://app.example.test/account/subscription
+      TenantProtection__Directory: "true"
+      TenantProtection__RowLevelSecurity: "true"
+      TenantProtection__Sharding: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Generate throwaway secret files
+        run: sh deploy/open-signup/gen-secrets.sh ./secrets
+
+      - name: Start full stack with the open-signup and shard overlays
+        run: docker compose $COMPOSE_FILES --profile full up --build -d --wait --wait-timeout 300
+
+      - name: Assert roles, databases, RLS, migrations and health
+        env:
+          DC: docker compose ${{ env.COMPOSE_FILES }} --profile full
+          SECRETS_DIR: ./secrets
+        run: sh eng/ci/compose-open-signup-asserts.sh
+
+      - name: Show compose logs on failure
+        if: failure()
+        run: docker compose $COMPOSE_FILES --profile full logs --tail=100
+
+      - name: Tear down
+        if: always()
+        run: docker compose $COMPOSE_FILES --profile full down -v
+
   # ── N-1 -> N upgrade: previous commit's stack (its own start-up migration) leaves data in the volumes, then this commit's stack
   # (with the one-shot migrate service) must come up on top of it and keep the data. Pull requests only: the base is the PR target.
   upgrade-from-previous:

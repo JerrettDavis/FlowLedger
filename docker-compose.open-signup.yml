@@ -1,0 +1,197 @@
+# FlowLedger - open-signup overlay (ADR 0022 / 0023 / 0024; issue #311). OPT-IN: docker-compose.yml alone is unchanged.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.open-signup.yml --profile full up --build -d
+#   (+ -f docker-compose.shards.yml for ledger shards)
+#
+# What it adds on top of the base stack:
+#   * db-init: a one-shot, idempotent service (deploy/open-signup/init-db.sh) that creates the databases and login roles below on a fresh
+#     OR an existing postgres volume (a /docker-entrypoint-initdb.d script would only run on an empty one).
+#   * ledger runtime role  flowledger_app      LOGIN NOSUPERUSER NOBYPASSRLS, DML only        -> ConnectionStrings:flowledger (api, worker)
+#     ledger migrator role flowledger_migrator owns the tables, runs DDL and RLS policies     -> ConnectionStrings:flowledger-migrator (migrate only)
+#   * tenant directory database flowledger_directory on its own role flowledger_directory     -> ConnectionStrings:directory
+#   * identity database flowledger_identity on its own role flowledger_identity (web only)    -> ConnectionStrings:identity
+#   * the Signup / Auth:External / Email:Smtp / Billing / TenantProtection / TenantEncryption / Setup settings, forwarded to the processes
+#     that read them. Every one is off or empty unless you set it in .env: with none set, the stack behaves like the base file plus the
+#     extra databases.
+#
+# Secrets: never written in this file. File-capable secrets are Docker secrets mounted under /run/secrets (create them with
+# deploy/open-signup/gen-secrets.sh; directory FLOWLEDGER_SECRETS_DIR, default ./secrets, gitignored). Settings the code can only read from the
+# environment (database passwords, Stripe keys, OAuth client secrets) come from .env, which is gitignored. See docs/self-hosting/open-signup-compose.md.
+
+x-open-signup-db-passwords: &db-passwords-required
+  FLOWLEDGER_APP_PASSWORD: ${FLOWLEDGER_APP_PASSWORD:?Set FLOWLEDGER_APP_PASSWORD in .env (openssl rand -hex 32)}
+  FLOWLEDGER_MIGRATOR_PASSWORD: ${FLOWLEDGER_MIGRATOR_PASSWORD:?Set FLOWLEDGER_MIGRATOR_PASSWORD in .env (openssl rand -hex 32)}
+  FLOWLEDGER_DIRECTORY_PASSWORD: ${FLOWLEDGER_DIRECTORY_PASSWORD:?Set FLOWLEDGER_DIRECTORY_PASSWORD in .env (openssl rand -hex 32)}
+  FLOWLEDGER_IDENTITY_PASSWORD: ${FLOWLEDGER_IDENTITY_PASSWORD:?Set FLOWLEDGER_IDENTITY_PASSWORD in .env (openssl rand -hex 32)}
+
+# Settings every process that touches the ledger or the directory reads (api, worker, migrate).
+x-data-env: &data-env
+  # The runtime role: no DDL, no BYPASSRLS. Replaces the base file's superuser connection.
+  ConnectionStrings__flowledger: >-
+    Host=postgres;Port=5432;Database=${FLOWLEDGER_LEDGER_DB:-flowledger};Username=flowledger_app;Password=${FLOWLEDGER_APP_PASSWORD:?Set FLOWLEDGER_APP_PASSWORD in .env (openssl rand -hex 32)}
+  ConnectionStrings__directory: >-
+    Host=postgres;Port=5432;Database=${FLOWLEDGER_DIRECTORY_DB:-flowledger_directory};Username=flowledger_directory;Password=${FLOWLEDGER_DIRECTORY_PASSWORD:?Set FLOWLEDGER_DIRECTORY_PASSWORD in .env (openssl rand -hex 32)}
+  TenantProtection__Directory: ${TenantProtection__Directory:-false}
+  TenantProtection__DirectoryKeyFile: /run/secrets/directory_key
+  TenantProtection__RowLevelSecurity: ${TenantProtection__RowLevelSecurity:-false}
+  TenantProtection__Sharding: ${TenantProtection__Sharding:-false}
+  TenantProtection__ShardCacheSeconds: ${TenantProtection__ShardCacheSeconds:-}
+  TenantProtection__BlindFingerprint: ${TenantProtection__BlindFingerprint:-false}
+  TenantProtection__BlindFingerprintRead: ${TenantProtection__BlindFingerprintRead:-false}
+  TenantProtection__ColumnEncryption: ${TenantProtection__ColumnEncryption:-false}
+  TenantProtection__ColumnEncryptionWrite: ${TenantProtection__ColumnEncryptionWrite:-true}
+  TenantProtection__ColumnEncryptionAllowLegacyPlaintext: ${TenantProtection__ColumnEncryptionAllowLegacyPlaintext:-true}
+  TenantProtection__TransactionTextEncryption: ${TenantProtection__TransactionTextEncryption:-false}
+  TenantProtection__TransactionTextEncryptionWrite: ${TenantProtection__TransactionTextEncryptionWrite:-true}
+  TenantProtection__CiphertextGuard: ${TenantProtection__CiphertextGuard:-}
+  TenantEncryption__Enabled: ${TenantEncryption__Enabled:-false}
+  TenantEncryption__KekFile: /run/secrets/tenant_kek
+  TenantEncryption__DekCacheTtl: ${TenantEncryption__DekCacheTtl:-}
+
+# Settings the api and the web UI must agree on (Billing:Mode is read by BOTH: the api gates features, the web shows the subscription page).
+x-billing-mode: &billing-mode
+  Billing__Mode: ${Billing__Mode:-Disabled}
+
+x-setup-env: &setup-env
+  Setup__Enabled: ${Setup__Enabled:-}
+  Setup__IgnorePersisted: ${Setup__IgnorePersisted:-}
+
+# Billing catalogue and Stripe settings: api only. Only the Price ids and Stripe settings are forwarded, never an empty value that would shadow a
+# shipped default (appsettings.json owns the train calendar, plans and licence rules). Packages are matched by position: 0 = business, 1 = premium.
+# The web UI never talks to Stripe. Secrets come from .env, never from this file.
+x-billing-api: &billing-api
+  Billing__BasePlan__PriceId: ${Billing__BasePlan__PriceId:-}
+  Billing__AddOns__0__PriceId: ${Billing__AddOns__0__PriceId:-}
+  Billing__Packages__0__PriceId: ${Billing__Packages__0__PriceId:-}
+  Billing__Packages__1__PriceId: ${Billing__Packages__1__PriceId:-}
+  Billing__Connectivity__PriceId: ${Billing__Connectivity__PriceId:-}
+  Billing__Stripe__SecretKey: ${Billing__Stripe__SecretKey:-}
+  Billing__Stripe__WebhookSecret: ${Billing__Stripe__WebhookSecret:-}
+  Billing__Stripe__SuccessUrl: ${Billing__Stripe__SuccessUrl:-}
+  Billing__Stripe__CancelUrl: ${Billing__Stripe__CancelUrl:-}
+  Billing__Stripe__PortalReturnUrl: ${Billing__Stripe__PortalReturnUrl:-}
+  Billing__Stripe__WebhookToleranceSeconds: ${Billing__Stripe__WebhookToleranceSeconds:-300}
+  Billing__Stripe__AutomaticTax: ${Billing__Stripe__AutomaticTax:-false}
+
+# Public sign-up (ADR 0022). The api only needs the mode and the invite list; the web owns accounts, links and providers.
+x-signup-shared: &signup-shared
+  Signup__Mode: ${Signup__Mode:-Closed}
+  Signup__AllowedEmails__0: ${Signup__AllowedEmails__0:-}
+  Signup__AllowedEmails__1: ${Signup__AllowedEmails__1:-}
+  Signup__AllowedEmailDomains__0: ${Signup__AllowedEmailDomains__0:-}
+  Signup__AllowedEmailDomains__1: ${Signup__AllowedEmailDomains__1:-}
+
+services:
+  # Idempotent role + database bootstrap. Runs before migrate; exits 0 when everything is in place.
+  db-init:
+    profiles: [full]
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    command: ["sh", "/init/init-db.sh"]
+    restart: "no"
+    user: postgres
+    networks: [backend]
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    mem_limit: 128m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    environment:
+      <<: *db-passwords-required
+      PGHOST: postgres
+      PGUSER: flowledger
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (openssl rand -hex 32)}
+      LEDGER_DB: ${FLOWLEDGER_LEDGER_DB:-flowledger}
+      DIRECTORY_DB: ${FLOWLEDGER_DIRECTORY_DB:-flowledger_directory}
+      IDENTITY_DB: ${FLOWLEDGER_IDENTITY_DB:-flowledger_identity}
+      # Existing install only: hand ownership of the ledger tables to flowledger_migrator (see the doc). Fresh stacks need nothing.
+      REASSIGN_LEDGER: ${FLOWLEDGER_REASSIGN_LEDGER:-false}
+    volumes:
+      - ./deploy/open-signup/init-db.sh:/init/init-db.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    networks: [identity]
+
+  migrate:
+    environment:
+      <<: [*data-env, *setup-env]
+      # --migrate swaps this in for ConnectionStrings:flowledger (ADR 0023 P3), so DDL and the RLS policies run as the table owner.
+      ConnectionStrings__flowledger-migrator: >-
+        Host=postgres;Port=5432;Database=${FLOWLEDGER_LEDGER_DB:-flowledger};Username=flowledger_migrator;Password=${FLOWLEDGER_MIGRATOR_PASSWORD:?Set FLOWLEDGER_MIGRATOR_PASSWORD in .env (openssl rand -hex 32)}
+    secrets: [directory_key, tenant_kek]
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+
+  api:
+    environment:
+      <<: [*data-env, *setup-env, *billing-mode, *billing-api, *signup-shared]
+    secrets: [directory_key, tenant_kek]
+
+  web:
+    environment:
+      <<: [*setup-env, *billing-mode, *signup-shared]
+      # Local accounts live in their own database and role; only the web UI connects to it.
+      ConnectionStrings__identity: >-
+        Host=postgres;Port=5432;Database=${FLOWLEDGER_IDENTITY_DB:-flowledger_identity};Username=flowledger_identity;Password=${FLOWLEDGER_IDENTITY_PASSWORD:?Set FLOWLEDGER_IDENTITY_PASSWORD in .env (openssl rand -hex 32)}
+      Signup__PublicBaseUrl: ${Signup__PublicBaseUrl:-}
+      Signup__BreachCheck: ${Signup__BreachCheck:-true}
+      Signup__Captcha__Provider: ${Signup__Captcha__Provider:-}
+      Signup__Captcha__SiteKey: ${Signup__Captcha__SiteKey:-}
+      Signup__Captcha__SecretKeyFile: /run/secrets/captcha_secret
+      Signup__Throttle__PerAddressPerHour: ${Signup__Throttle__PerAddressPerHour:-5}
+      Signup__Throttle__PerIpAddressPerHour: ${Signup__Throttle__PerIpAddressPerHour:-3}
+      Email__Smtp__Host: ${Email__Smtp__Host:-}
+      Email__Smtp__Port: ${Email__Smtp__Port:-587}
+      Email__Smtp__UserName: ${Email__Smtp__UserName:-}
+      Email__Smtp__PasswordFile: /run/secrets/smtp_password
+      Email__Smtp__FromAddress: ${Email__Smtp__FromAddress:-}
+      Email__Smtp__FromName: ${Email__Smtp__FromName:-FlowLedger}
+      Email__Smtp__StartTls: ${Email__Smtp__StartTls:-true}
+      Auth__External__Google__ClientId: ${Auth__External__Google__ClientId:-}
+      Auth__External__Google__ClientSecret: ${Auth__External__Google__ClientSecret:-}
+      Auth__External__Facebook__ClientId: ${Auth__External__Facebook__ClientId:-}
+      Auth__External__Facebook__ClientSecret: ${Auth__External__Facebook__ClientSecret:-}
+      Auth__External__Microsoft__ClientId: ${Auth__External__Microsoft__ClientId:-}
+      Auth__External__Microsoft__ClientSecret: ${Auth__External__Microsoft__ClientSecret:-}
+      Auth__External__Apple__ClientId: ${Auth__External__Apple__ClientId:-}
+      Auth__External__Apple__TeamId: ${Auth__External__Apple__TeamId:-}
+      Auth__External__Apple__KeyId: ${Auth__External__Apple__KeyId:-}
+      Auth__External__Apple__PrivateKey: ${Auth__External__Apple__PrivateKey:-}
+      Auth__External__X__ClientId: ${Auth__External__X__ClientId:-}
+      Auth__External__X__ClientSecret: ${Auth__External__X__ClientSecret:-}
+    # A dedicated, internal `identity` network joined only by postgres and web: the web UI reaches its identity database and nothing else
+    # on the backend (no redis, no ledger or directory credentials). It keeps `frontend` (api, outbound SMTP / OAuth / captcha).
+    networks: [identity]
+    secrets: [smtp_password, captcha_secret]
+
+  worker:
+    environment:
+      <<: [*data-env, *setup-env]
+    secrets: [directory_key, tenant_kek]
+
+networks:
+  identity:
+    internal: true
+
+# Mounted at /run/secrets/<name>. Create the files with deploy/open-signup/gen-secrets.sh (or by hand); never commit them.
+secrets:
+  directory_key:
+    file: ${FLOWLEDGER_SECRETS_DIR:-./secrets}/directory_key
+  tenant_kek:
+    file: ${FLOWLEDGER_SECRETS_DIR:-./secrets}/tenant_kek
+  smtp_password:
+    file: ${FLOWLEDGER_SECRETS_DIR:-./secrets}/smtp_password
+  captcha_secret:
+    file: ${FLOWLEDGER_SECRETS_DIR:-./secrets}/captcha_secret

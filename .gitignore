@@ -454,3 +454,6 @@ secrets.json
 
 # Personal data used for local runs (tax profile, return references). Never committed.
 /private/
+
+# Open-signup stack secret files (deploy/open-signup/gen-secrets.sh)
+/secrets/
