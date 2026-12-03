@@ -180,5 +180,5 @@ public sealed class DuplicateService(IDuplicateStore store, DuplicateOptions opt
     private static DuplicateSideDto Side(Transaction t) => new(
         t.Id, t.AccountId.Value, t.Description, t.MerchantName, t.Amount.Amount, t.Direction.ToString(), t.Status.ToString(),
         t.EffectiveDate, t.CategoryId?.Value, t.CategorySource.ToString(), t.Notes,
-        t.Fingerprint?.Value.StartsWith("pid:", StringComparison.Ordinal) == true);
+        t.Fingerprint?.IsProviderAnchored == true);
 }

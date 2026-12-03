@@ -98,7 +98,7 @@ internal static class DuplicateDetector
 
     private sealed record Candidate(Transaction A, Transaction B, double Score, bool High, int Days, string Reason);
 
-    private static bool HasProviderId(Transaction t) => t.Fingerprint?.Value.StartsWith("pid:", StringComparison.Ordinal) == true;
+    private static bool HasProviderId(Transaction t) => t.Fingerprint?.IsProviderAnchored == true;
 
     private static bool Protected(Transaction t) => t.Status is TransactionStatus.Matched or TransactionStatus.Reconciled || t.MatchedOccurrenceId is not null;
 

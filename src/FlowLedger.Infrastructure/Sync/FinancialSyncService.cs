@@ -39,6 +39,7 @@ internal sealed partial class FinancialSyncService : IFinancialSyncService
     private readonly bool _autoCreateAccounts;
     private readonly IProviderConnectionStore? _health;
     private readonly TimeProvider _clock;
+    private readonly FlowLedger.Application.Abstractions.IFingerprintProtector _fingerprints;
     private readonly SyncChangeSet _changed = new();   // rows this sync inserted or settled (#163)
 
     /// <summary>Per-tenant stored-transaction ceiling the provider path enforces; tests lower it.</summary>
@@ -59,8 +60,10 @@ internal sealed partial class FinancialSyncService : IFinancialSyncService
         IAccountConnectorLinkStore? links = null,
         IProviderAccountCatalog? catalog = null,
         IProviderConnectionStore? health = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        FlowLedger.Application.Abstractions.IFingerprintProtector? fingerprints = null)
     {
+        _fingerprints = fingerprints ?? FlowLedger.Application.Abstractions.FingerprintProtectorDefault.Current;
         _clock = clock ?? TimeProvider.System; // the composition root registers the clock; direct constructions (tests) default to the system one
         _health = health;
         _links = links;

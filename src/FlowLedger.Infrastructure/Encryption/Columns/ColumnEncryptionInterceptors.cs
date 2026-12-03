@@ -14,7 +14,7 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 /// its envelope; once the save finishes (or fails) the plaintext is put back on the entity and in its original-values snapshot, so
 /// callers and later change detection only ever see plaintext and a load-then-save with no edit issues no UPDATE.
 /// </summary>
-internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans) : SaveChangesInterceptor
+internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans, bool sealWrites = true) : SaveChangesInterceptor
 {
     private sealed record Swap(EntityEntry Entry, string Property, string Plain);
 
@@ -69,6 +69,11 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
 
         // An execution-strategy retry (or a failure path that skipped the hook) re-enters here still holding swapped values: put the plaintext back first.
         Restore(context, saved: false);
+        if (!sealWrites)
+        {
+            return; // rollback mode (ColumnEncryptionWrite=false): reads still open envelopes, new and edited rows store plaintext
+        }
+
         var swaps = new List<Swap>();
         foreach (var entry in context.ChangeTracker.Entries().ToList())
         {
@@ -263,10 +268,10 @@ internal sealed class EncryptedColumnQueryGuard : IQueryExpressionInterceptor
 /// <summary>The three interceptors of column encryption, built together so they share one plan cache.</summary>
 internal sealed class ColumnEncryptionInterceptors
 {
-    public ColumnEncryptionInterceptors(IEnvelopeCipher cipher, bool allowLegacyPlaintext)
+    public ColumnEncryptionInterceptors(IEnvelopeCipher cipher, bool allowLegacyPlaintext, bool sealWrites = true)
     {
         var plans = new EncryptionPlans();
-        Save = new ColumnEncryptionSaveInterceptor(cipher, plans);
+        Save = new ColumnEncryptionSaveInterceptor(cipher, plans, sealWrites);
         Materialize = new ColumnDecryptionMaterializationInterceptor(cipher, plans, allowLegacyPlaintext);
         Guard = new EncryptedColumnQueryGuard();
     }
