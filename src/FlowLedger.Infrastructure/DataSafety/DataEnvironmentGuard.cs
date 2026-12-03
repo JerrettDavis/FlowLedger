@@ -188,6 +188,7 @@ public static class DataEnvironmentExtensions
     {
         services.AddSingleton<DataEnvironmentState>();
         services.AddHostedService<DataEnvironmentGuardService>();
+        FlowLedger.Infrastructure.Encryption.ProtectionStateRegistration.AddProtectionStateGuard(services); // ADR 0023 P4: ciphertext behind a switched-off flag
         return services;
     }
 }

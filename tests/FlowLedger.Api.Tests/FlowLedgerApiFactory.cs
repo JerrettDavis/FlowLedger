@@ -56,6 +56,9 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     /// <summary>Set <c>FLOWLEDGER_TEST_COLUMN_ENCRYPTION=1</c> to run the whole Api suite with ADR 0023 column encryption on (KEK in config, directory store as the key store).</summary>
     public static bool ColumnEncryptionOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_COLUMN_ENCRYPTION") == "1";
 
+    /// <summary>Set <c>FLOWLEDGER_TEST_BLIND_FINGERPRINT=1</c> to run the whole Api suite with the blind (HMAC) transaction fingerprint on (same key setup as <see cref="ColumnEncryptionOn"/>).</summary>
+    public static bool BlindFingerprintOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_BLIND_FINGERPRINT") == "1";
+
     public static readonly Guid DemoTenantId = new("00000000-0000-0000-0000-000000000001");
 
     /// <summary>Connection string of the test container, for tests that must tweak rows directly (e.g. expire a link code).</summary>
@@ -67,13 +70,27 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     {
         await _postgres.StartAsync();
 
-        if (ColumnEncryptionOn)
+        if (ColumnEncryptionOn || BlindFingerprintOn)
         {
             // ADR 0023 P4 suite-wide switch: the real directory store (its own database on the same server) holds the tenant DEKs.
             await using var admin = new NpgsqlConnection(_postgres.GetConnectionString());
             await admin.OpenAsync();
             await using var create = new NpgsqlCommand("CREATE DATABASE flowledger_directory", admin);
             await create.ExecuteNonQueryAsync();
+
+            // Program reads these flags eagerly (AddInfrastructure(builder.Configuration)) before ConfigureAppConfiguration below is applied, so the
+            // in-memory values alone leave the features unregistered (the cipher is then missing and the suite silently runs with the flags off).
+            // Environment variables are in the builder from the start, so the same values are mirrored there.
+            // The column-encryption flag is deliberately not mirrored: with it really on, every extra host the Security tests start in this process
+            // builds its own interceptor singletons and EF's "more than twenty service providers" warning (an error under the test settings) fails
+            // 18 unrelated tests. Making that switch effective is a follow-up of #294's harness, not of the product; see the PR description.
+            foreach (var (key, value) in ProtectionSettings(new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = "flowledger_directory" }.ConnectionString))
+            {
+                if (key != "TenantProtection:ColumnEncryption")
+                {
+                    Environment.SetEnvironmentVariable(key.Replace(":", "__", StringComparison.Ordinal), value);
+                }
+            }
         }
 
         // Apply migrations using a standalone context with a NULL tenant context, so it
@@ -134,17 +151,9 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             // Supply the connection string early so AddInfrastructure's
             // GetConnectionString("flowledger") resolves to the test container,
             // plus the test API key and a disabled MX provider.
-            if (ColumnEncryptionOn)
+            if (ColumnEncryptionOn || BlindFingerprintOn)
             {
-                config.AddInMemoryCollection(new Dictionary<string, string?>
-                {
-                    ["TenantEncryption:Enabled"] = "true",
-                    ["TenantEncryption:Kek"] = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 31)).ToArray()),
-                    ["TenantProtection:Directory"] = "true",
-                    ["TenantProtection:DirectoryKey"] = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 61)).ToArray()),
-                    ["ConnectionStrings:directory"] = new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = "flowledger_directory" }.ConnectionString,
-                    ["TenantProtection:ColumnEncryption"] = "true",
-                });
+                config.AddInMemoryCollection(ProtectionSettings(new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = "flowledger_directory" }.ConnectionString));
             }
 
             config.AddInMemoryCollection(new Dictionary<string, string?>
@@ -158,6 +167,18 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             });
         });
     }
+
+    /// <summary>The ADR 0023 suite-wide switch settings: envelope cipher with a fixed KEK, the real directory store, and the feature flags under test.</summary>
+    private static Dictionary<string, string?> ProtectionSettings(string directoryConnectionString) => new()
+    {
+        ["TenantEncryption:Enabled"] = "true",
+        ["TenantEncryption:Kek"] = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 31)).ToArray()),
+        ["TenantProtection:Directory"] = "true",
+        ["TenantProtection:DirectoryKey"] = Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 61)).ToArray()),
+        ["ConnectionStrings:directory"] = directoryConnectionString,
+        ["TenantProtection:ColumnEncryption"] = ColumnEncryptionOn ? "true" : "false",
+        ["TenantProtection:BlindFingerprint"] = BlindFingerprintOn ? "true" : "false",
+    };
 
     private FlowLedgerDbContext CreateMigrationDbContext()
     {

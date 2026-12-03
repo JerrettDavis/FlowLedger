@@ -10,7 +10,35 @@ public sealed record TransactionFingerprint
 {
     public string Value { get; }
 
+    /// <summary>Stored form of a clear fingerprint that was keyed-hashed (ADR 0023 blind index): <c>b1:</c> + hex HMAC.</summary>
+    public const string BlindPrefix = "b1:";
+
+    /// <summary>Same, for a fingerprint anchored to a provider transaction id (the marker duplicate detection relies on).</summary>
+    public const string BlindProviderPrefix = "b1p:";
+
     private TransactionFingerprint(string value) => Value = value;
+
+    /// <summary>
+    /// Wraps a value read back from, or about to be written to, the database: either a clear fingerprint (<see cref="Create"/>) or its blind
+    /// form. No validation beyond non-blank; the producers compute it.
+    /// </summary>
+    public static TransactionFingerprint FromStored(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            throw new Exceptions.EmptyStringException(nameof(value));
+        }
+
+        return new TransactionFingerprint(value);
+    }
+
+    /// <summary>True when the fingerprint is anchored to a provider/bank transaction id (clear <c>pid:</c> or its blind form), not to the description.</summary>
+    public bool IsProviderAnchored =>
+        Value.StartsWith("pid:", StringComparison.Ordinal) || Value.StartsWith(BlindProviderPrefix, StringComparison.Ordinal);
+
+    /// <summary>True when the stored value is a blind-index hash rather than the clear text.</summary>
+    public bool IsBlind =>
+        Value.StartsWith(BlindPrefix, StringComparison.Ordinal) || Value.StartsWith(BlindProviderPrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// Creates a fingerprint. When <paramref name="providerTransactionId"/> is supplied it
