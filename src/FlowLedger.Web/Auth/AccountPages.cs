@@ -1,0 +1,140 @@
+using System.Net;
+using System.Text;
+using FlowLedger.Identity;
+
+namespace FlowLedger.Web.Auth;
+
+/// <summary>
+/// The sign-in, register and password pages as plain server-rendered HTML. They are deliberately outside the Blazor app: the app's router renders
+/// interactive, and a page that sets the auth cookie must be a normal request. Every dynamic value is HTML-encoded; there is no inline script.
+/// </summary>
+internal static class AccountPages
+{
+    internal sealed record PageModel(string AntiforgeryField, string AntiforgeryToken);
+
+    private const string Css =
+        "body{margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6f8;color:#1b1f23;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}" +
+        "main{width:min(24rem,92vw);background:#fff;border:1px solid #d8dee4;border-radius:12px;padding:1.75rem;box-shadow:0 1px 3px rgba(0,0,0,.08)}" +
+        "h1{font-size:1.4rem;margin:0 0 1rem}label{display:block;font-weight:600;margin:.75rem 0 .25rem}" +
+        "input[type=email],input[type=password],input[type=text]{width:100%;box-sizing:border-box;padding:.6rem .7rem;border:1px solid #8c959f;border-radius:8px;font:inherit}" +
+        "button,.btn{display:block;width:100%;box-sizing:border-box;margin-top:1rem;padding:.65rem;border:0;border-radius:8px;background:#0b5fff;color:#fff;font:inherit;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}" +
+        ".btn.alt{background:#fff;color:#1b1f23;border:1px solid #8c959f}.msg{margin:.5rem 0;padding:.6rem .8rem;border-radius:8px}" +
+        ".err{background:#ffebe9;color:#82071e}.ok{background:#dafbe1;color:#116329}.sep{margin:1.25rem 0 0;text-align:center;color:#57606a;font-size:.9rem}" +
+        "p.links{margin:1rem 0 0;font-size:.9rem;display:flex;justify-content:space-between}a{color:#0b5fff}" +
+        "@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}main{background:#161b22;border-color:#30363d}input{background:#0d1117;color:#e6edf3;border-color:#6e7681}" +
+        ".btn.alt{background:#161b22;color:#e6edf3;border-color:#6e7681}.err{background:#4c1d1d;color:#ffb3ad}.ok{background:#14351f;color:#9be9a8}a{color:#79b8ff}}";
+
+    private static string E(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
+
+    private static string Page(string title, string body) =>
+        "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
+        $"<meta name=\"robots\" content=\"noindex\"><title>{E(title)} - FlowLedger</title><style>{Css}</style></head><body><main><h1>{E(title)}</h1>{body}</main></body></html>";
+
+    private static string Messages(IEnumerable<string>? errors, string? notice)
+    {
+        var sb = new StringBuilder();
+        foreach (var error in errors ?? [])
+        {
+            sb.Append("<div class=\"msg err\" role=\"alert\">").Append(E(error)).Append("</div>");
+        }
+
+        if (!string.IsNullOrEmpty(notice))
+        {
+            sb.Append("<div class=\"msg ok\" role=\"status\">").Append(E(notice)).Append("</div>");
+        }
+
+        return sb.ToString();
+    }
+
+    private static string Hidden(PageModel m) =>
+        $"<input type=\"hidden\" name=\"{E(m.AntiforgeryField)}\" value=\"{E(m.AntiforgeryToken)}\">";
+
+    private static string ReturnField(string returnUrl) =>
+        $"<input type=\"hidden\" name=\"returnUrl\" value=\"{E(returnUrl)}\">";
+
+    public static string Login(PageModel m, string returnUrl, string? email, IEnumerable<string>? errors, string? notice,
+        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen)
+    {
+        var q = Uri.EscapeDataString(returnUrl);
+        var sb = new StringBuilder(Messages(errors, notice));
+        sb.Append("<form method=\"post\" action=\"/auth/local/login\">").Append(Hidden(m)).Append(ReturnField(returnUrl));
+        sb.Append("<label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"username\" required maxlength=\"254\" value=\"").Append(E(email)).Append("\">");
+        sb.Append("<label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required maxlength=\"256\">");
+        sb.Append("<button type=\"submit\">Sign in</button></form>");
+        sb.Append("<p class=\"links\"><a href=\"/auth/forgot-password\">Forgot password?</a>");
+        if (registrationOpen)
+        {
+            sb.Append("<a href=\"/auth/register?returnUrl=").Append(q).Append("\">Create an account</a>");
+        }
+
+        sb.Append("</p>");
+        if (providers.Count > 0 || showOidc)
+        {
+            sb.Append("<p class=\"sep\">or continue with</p>");
+            foreach (var p in providers)
+            {
+                sb.Append("<a class=\"btn alt\" href=\"/auth/external/").Append(E(p.Scheme)).Append("?returnUrl=").Append(q).Append("\">").Append(E(p.DisplayName)).Append("</a>");
+            }
+
+            if (showOidc)
+            {
+                sb.Append("<a class=\"btn alt\" href=\"/auth/oidc?returnUrl=").Append(q).Append("\">Organisation sign-in</a>");
+            }
+        }
+
+        return Page("Sign in", sb.ToString());
+    }
+
+    public static string Register(PageModel m, string returnUrl, string? email, string? displayName, IEnumerable<string>? errors)
+    {
+        var sb = new StringBuilder(Messages(errors, null));
+        sb.Append("<form method=\"post\" action=\"/auth/register\">").Append(Hidden(m)).Append(ReturnField(returnUrl));
+        sb.Append("<label for=\"displayName\">Name (optional)</label><input id=\"displayName\" name=\"displayName\" type=\"text\" autocomplete=\"name\" maxlength=\"")
+            .Append(LocalAccountService.MaxDisplayNameLength).Append("\" value=\"").Append(E(displayName)).Append("\">");
+        sb.Append("<label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required maxlength=\"254\" value=\"").Append(E(email)).Append("\">");
+        sb.Append("<p>We will email you a link to confirm the address. You choose your password after opening it.</p>");
+        sb.Append("<button type=\"submit\">Send confirmation link</button></form>");
+        sb.Append("<p class=\"links\"><a href=\"/auth/login?returnUrl=").Append(Uri.EscapeDataString(returnUrl)).Append("\">Already have an account?</a></p>");
+        return Page("Create your account", sb.ToString());
+    }
+
+    /// <summary>The page the confirmation link opens: proof of mailbox control has been given, now the password is chosen.</summary>
+    public static string ChoosePassword(PageModel m, Guid userId, string token, IEnumerable<string>? errors)
+    {
+        var sb = new StringBuilder(Messages(errors, null));
+        sb.Append("<form method=\"post\" action=\"/auth/confirm-email\">").Append(Hidden(m));
+        sb.Append("<input type=\"hidden\" name=\"uid\" value=\"").Append(userId.ToString("D")).Append("\"><input type=\"hidden\" name=\"token\" value=\"").Append(E(token)).Append("\">");
+        sb.Append("<label for=\"password\">Choose a password (at least 10 characters)</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"10\" maxlength=\"256\">");
+        sb.Append("<button type=\"submit\">Confirm email and create account</button></form>");
+        return Page("Almost done", sb.ToString());
+    }
+
+    public static string ForgotPassword(PageModel m, string? notice)
+    {
+        var sb = new StringBuilder(Messages(null, notice));
+        sb.Append("<form method=\"post\" action=\"/auth/forgot-password\">").Append(Hidden(m));
+        sb.Append("<label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required maxlength=\"254\">");
+        sb.Append("<button type=\"submit\">Send reset link</button></form>");
+        sb.Append("<p class=\"links\"><a href=\"/auth/login\">Back to sign in</a></p>");
+        return Page("Reset your password", sb.ToString());
+    }
+
+    public static string ResetPassword(PageModel m, Guid userId, string token, IEnumerable<string>? errors)
+    {
+        var sb = new StringBuilder(Messages(errors, null));
+        sb.Append("<form method=\"post\" action=\"/auth/reset-password\">").Append(Hidden(m));
+        sb.Append("<input type=\"hidden\" name=\"uid\" value=\"").Append(userId.ToString("D")).Append("\"><input type=\"hidden\" name=\"token\" value=\"").Append(E(token)).Append("\">");
+        sb.Append("<label for=\"password\">New password (at least 10 characters)</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"10\" maxlength=\"256\">");
+        sb.Append("<button type=\"submit\">Set new password</button></form>");
+        return Page("Choose a new password", sb.ToString());
+    }
+
+    /// <summary>A terminal message with a link onward (confirmation result, "check your email", password changed).</summary>
+    public static string Message(string title, string text, bool success, string linkText, string linkHref)
+    {
+        var cls = success ? "ok" : "err";
+        var role = success ? "status" : "alert";
+        return Page(title,
+            $"<div class=\"msg {cls}\" role=\"{role}\">{E(text)}</div><a class=\"btn\" href=\"{E(linkHref)}\">{E(linkText)}</a>");
+    }
+}

@@ -28,7 +28,7 @@ AuthSetup.ConfigureDataProtection(builder.Services, oidc, builder.Environment, b
 // ── Razor + Blazor ──────────────────────────────────────────────────────────
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
-if (oidc.Enabled)
+if (oidc.SignInEnabled)
 {
     // #159: re-check the login -> tenant mapping inside open circuits too (the cookie validator only sees HTTP requests). Registered after
     // AddInteractiveServerComponents so it replaces the default ServerAuthenticationStateProvider.
@@ -94,8 +94,13 @@ app.UseStatusCodePagesWithReExecute("/status/{0}", createScopeForStatusCodePages
 app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
+if (oidc.SignupEnabled)
+{
+    app.UseRateLimiter(); // ADR 0022: per-IP limit on register / login / forgot / reset (policy "fl-account")
+}
+
 app.UseAntiforgery();
-if (!oidc.Enabled)
+if (!oidc.SignInEnabled)
 {
     StartupLog.OidcNotConfigured(app.Logger);
 }
@@ -111,7 +116,7 @@ app.MapDefaultEndpoints();
 app.MapStaticAssets();
 var razor = app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
-if (oidc.Enabled)
+if (oidc.SignInEnabled)
 {
     razor.RequireAuthorization();
 }

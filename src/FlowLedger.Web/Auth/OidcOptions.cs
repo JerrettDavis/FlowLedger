@@ -77,4 +77,32 @@ public sealed class OidcOptions
     }
 
     public bool Enabled => !string.IsNullOrWhiteSpace(Authority) && !string.IsNullOrWhiteSpace(ClientId);
+
+    /// <summary>
+    /// Hosts (without port) on which the OIDC provider (for example Authentik) is offered on the FlowLedger login page, e.g. the LAN-only domain. Empty means
+    /// every host, which preserves today's behaviour. Only matters when FlowLedger's own sign-up is on (<see cref="LocalSignupMode"/> is not Closed); otherwise the
+    /// default challenge goes straight to the provider as before.
+    /// </summary>
+    public string[] ShowOnHosts { get; set; } = [];
+
+    /// <summary>Effective <c>Signup:Mode</c> (ADR 0022), filled in by <see cref="AuthSetup.AddFlowLedgerAuth"/>. Closed (the default) changes nothing.</summary>
+    public FlowLedger.ServiceDefaults.PublicSignupMode LocalSignupMode { get; set; } = FlowLedger.ServiceDefaults.PublicSignupMode.Closed;
+
+    /// <summary>True when FlowLedger's own login page, local accounts and social providers are on.</summary>
+    public bool SignupEnabled => LocalSignupMode != FlowLedger.ServiceDefaults.PublicSignupMode.Closed;
+
+    /// <summary>True when users sign in at all (the OIDC provider, FlowLedger's own sign-up, or both). Replaces <see cref="Enabled"/> wherever the question is "is this app multi-user".</summary>
+    public bool SignInEnabled => Enabled || SignupEnabled;
+
+    /// <summary>Whether the OIDC provider is offered for a request to <paramref name="host"/> (empty <see cref="ShowOnHosts"/> = always).</summary>
+    public bool ShowsOidcOn(string? host)
+    {
+        if (!Enabled)
+        {
+            return false;
+        }
+
+        var listed = ShowOnHosts.Where(h => !string.IsNullOrWhiteSpace(h)).Select(h => h.Trim()).ToList();
+        return listed.Count == 0 || (!string.IsNullOrWhiteSpace(host) && listed.Contains(host.Trim(), StringComparer.OrdinalIgnoreCase));
+    }
 }

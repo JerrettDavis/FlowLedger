@@ -18,11 +18,14 @@ public sealed class TenantRevalidatingAuthenticationStateProvider(
     protected override async Task<bool> ValidateAuthenticationStateAsync(AuthenticationState authenticationState, CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        return await IsStillValidAsync(
+        var stillMapped = await IsStillValidAsync(
             authenticationState.User,
             (tenant, ct) => TenantMappingValidator.ListUserIdsAsync(scope.ServiceProvider, tenant, ct),
             cancellationToken,
             oidc.SessionAbsoluteMaxDays);
+
+        // ADR 0022: a local session also ends when its account's security stamp changed (password reset), even in a circuit that stays open.
+        return stillMapped && await SessionClaims.IsLocalSessionCurrentAsync(authenticationState.User, scope.ServiceProvider);
     }
 
     /// <summary>The decision, separated from the circuit plumbing so it can be tested: false only on a definite mismatch.</summary>

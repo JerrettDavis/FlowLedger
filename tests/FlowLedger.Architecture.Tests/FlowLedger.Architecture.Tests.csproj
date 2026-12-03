@@ -30,6 +30,7 @@
     <ProjectReference Include="..\..\src\FlowLedger.Integrations.Mx\FlowLedger.Integrations.Mx.csproj" />
     <ProjectReference Include="..\..\src\FlowLedger.Integrations.Quiltt\FlowLedger.Integrations.Quiltt.csproj" />
     <ProjectReference Include="..\..\src\FlowLedger.Integrations.SimpleFin\FlowLedger.Integrations.SimpleFin.csproj" />
+    <ProjectReference Include="..\..\src\FlowLedger.Identity\FlowLedger.Identity.csproj" />
     <ProjectReference Include="..\..\src\FlowLedger.Worker\FlowLedger.Worker.csproj" />
     <ProjectReference Include="..\..\src\FlowLedger.Api\FlowLedger.Api.csproj" />
     <ProjectReference Include="..\..\src\FlowLedger.Web\FlowLedger.Web.csproj" />
