@@ -67,6 +67,20 @@ public sealed class DestructiveMigrationGuardTests
     }
 
     [Fact]
+    public void Widening_a_varchar_with_its_column_type_changing_is_safe_but_narrowing_or_retyping_is_not()
+    {
+        static AlterColumnOperation Alter(string oldType, int oldMax, string newType, int newMax) => new()
+        {
+            Table = "T", Name = "Name", ClrType = typeof(string), MaxLength = newMax, ColumnType = newType,
+            OldColumn = new AddColumnOperation { ClrType = typeof(string), MaxLength = oldMax, ColumnType = oldType },
+        };
+
+        DestructiveMigrationGuard.Describe([Alter("character varying(200)", 200, "character varying(864)", 864)]).Should().BeEmpty();
+        DestructiveMigrationGuard.Describe([Alter("character varying(864)", 864, "character varying(200)", 200)]).Should().ContainSingle();
+        DestructiveMigrationGuard.Describe([Alter("character varying(200)", 200, "text", 200)]).Should().ContainSingle();
+    }
+
+    [Fact]
     public void Allow_flag_or_per_migration_confirmation_permits_destructive_migrations()
     {
         IConfiguration Cfg(params (string, string)[] kv) =>

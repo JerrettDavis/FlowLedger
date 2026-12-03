@@ -363,6 +363,56 @@ public sealed class ColumnEncryptionIntegrationTests : IAsyncLifetime
         (await db.Accounts.Where(a => a.Institution == "x").ToListAsync()).Should().BeEmpty();
     }
 
+    // ── export ────────────────────────────────────────────────────────────────
+
+    [DockerFact]
+    public async Task Tenant_export_opens_encrypted_columns_but_a_full_snapshot_stays_ciphertext()
+    {
+        var rig = new ColumnEncryptionRig(false);
+        var tenant = TestTenantContext.New();
+        var other = TestTenantContext.New();
+        const string Tricky = "Savings, \"main\"\nline two";
+        await using (var db = Ctx(null, rig))
+        {
+            db.Accounts.AddRange(NewAccount(tenant, Tricky), NewAccount(other, "Someone else"));
+            db.SheetBills.Add(new SheetBillRecord { Id = Guid.NewGuid(), TenantId = tenant.TenantId, Name = "Bill", Payer = null, Service = "", CreatedAt = DateTimeOffset.UtcNow });
+            await db.SaveChangesAsync();
+        }
+
+        var work = Path.Combine(Path.GetTempPath(), "fl-colenc-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var decryptor = new ColumnExportDecryptor(rig.Cipher);
+            var scoped = await FlowLedger.Infrastructure.DataSafety.SnapshotImport.ExportScopedZipAsync(_fixture.ConnectionString, Path.Combine(work, "a"), tenant.TenantId, decryptor);
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(scoped))
+            {
+                var accounts = new StreamReader(zip.GetEntry("accounts.csv")!.Open()).ReadToEnd();
+                accounts.Should().Contain("\"Savings, \"\"main\"\"\nline two\"").And.NotContain("e1:").And.NotContain("Someone else");
+                var bills = new StreamReader(zip.GetEntry("sheet_bills.csv")!.Open()).ReadToEnd();
+                bills.Should().Contain("Bill").And.NotContain("e1:");
+            }
+
+            var withoutDecryptor = await FlowLedger.Infrastructure.DataSafety.SnapshotImport.ExportScopedZipAsync(_fixture.ConnectionString, Path.Combine(work, "b"), tenant.TenantId, null);
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(withoutDecryptor))
+            {
+                new StreamReader(zip.GetEntry("accounts.csv")!.Open()).ReadToEnd().Should().Contain("e1:1:").And.NotContain("Savings");
+            }
+
+            var full = await FlowLedger.Infrastructure.DataSafety.SnapshotImport.ExportScopedZipAsync(_fixture.ConnectionString, Path.Combine(work, "c"), null, decryptor);
+            using (var zip = System.IO.Compression.ZipFile.OpenRead(full))
+            {
+                new StreamReader(zip.GetEntry("accounts.csv")!.Open()).ReadToEnd().Should().Contain("e1:1:", "a whole-database snapshot is never decrypted").And.NotContain("Someone else");
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(work))
+            {
+                Directory.Delete(work, recursive: true);
+            }
+        }
+    }
+
     // ── backfill / verify ────────────────────────────────────────────────────
 
     private ColumnEncryptionBackfill NewBackfill(ColumnEncryptionRig rig, IAuditLog? audit = null) =>

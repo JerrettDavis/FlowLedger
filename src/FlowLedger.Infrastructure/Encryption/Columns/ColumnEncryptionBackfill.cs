@@ -1,6 +1,7 @@
 using FlowLedger.Infrastructure.HostStores;
 using FlowLedger.Infrastructure.Persistence.Rls;
 using FlowLedger.SharedKernel.Encryption;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace FlowLedger.Infrastructure.Encryption.Columns;
@@ -29,8 +30,9 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
     public const int DefaultBatchSize = 500;
     public const int DefaultSampleSize = 50;
 
-    private const string TenantColumn = "tenant_id";
-    private const string KeyColumn = "id";
+    /// <summary>DI factory: the shared data source, the envelope cipher and (when registered) the audit log.</summary>
+    public static ColumnEncryptionBackfill Create(IServiceProvider services) => new(
+        services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<IEnvelopeCipher>(), services.GetService<IAuditLog>(), services.GetRequiredService<TimeProvider>());
 
     public async Task<IReadOnlyList<ColumnProgress>> RunAsync(bool dryRun, int batchSize = DefaultBatchSize, Guid? onlyTenant = null, CancellationToken ct = default)
     {
@@ -65,9 +67,9 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         {
             var page = new List<(Guid Tenant, Guid Key, string Value)>();
             await using (var read = new NpgsqlCommand(
-                $"SELECT {TenantColumn}, {KeyColumn}, \"{c.Column}\" FROM \"{c.Table}\" " +
-                $"WHERE \"{c.Column}\" IS NOT NULL AND \"{c.Column}\" NOT LIKE 'e1:%' AND ({TenantColumn}, {KeyColumn}) > (@t, @k) " +
-                $"AND (@only IS NULL OR {TenantColumn} = @only) ORDER BY {TenantColumn}, {KeyColumn} LIMIT @n", conn))
+                $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" " +
+                $"WHERE \"{c.Column}\" IS NOT NULL AND \"{c.Column}\" NOT LIKE 'e1:%' AND (tenant_id, id) > (@t, @k) " +
+                $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, id LIMIT @n", conn))
             {
                 read.Parameters.AddWithValue("t", lastTenant);
                 read.Parameters.AddWithValue("k", lastKey);
@@ -93,7 +95,7 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
                 {
                     var sealedValue = cipher.Encrypt(plain, new EncryptionContext(tenant, c.Table, c.Column, key.ToString("D")));
                     await using var update = new NpgsqlCommand(
-                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE {TenantColumn} = @t AND {KeyColumn} = @k AND \"{c.Column}\" = @old", conn);
+                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND id = @k AND \"{c.Column}\" = @old", conn);
                     update.Parameters.AddWithValue("new", sealedValue);
                     update.Parameters.AddWithValue("t", tenant);
                     update.Parameters.AddWithValue("k", key);
@@ -127,7 +129,7 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         long plaintext, envelopes;
         await using (var count = new NpgsqlCommand(
             $"SELECT count(*) FILTER (WHERE \"{c.Column}\" NOT LIKE 'e1:%'), count(*) FILTER (WHERE \"{c.Column}\" LIKE 'e1:%') " +
-            $"FROM \"{c.Table}\" WHERE \"{c.Column}\" IS NOT NULL AND (@only IS NULL OR {TenantColumn} = @only)", conn))
+            $"FROM \"{c.Table}\" WHERE \"{c.Column}\" IS NOT NULL AND (@only IS NULL OR tenant_id = @only)", conn))
         {
             count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
             await using var reader = await count.ExecuteReaderAsync(ct);
@@ -137,8 +139,8 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
 
         long sampled = 0, failed = 0;
         await using var sample = new NpgsqlCommand(
-            $"SELECT {TenantColumn}, {KeyColumn}, \"{c.Column}\" FROM \"{c.Table}\" WHERE \"{c.Column}\" LIKE 'e1:%' " +
-            $"AND (@only IS NULL OR {TenantColumn} = @only) ORDER BY random() LIMIT @n", conn);
+            $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" WHERE \"{c.Column}\" LIKE 'e1:%' " +
+            $"AND (@only IS NULL OR tenant_id = @only) ORDER BY random() LIMIT @n", conn);
         sample.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
         sample.Parameters.AddWithValue("n", sampleSize);
         var rows = new List<(Guid Tenant, Guid Key, string Value)>();

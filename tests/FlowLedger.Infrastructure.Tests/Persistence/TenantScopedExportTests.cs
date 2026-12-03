@@ -46,7 +46,10 @@ public sealed class TenantScopedExportTests(IntegrationTestFixture fixture) : IA
         await SeedAsync(a, "Alpha account", "Alpha merchant");
         await SeedAsync(b, "Bravo account", "Bravo merchant");
 
-        var zip = await SnapshotImport.ExportZipAsync(fixture.ConnectionString, _root, tenantId: a.TenantId);
+        // With column encryption on (suite-wide switch) the export opens the encrypted columns, so it still reads as plaintext.
+        var rig = ColumnEncryptionRig.FromEnvironment();
+        var zip = await SnapshotImport.ExportScopedZipAsync(
+            fixture.ConnectionString, _root, a.TenantId, rig is null ? null : new FlowLedger.Infrastructure.Encryption.Columns.ColumnExportDecryptor(rig.Cipher));
 
         using var archive = ZipFile.OpenRead(zip);
         string Read(string name) => new StreamReader(archive.GetEntry(name)!.Open()).ReadToEnd();

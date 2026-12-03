@@ -41,8 +41,8 @@ internal static class ColumnEncryptionRegistration
 
         services.AddSingleton(settings);
         services.AddSingleton(sp => new ColumnEncryptionInterceptors(sp.GetRequiredService<IEnvelopeCipher>(), settings.AllowLegacyPlaintext));
-        services.AddSingleton(sp => new ColumnEncryptionBackfill(
-            sp.GetRequiredService<Npgsql.NpgsqlDataSource>(), sp.GetRequiredService<IEnvelopeCipher>(), sp.GetService<FlowLedger.Infrastructure.HostStores.IAuditLog>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton(sp => new ColumnExportDecryptor(sp.GetRequiredService<IEnvelopeCipher>()));
+        services.AddSingleton(ColumnEncryptionBackfill.Create);
         return services;
     }
 

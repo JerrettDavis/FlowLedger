@@ -15,9 +15,14 @@ public static class SnapshotImport
     private static readonly string[] NotImported = ["__EFMigrationsHistory", "system_settings"];
 
     /// <param name="tenantId">Null exports every tenant (disaster recovery); a tenant id exports only that tenant's rows (#139).</param>
-    public static async Task<string> ExportZipAsync(string connectionString, string workDir, CancellationToken ct = default, Guid? tenantId = null)
+    public static Task<string> ExportZipAsync(string connectionString, string workDir, CancellationToken ct = default, Guid? tenantId = null)
+        => ExportScopedZipAsync(connectionString, workDir, tenantId, decryptor: null, ct);
+
+    /// <summary>Same as <see cref="ExportZipAsync"/>, and with a decryptor a tenant export carries the encrypted columns as plaintext (ADR 0023 P4).</summary>
+    internal static async Task<string> ExportScopedZipAsync(
+        string connectionString, string workDir, Guid? tenantId, FlowLedger.Infrastructure.Encryption.Columns.ColumnExportDecryptor? decryptor, CancellationToken ct = default)
     {
-        var (dir, _) = await new DatabaseSnapshotService(connectionString).CreateAsync(workDir, "export", tenantId is null ? "export" : "export-tenant", ct, tenantId);
+        var (dir, _) = await new DatabaseSnapshotService(connectionString).CreateAsync(workDir, "export", tenantId is null ? "export" : "export-tenant", ct, tenantId, decryptor);
         var zip = dir + ".zip";
         ZipFile.CreateFromDirectory(dir, zip, CompressionLevel.Optimal, includeBaseDirectory: false);
         Directory.Delete(dir, recursive: true); // only the zip remains; no loose unencrypted CSV copy is left behind

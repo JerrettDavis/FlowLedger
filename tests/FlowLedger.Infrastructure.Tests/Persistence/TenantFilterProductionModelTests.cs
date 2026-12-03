@@ -42,7 +42,7 @@ public sealed class TenantFilterProductionModelTests : IAsyncLifetime
         }
 
         await using var asB = _fixture.CreateProductionStyleContext(b);
-        var names = await asB.Accounts.Select(x => x.Name).ToListAsync();
+        var names = (await asB.Accounts.ToListAsync()).Select(x => x.Name).ToList(); // materialized: the name may be an encrypted column (ADR 0023 P4)
         Assert.Equal(["B-acct"], names);
     }
 

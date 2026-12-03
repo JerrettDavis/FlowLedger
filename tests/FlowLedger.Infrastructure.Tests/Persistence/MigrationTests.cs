@@ -93,6 +93,8 @@ public sealed class MigrationTests : IAsyncLifetime
         {
             // Snapshot-only: maps accounts.RowVersion onto Postgres' xmin system column, so Up and Down have nothing to change (#157).
             "20261126184928_AccountOptimisticConcurrency",
+            // ADR 0023 P4: only widens varchar columns so sealed values fit. Narrowing them back could truncate or reject sealed values, and a wider column is harmless.
+            "20261203014441_WidenEncryptedColumns",
             // Same again for transactions, recurring flows, categories, budgets and savings goals (#157).
             "20261126224716_RowVersionOnTransactionsFlowsCategoriesBudgetsGoals",
         };
