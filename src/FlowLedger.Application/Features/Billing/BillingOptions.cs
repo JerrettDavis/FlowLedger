@@ -35,6 +35,12 @@ internal sealed class BillingOptions
 
     public PlanOptions BasePlan { get; set; } = new();
 
+    /// <summary>
+    /// Sellable packages beyond the base plan (premium, business, ...). Which ambiguous reading each one takes (does it replace the base plan or
+    /// stack on it, does it include connectivity or add-ons) is configuration, so the catalogue stays transparent and tweakable (ADR 0024 addendum, #309).
+    /// </summary>
+    public List<PackageOptions> Packages { get; set; } = [];
+
     /// <summary>The Stripe account the adapter talks to (ADR 0024 B2). Required only when <see cref="Mode"/> is Enabled; never has a default.</summary>
     public StripeBillingOptions Stripe { get; set; } = new();
 
@@ -70,6 +76,37 @@ internal sealed class PlanOptions
 
     /// <summary>The processor's recurring Price id for this plan (Stripe <c>price_...</c>). Configuration, never a code constant.</summary>
     public string? PriceId { get; set; }
+
+    /// <summary>The feature keys (see <see cref="FeatureCatalogue"/>) a holder of this plan has. Plan membership is configuration, not code.</summary>
+    public List<string> Features { get; set; } = [];
+}
+
+/// <summary>
+/// A sellable bundle priced by its own Stripe Price. <see cref="Standalone"/> says whether it is bought instead of the base plan (true) or on
+/// top of it (false: checkout adds the base plan line too). Everything it grants is listed, so nothing is implied by its name.
+/// </summary>
+internal sealed class PackageOptions
+{
+    public string? Id { get; set; }
+
+    public string? Name { get; set; }
+
+    public decimal MonthlyPrice { get; set; }
+
+    /// <summary>The processor's recurring Price id for this package.</summary>
+    public string? PriceId { get; set; }
+
+    /// <summary>True: sold without the base plan (it replaces it). False: it extends the base plan, and checkout also bills the base plan.</summary>
+    public bool Standalone { get; set; }
+
+    /// <summary>True when holding this package also grants provider connectivity (bank sync), so no connectivity line is needed.</summary>
+    public bool IncludesConnectivity { get; set; }
+
+    /// <summary>Feature keys this package grants.</summary>
+    public List<string> Features { get; set; } = [];
+
+    /// <summary>Ids of <see cref="BillingOptions.AddOns"/> entries this package includes without a separate charge.</summary>
+    public List<string> IncludesAddOns { get; set; } = [];
 }
 
 internal sealed class AddOnOptions
@@ -82,6 +119,9 @@ internal sealed class AddOnOptions
 
     /// <summary>The processor's recurring Price id for this add-on.</summary>
     public string? PriceId { get; set; }
+
+    /// <summary>Feature keys this add-on grants.</summary>
+    public List<string> Features { get; set; } = [];
 }
 
 internal sealed class ConnectivityBillingOptions
@@ -92,7 +132,13 @@ internal sealed class ConnectivityBillingOptions
     /// <summary>True when the connectivity charge is part of the base plan price rather than a separate line item.</summary>
     public bool Included { get; set; }
 
-    /// <summary>The processor's recurring Price id for the connectivity line item; required when <see cref="Included"/> is false.</summary>
+    /// <summary>
+    /// True when connectivity can also be bought without the base plan (a standalone connectivity subscription). The Price id below is that SKU, so it is
+    /// required whenever this is true or <see cref="Included"/> is false.
+    /// </summary>
+    public bool Standalone { get; set; }
+
+    /// <summary>The processor's recurring Price id for the connectivity line item; required when <see cref="Included"/> is false or <see cref="Standalone"/> is true.</summary>
     public string? PriceId { get; set; }
 }
 
@@ -121,6 +167,12 @@ internal sealed class StripeBillingOptions
 
     /// <summary>How far a webhook timestamp may be from now before the delivery is refused as a replay.</summary>
     public int WebhookToleranceSeconds { get; set; } = DefaultWebhookToleranceSeconds;
+
+    /// <summary>
+    /// Turns on Stripe Tax for Checkout (<c>automatic_tax</c>). Off by default. When on, Checkout also collects the billing address and saves it to the
+    /// existing customer so tax can be computed. Needs a Stripe Tax registration and origin address in the Stripe account (operator item).
+    /// </summary>
+    public bool AutomaticTax { get; set; }
 
     /// <summary>Hides both secrets so an options dump or a stray <c>ToString</c> in a log line cannot leak them.</summary>
     public override string ToString() => "StripeBillingOptions { secrets redacted }";

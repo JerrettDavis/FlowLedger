@@ -67,8 +67,9 @@ internal static class BillingRegistration
         {
             // The options bound at startup do not include what the operator saved since: judge the configuration the API will have after a restart.
             var ids = Enumerable.Range(0, 32).Select(i => configuration[$"Billing:AddOns:{i}:Id"]).TakeWhile(id => id is not null).ToList();
+            var packageIds = Enumerable.Range(0, 32).Select(i => configuration[$"Billing:Packages:{i}:Id"]).TakeWhile(id => id is not null).ToList();
             var overlay = pending.Where(kv => kv.Key != SetupRegistry.AddOnPricesKey).ToList();
-            overlay.AddRange(SetupAddOnPrices.Expand(ids, pending.GetValueOrDefault(SetupRegistry.AddOnPricesKey)));
+            overlay.AddRange(SetupAddOnPrices.Expand(ids, pending.GetValueOrDefault(SetupRegistry.AddOnPricesKey), packageIds));
             var effective = new ConfigurationBuilder().AddConfiguration(configuration).AddInMemoryCollection(overlay).Build();
             if (effective.GetSection(BillingOptions.SectionName).Get<BillingOptions>() is not { } bound)
             {

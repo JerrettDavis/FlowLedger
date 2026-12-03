@@ -67,6 +67,12 @@ internal sealed class DirectorySubscriptionRecord
     public string Status { get; set; } = "incomplete";
     public string[] AddOnIds { get; set; } = [];
     public bool Connectivity { get; set; }
+
+    /// <summary>True when the base plan is a line of this subscription. A connectivity-only, package-only or add-on-only subscription is paid time without it.</summary>
+    public bool HasBasePlan { get; set; } = true;
+
+    /// <summary>The configured <c>Billing:Packages</c> ids on this subscription.</summary>
+    public string[] PackageIds { get; set; } = [];
     public DateTimeOffset? PeriodStart { get; set; }
     public DateTimeOffset? PeriodEnd { get; set; }
     public DateTimeOffset? EndedUtc { get; set; }

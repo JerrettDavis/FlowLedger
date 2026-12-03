@@ -47,6 +47,19 @@ public sealed class BillingRouteSweepTests(BillingEnabledApiFactory enabled, Fai
         defaults.Except(withBilling).Should().BeEmpty();
     }
 
+    /// <summary>#309: tax is a separate paid add-on, so no tax route may sit outside the gated group (profile, estimate, paystub projection and anything added later under /api/tax).</summary>
+    [Fact]
+    public void Every_tax_route_carries_the_tax_estimator_feature_requirement()
+    {
+        var tax = disabled.Services.GetServices<EndpointDataSource>().SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText!.TrimStart('/').StartsWith("api/tax", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        tax.Should().HaveCountGreaterThanOrEqualTo(4);
+        tax.Where(e => e.Metadata.GetMetadata<FlowLedger.Application.Features.Billing.RequiresFeatureAttribute>()?.FeatureKey != "tax.estimator")
+            .Select(e => e.RoutePattern.RawText).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Checkout_portal_and_status_reject_missing_and_wrong_credentials()
     {

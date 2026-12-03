@@ -215,9 +215,20 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("ended_utc");
 
+                    b.Property<bool>("HasBasePlan")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("has_base_plan");
+
                     b.Property<DateTimeOffset>("LastEventCreated")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_event_created");
+
+                    b.PrimitiveCollection<string[]>("PackageIds")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("package_ids");
 
                     b.Property<DateTimeOffset?>("PeriodEnd")
                         .HasColumnType("timestamp with time zone")

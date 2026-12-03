@@ -15,7 +15,7 @@ internal static class SetupRegistry
     public const string GoLive = "go-live";
 
     /// <summary>The <c>Signup:Mode</c> / <c>Billing:Mode</c> pair is stored as ordinary fields of the go-live step.</summary>
-    /// <summary>Pseudo configuration key holding "addOnId=price_id" pairs. The configuration source expands it to <c>Billing:AddOns:{index}:PriceId</c> using the add-on list in configuration.</summary>
+    /// <summary>Pseudo configuration key holding "id=price_id" pairs. The configuration source expands it to <c>Billing:AddOns:{index}:PriceId</c> or <c>Billing:Packages:{index}:PriceId</c> using the add-on and package lists in configuration.</summary>
     public const string AddOnPricesKey = "Billing:AddOnPrices";
 
     public const string SignupModeKey = "signup-mode";
@@ -129,9 +129,9 @@ internal static class SetupRegistry
                 new SetupField("portal-return-url", "Customer portal return URL", SetupFieldKind.Text, "Billing:Stripe:PortalReturnUrl", SetupApply.Api, Placeholder: "https://flow.example.com/settings"),
                 new SetupField("price-base", "Base plan price id", SetupFieldKind.Text, "Billing:BasePlan:PriceId", SetupApply.Api, Placeholder: "price_..."),
                 new SetupField("price-connectivity", "Connectivity price id", SetupFieldKind.Text, "Billing:Connectivity:PriceId", SetupApply.Api, Required: false,
-                    Help: "Not needed when Billing:Connectivity:Included is true.", Placeholder: "price_..."),
-                new SetupField("price-addons", "Add-on price ids", SetupFieldKind.Text, SetupRegistry.AddOnPricesKey, SetupApply.Api, Required: false,
-                    Help: "Comma separated addOnId=price_id pairs, using the ids from Billing:AddOns (plus, pro, max by default).", Placeholder: "plus=price_..., pro=price_..., max=price_..."),
+                    Help: "Not needed when Billing:Connectivity:Included is true and Billing:Connectivity:Standalone is false.", Placeholder: "price_..."),
+                new SetupField("price-addons", "Add-on and package price ids", SetupFieldKind.Text, SetupRegistry.AddOnPricesKey, SetupApply.Api, Required: false,
+                    Help: "Comma separated id=price_id pairs, using the ids from Billing:AddOns and Billing:Packages (tax, business, premium by default).", Placeholder: "tax=price_..., business=price_..., premium=price_..."),
             ],
             [
                 new SetupLink("Stripe API keys (test mode)", "https://dashboard.stripe.com/test/apikeys"),

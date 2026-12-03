@@ -95,7 +95,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     {
         var client = factory.CreateAuthenticatedClient();
 
-        var saved = await Save(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "plus=price_plus_1, pro=price_pro_1, max=price_max_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
+        var saved = await Save(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "tax=price_tax_1, business=price_business_1, premium=price_premium_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
         var savedBody = await saved.Content.ReadAsStringAsync();
         var overviewBody = await (await client.GetAsync("/api/setup")).Content.ReadAsStringAsync();
         var stepBody = await (await client.GetAsync("/api/setup/steps/stripe")).Content.ReadAsStringAsync();
@@ -125,7 +125,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     public async Task Setup_actions_are_audited_without_values()
     {
         var client = factory.CreateAuthenticatedClient();
-        await SaveAndVerify(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "plus=price_plus_1, pro=price_pro_1, max=price_max_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
+        await SaveAndVerify(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "tax=price_tax_1, business=price_business_1, premium=price_premium_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
 
         await using var conn = new NpgsqlConnection(factory.ConnectionString);
         await conn.OpenAsync();
@@ -166,7 +166,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
         var refused = await Save(client, "stripe", new Dictionary<string, string> { ["secret-key"] = LiveKey });
         var wrongPhrase = await client.PostAsJsonAsync("/api/setup/stripe/live-confirmation", new { confirmed = true, phrase = "yes please" });
         var confirmed = await client.PostAsJsonAsync("/api/setup/stripe/live-confirmation", new { confirmed = true, phrase = "USE LIVE KEYS" });
-        var accepted = await Save(client, "stripe", new Dictionary<string, string> { ["secret-key"] = LiveKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "plus=price_plus_1, pro=price_pro_1, max=price_max_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
+        var accepted = await Save(client, "stripe", new Dictionary<string, string> { ["secret-key"] = LiveKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "tax=price_tax_1, business=price_business_1, premium=price_premium_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
         await client.PostAsJsonAsync("/api/setup/stripe/live-confirmation", new { confirmed = false, phrase = (string?)null });
         factory.Stripe.PricesAreLive = true;
         var verifyUnconfirmed = await Json(await client.PostAsync("/api/setup/steps/stripe/verify", null));
@@ -184,7 +184,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     public async Task A_test_key_verifies_against_the_fake_and_reports_the_mode_and_failures_are_actionable()
     {
         var client = factory.CreateAuthenticatedClient();
-        await Save(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "plus=price_plus_1, pro=price_pro_1, max=price_max_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
+        await Save(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "tax=price_tax_1, business=price_business_1, premium=price_premium_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
 
         var ok = await Json(await client.PostAsync("/api/setup/steps/stripe/verify", null));
         factory.Stripe.FailWith = "Stripe rejected the key (invalid, expired or revoked). Copy a fresh secret key from the Stripe dashboard.";
@@ -203,7 +203,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     public async Task Changing_a_value_makes_the_step_unverified_again()
     {
         var client = factory.CreateAuthenticatedClient();
-        await SaveAndVerify(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "plus=price_plus_1, pro=price_pro_1, max=price_max_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
+        await SaveAndVerify(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "tax=price_tax_1, business=price_business_1, premium=price_premium_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
 
         await Save(client, "stripe", new Dictionary<string, string> { ["price-base"] = "price_base_2" });
 
@@ -215,7 +215,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     public async Task State_and_applied_configuration_survive_a_new_host_and_the_old_host_reports_a_restart_is_needed()
     {
         var client = factory.CreateAuthenticatedClient();
-        await SaveAndVerify(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "plus=price_plus_1, pro=price_pro_1, max=price_max_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
+        await SaveAndVerify(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "tax=price_tax_1, business=price_business_1, premium=price_premium_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
         await SaveAndVerify(client, "smtp", new Dictionary<string, string> { ["host"] = "smtp.example.test", ["from"] = "no-reply@example.test", ["password"] = SmtpPassword });
         var before = await Json(await client.GetAsync("/api/setup"));
 
@@ -330,7 +330,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
         var open = await client.PutAsJsonAsync("/api/setup/mode", new { signupMode = "Open" });
         await SaveAndVerify(client, "turnstile", new Dictionary<string, string> { ["provider"] = "turnstile", ["sitekey"] = "0x4AAAFAKE", ["secret"] = "0x4AAAFAKESECRET" });
         var openAfter = await client.PutAsJsonAsync("/api/setup/mode", new { signupMode = "Open" });
-        await SaveAndVerify(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "plus=price_plus_1, pro=price_pro_1, max=price_max_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
+        await SaveAndVerify(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook, ["price-base"] = "price_base_1", ["price-connectivity"] = "price_conn_1", ["price-addons"] = "tax=price_tax_1, business=price_business_1, premium=price_premium_1", ["success-url"] = "https://flow.example.test/ok", ["cancel-url"] = "https://flow.example.test/no", ["portal-return-url"] = "https://flow.example.test/s" });
         var billing = await client.PutAsJsonAsync("/api/setup/mode", new { billingMode = "Enabled" });
 
         invite.StatusCode.Should().Be(HttpStatusCode.OK, await invite.Content.ReadAsStringAsync());

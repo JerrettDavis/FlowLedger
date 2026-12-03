@@ -65,7 +65,7 @@ public sealed class BillingStatusEndpointsTests
             new() { Train = "2025.1", ReleasedOn = D(2025, 1, 1) },
             new() { Train = "2026.1", ReleasedOn = D(2026, 1, 1) },
         ],
-        BasePlan = new() { Name = "Base", MonthlyPrice = 5m, PriceId = "price_base" },
+        BasePlan = new() { Name = "Base", MonthlyPrice = 5m, PriceId = "price_base", Features = ["tax.estimator"] },
         AddOns = [new() { Id = "plus", Name = "Plus", MonthlyPrice = 10m, PriceId = "price_plus" }],
         Connectivity = new() { MonthlyMinimum = 5m, Included = connectivityIncluded, PriceId = "price_conn" },
         Licence = new() { AccrualMode = LicenceAccrualMode.Monthly, MonthsPerTrain = 12 },

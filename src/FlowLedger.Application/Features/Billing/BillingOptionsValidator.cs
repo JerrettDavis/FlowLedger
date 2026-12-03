@@ -34,7 +34,9 @@ internal static class BillingOptionsValidator
             errors.Add("Billing:Licence:MonthsPerTrain must be at least 1.");
         }
 
+        ValidateFeatureKeys(options.BasePlan.Features, "Billing:BasePlan:Features", errors);
         ValidateAddOns(options, errors);
+        ValidatePackages(options, errors);
         ValidateCostPlans(options, errors);
         ValidateStripe(options, errors);
         return errors;
@@ -89,7 +91,13 @@ internal static class BillingOptionsValidator
             Price(options.AddOns[i].PriceId, $"Billing:AddOns:{i}:PriceId", required: true);
         }
 
-        Price(options.Connectivity.PriceId, "Billing:Connectivity:PriceId", required: !options.Connectivity.Included);
+        for (var i = 0; i < options.Packages.Count; i++)
+        {
+            Price(options.Packages[i].PriceId, $"Billing:Packages:{i}:PriceId", required: true);
+        }
+
+        // A connectivity SKU exists whenever it is billed on top of the base plan or sold alone; either way it needs its own Price.
+        Price(options.Connectivity.PriceId, "Billing:Connectivity:PriceId", required: !options.Connectivity.Included || options.Connectivity.Standalone);
     }
 
     private static void RequireAbsoluteHttpUrl(string? value, string path, List<string> errors)
@@ -159,6 +167,46 @@ internal static class BillingOptionsValidator
             }
 
             NonNegative(addOn.MonthlyPrice, $"Billing:AddOns:{i}:MonthlyPrice", errors);
+            ValidateFeatureKeys(addOn.Features, $"Billing:AddOns:{i}:Features", errors);
+        }
+    }
+
+    private static void ValidatePackages(BillingOptions options, List<string> errors)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < options.Packages.Count; i++)
+        {
+            var package = options.Packages[i];
+            if (string.IsNullOrWhiteSpace(package.Id))
+            {
+                errors.Add($"Billing:Packages:{i}:Id is required.");
+            }
+            else if (!ids.Add(package.Id))
+            {
+                errors.Add($"Billing:Packages lists '{package.Id}' twice.");
+            }
+
+            NonNegative(package.MonthlyPrice, $"Billing:Packages:{i}:MonthlyPrice", errors);
+            ValidateFeatureKeys(package.Features, $"Billing:Packages:{i}:Features", errors);
+            foreach (var addOnId in package.IncludesAddOns)
+            {
+                if (!options.AddOns.Any(a => string.Equals(a.Id, addOnId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    errors.Add($"Billing:Packages:{i}:IncludesAddOns names '{addOnId}', which is not in Billing:AddOns.");
+                }
+            }
+        }
+    }
+
+    /// <summary>Every feature a plan, package or add-on lists must be in the code catalogue, or the grant could never match anything.</summary>
+    private static void ValidateFeatureKeys(IEnumerable<string> keys, string path, List<string> errors)
+    {
+        foreach (var key in keys)
+        {
+            if (!FeatureKey.TryFrom(key, out var parsed) || FeatureCatalogue.Find(parsed) is null)
+            {
+                errors.Add($"{path} lists '{key}', which is not a feature in the catalogue.");
+            }
         }
     }
 

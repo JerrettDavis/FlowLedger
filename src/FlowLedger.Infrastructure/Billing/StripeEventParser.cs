@@ -68,7 +68,10 @@ internal static class StripeEventParser
         return new BillingWebhookEvent(
             id, type, kind, created, Ref(obj, "customer"), Str(obj, "id"), Str(obj, "status"),
             periodStart, periodEnd, Time(obj, "ended_at") ?? Time(obj, "canceled_at"),
-            classified.AddOnIds, classified.HasConnectivity, classified.HasBasePlan);
+            classified.AddOnIds, classified.HasConnectivity, classified.HasBasePlan)
+        {
+            PackageIds = classified.PackageIds,
+        };
     }
 
     private static BillingWebhookEvent Invoice(
@@ -108,7 +111,10 @@ internal static class StripeEventParser
         return new BillingWebhookEvent(
             id, type, kind, created, Ref(obj, "customer"), subscription, null,
             starts.Count > 0 ? starts.Min() : null, ends.Count > 0 ? ends.Max() : null, null,
-            classified.AddOnIds, classified.HasConnectivity, classified.HasBasePlan);
+            classified.AddOnIds, classified.HasConnectivity, classified.HasBasePlan)
+        {
+            PackageIds = classified.PackageIds,
+        };
     }
 
     private static string? LinePrice(JsonElement line)

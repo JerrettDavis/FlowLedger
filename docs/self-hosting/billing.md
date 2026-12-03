@@ -25,21 +25,46 @@ All prices come from configuration, never from code. The shipped `appsettings.js
 | `Billing:Stripe:WebhookSecret` | The endpoint signing secret, `whsec_...`. **Secret.** |
 | `Billing:Stripe:SuccessUrl`, `CancelUrl`, `PortalReturnUrl` | Absolute http(s) URLs Stripe sends the browser back to. Fixed in config; a request cannot choose them. |
 | `Billing:Stripe:WebhookToleranceSeconds` | Replay window for the signed timestamp, 300 by default (1 to 3600). |
-| `Billing:BasePlan:PriceId` | The recurring Stripe Price for the base plan. |
-| `Billing:AddOns:N:PriceId` | One Price per add-on (`plus`, `pro`, `max` by default). |
-| `Billing:Connectivity:PriceId` | The connectivity Price. Not needed when `Billing:Connectivity:Included=true`. |
+| `Billing:Stripe:AutomaticTax` | `false` by default. When `true`, Checkout sets `automatic_tax[enabled]=true`, collects the billing address and saves it to the existing customer (`customer_update[address]=auto`) so Stripe Tax can compute sales tax / VAT. See Sales tax below. |
+| `Billing:BasePlan:PriceId`, `Features[]` | The recurring Stripe Price for the base plan, and the feature keys it grants. |
+| `Billing:AddOns:N:PriceId`, `Features[]` | One Price per add-on (`tax` by default) and the feature keys it grants. |
+| `Billing:Packages:N` | `Id`, `Name`, `MonthlyPrice`, `PriceId`, `Standalone`, `IncludesConnectivity`, `Features[]`, `IncludesAddOns[]`. See Packages below. |
+| `Billing:Connectivity:PriceId` | The connectivity Price. Needed when connectivity is billed separately (`Included=false`) or sold on its own (`Standalone=true`). |
+| `Billing:Connectivity:Included` | `true` (shipped): the base plan includes connectivity, so a base subscriber needs no connectivity line. |
+| `Billing:Connectivity:Standalone` | `true` (shipped): connectivity can also be bought without the base plan. |
+| `Billing:Licence:AccrualMode` | `ContinuousYear` (shipped, JetBrains style) or `Monthly`; `MonthsPerTrain` is 12. A lapsed licence keeps its add-ons. |
 | `TenantProtection:Directory`, `ConnectionStrings:directory`, `TenantProtection:DirectoryKey` | Required: the directory store holds the billing tables. |
 
-Every Price id must be distinct. Keep the two secrets out of `appsettings.json`: use user-secrets, environment variables (`Billing__Stripe__SecretKey`) or a secret file. They are never logged.
+Every Price id (base plan, add-ons, packages, connectivity) must be distinct. Keep the two secrets out of `appsettings.json`: use user-secrets, environment variables (`Billing__Stripe__SecretKey`) or a secret file. They are never logged.
 
 The `MonthlyPrice` values in configuration describe your catalogue (and drive the margin report); what Stripe actually charges is the Price you create in the dashboard, so keep the two in step.
+
+## Packages and pricing (#309)
+
+Which feature belongs to which plan is configuration, not code: the code only knows each feature key and the release train that introduced it. The shipped face-value defaults are an interpretation of the owner's answers, kept as plain config so they can be changed without a release (ADR 0024 addendum lists what still needs the owner's confirmation):
+
+| Item | Price | Grants |
+| --- | --- | --- |
+| Base plan | $5 / month | dashboard, money, plan, analyze, organize and the base integrations (`core.*`, `integrations.base`), plus connectivity (`Connectivity:Included=true`). |
+| Tax add-on `tax` | $5 / month | `tax.estimator` (every `/api/tax` route). Not part of the base plan. |
+| Connectivity, solo | $5 / month | Provider sync only, bought without the base plan (`Connectivity:Standalone=true`). |
+| Package `business` | about $10 / month | `business.accounts` and, via `IncludesAddOns`, tax. `Standalone=false`: extends the base plan, so checkout also bills the base plan line. |
+| Package `premium` ("Base Premium") | $8 / month | The base features, tax and connectivity. `Standalone=true`: replaces the base plan, no base line. |
+
+Checkout takes `{ "addOns": [...], "packages": [...], "includeConnectivity": true, "includeBasePlan": true }`. A standalone package suppresses the base line; a package with `Standalone=false` always adds it; an add-on a package includes is not billed twice; connectivity is added only when nothing selected includes it. Choosing nothing returns 400. With `includeBasePlan=false` you can buy tax alone or solo connectivity (when `Connectivity:Standalone=true`).
+
+A connectivity-only or package-only subscription still creates paid periods (every paid invoice does), so a solo-connectivity subscriber can sync; the subscription record remembers whether the base plan is on it, and base-plan features are granted only when it is.
+
+## Sales tax (Stripe Tax)
+
+Set `Billing:Stripe:AutomaticTax=true` once Stripe Tax is ready. Because Checkout is created for an existing Customer, Stripe cannot infer an address: the session therefore also asks for the billing address (`billing_address_collection=required`) and writes it back to the customer (`customer_update[address]=auto`); without that Stripe rejects the session. **Operator items in the Stripe dashboard before turning it on:** enable Stripe Tax, set the business origin (head office) address, add tax registrations for each jurisdiction where you must collect, and give each product a tax code (Stripe Tax settings). Prices should be tax-exclusive. Test it in test mode first.
 
 ## Stripe dashboard setup (owner)
 
 Use **test mode** until you have run through this end to end.
 
 1. Create a Product for the base plan with a recurring monthly Price; copy its `price_...` id into `Billing:BasePlan:PriceId`.
-2. Create one Product and monthly Price per add-on and for connectivity; copy each id into `Billing:AddOns:N:PriceId` and `Billing:Connectivity:PriceId`.
+2. Create one Product and monthly Price per add-on, per package and for connectivity; copy each id into `Billing:AddOns:N:PriceId`, `Billing:Packages:N:PriceId` and `Billing:Connectivity:PriceId`.
 3. Developers, API keys: copy the secret key into `Billing:Stripe:SecretKey` (a restricted key needs write on Customers, Checkout Sessions and Customer Portal Sessions).
 4. Settings, Billing, Customer portal: activate it and choose what customers may do (update payment method, cancel, switch plans).
 5. Developers, Webhooks, add an endpoint at `https://<your-host>/api/billing/stripe/webhook` and subscribe it to exactly these events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`. Copy the signing secret (`whsec_...`) into `Billing:Stripe:WebhookSecret`.
@@ -67,7 +92,7 @@ Signed-in users get **Subscription** under Settings at `/account/subscription` s
 
 ## Sync gating (B3)
 
-With billing Enabled, provider sync runs for a tenant only while its connectivity entitlement is active: a paid period covers now and, unless `Billing:Connectivity:Included=true`, the subscription carries connectivity. This is the same rule as `IEntitlementService.AllowsProviderSync`, evaluated per tenant so the Worker and webhook jobs can ask it too. Only provider calls are gated; existing data stays fully readable and exportable. The free Simulated demo connector is never paused.
+With billing Enabled, provider sync runs for a tenant only while its connectivity entitlement is active: a paid period covers now and, the subscription carries connectivity (the base plan when `Billing:Connectivity:Included=true`, a package with `IncludesConnectivity`, or the standalone connectivity Price). This is the same rule as `IEntitlementService.AllowsProviderSync`, evaluated per tenant so the Worker and webhook jobs can ask it too. Only provider calls are gated; existing data stays fully readable and exportable. The free Simulated demo connector is never paused.
 
 For a paused tenant:
 
@@ -91,7 +116,7 @@ A tenant counts as an **active user** of a provider in a calendar month (UTC) wh
 | --- | --- |
 | `payingTenants` | Distinct tenants with a stored paid period overlapping the month. |
 | `activeUsers` | Distinct tenants active on any provider that month (from `usage_snapshots`). |
-| `revenue` | `payingTenants x BasePlan.MonthlyPrice` + `activeUsers x Connectivity.MonthlyMinimum` (omitted when `Connectivity:Included=true`) + each tenant's add-ons at their configured price. A planning figure at list prices, not an accounting one; add-ons use each tenant's last stored subscription. |
+| `revenue` | `base-plan holders x BasePlan.MonthlyPrice` + `activeUsers x Connectivity.MonthlyMinimum` (omitted when `Connectivity:Included=true`) + each tenant's add-ons and packages at their configured price. A planning figure at list prices, not an accounting one; add-ons use each tenant's last stored subscription. |
 | `providerCost` | Sum over providers of `MonthlyBase + max(0, activeUsers - IncludedActiveUsers) x PerAdditionalUser` from `Billing:ProviderCostPlans` (matched to the provider by name, case-insensitively). A provider with no plan is listed with `planConfigured: false` and cost 0. |
 | `margin`, `marginRatio` | `revenue - providerCost`, and that over revenue (null when revenue is 0). |
 | `providers[].breakEvenActiveUsers` | The fewest active users, each paying base plus connectivity, whose revenue covers that plan's bill; null when no number of users does. |
@@ -100,4 +125,4 @@ Every number comes from configuration or stored data; change a price or a cost p
 
 ## Not in this phase
 
-The licence admin UI beyond the subscription page. Taxes: Stripe Tax or a merchant of record is a separate decision (ADR 0024).
+The licence admin UI beyond the subscription page. Sales tax is Stripe Tax (see above); the connectivity-only revenue line in the margin report is not tracked yet.

@@ -23,13 +23,13 @@ internal interface IEntitlementService
 
     /// <summary>
     /// Whether the feature may be used by an app of <paramref name="appReleaseTrain"/>. Fails closed when billing is Enabled: an unknown
-    /// feature, a missing licence or a missing add-on all deny.
+    /// feature, a missing licence or a feature that nothing held (base plan, package, add-on) grants all deny.
     /// </summary>
     bool Allows(FeatureKey featureKey, ReleaseTrain appReleaseTrain);
 
     /// <summary>
-    /// Whether provider sync may run. Connectivity is never part of the fallback licence: it needs a licence that is active now (and,
-    /// unless connectivity is included in the base plan, the separate connectivity entitlement). Data is kept either way.
+    /// Whether provider sync may run. Connectivity is never part of the fallback licence: it needs a licence that is active now plus a connectivity entitlement (the base plan when it
+    /// includes connectivity, a package that includes it, or the standalone connectivity subscription). Data is kept either way.
     /// </summary>
     bool AllowsProviderSync();
 }
@@ -54,14 +54,9 @@ internal sealed class EntitlementService(
             return false;   // unknown, or newer than this build
         }
 
-        if (feature.Access == FeatureAccess.Free)
+        if (licences.Current() is not { } licence || !EntitlementGrants.Grants(options, licence, featureKey))
         {
-            return true;
-        }
-
-        if (licences.Current() is not { } licence || !HoldsPlan(feature, licence))
-        {
-            return false;
+            return false;   // nothing the tenant holds (base plan, package, add-on) lists this feature
         }
 
         var now = time.GetUtcNow();
@@ -83,10 +78,6 @@ internal sealed class EntitlementService(
 
         return licences.Current() is { } licence
             && LicenceEvaluator.IsActive(licence, time.GetUtcNow())
-            && (options.Connectivity.Included || licence.ConnectivityPaid);
+            && EntitlementGrants.ConnectivityEntitled(options, licence, active: true);
     }
-
-    private static bool HoldsPlan(FeatureDefinition feature, LicenceRecord licence) =>
-        feature.Access != FeatureAccess.AddOn
-        || (feature.AddOnId is { } id && licence.AddOnIds.Contains(id, StringComparer.OrdinalIgnoreCase));
 }

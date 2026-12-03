@@ -35,8 +35,8 @@ internal sealed class OpenProviderSyncGate : IProviderSyncGate
 
 
 /// <summary>
-/// The Enabled-mode gate. It is the same rule as <see cref="IEntitlementService.AllowsProviderSync"/> (an active paid period, plus the
-/// connectivity entitlement unless it is included in the base plan), evaluated for an explicit tenant against the stored licence.
+/// The Enabled-mode gate. It is the same rule as <see cref="IEntitlementService.AllowsProviderSync"/> (an active paid period plus a connectivity
+/// entitlement: base plan, package or standalone subscription), evaluated for an explicit tenant against the stored licence.
 /// </summary>
 internal sealed class EntitlementProviderSyncGate(BillingOptions options, ILicenceStore licences, TimeProvider time) : IProviderSyncGate
 {

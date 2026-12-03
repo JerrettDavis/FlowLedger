@@ -31,9 +31,9 @@ public sealed class BillingEnabledApiFactory : FlowLedgerApiFactory
         builder.UseSetting("Billing:Stripe:CancelUrl", "https://flow.example.test/cancel");
         builder.UseSetting("Billing:Stripe:PortalReturnUrl", "https://flow.example.test/settings");
         builder.UseSetting("Billing:BasePlan:PriceId", "price_base");
-        builder.UseSetting("Billing:AddOns:0:PriceId", "price_plus");
-        builder.UseSetting("Billing:AddOns:1:PriceId", "price_pro");
-        builder.UseSetting("Billing:AddOns:2:PriceId", "price_max");
+        builder.UseSetting("Billing:AddOns:0:PriceId", "price_tax");
+        builder.UseSetting("Billing:Packages:0:PriceId", "price_business");
+        builder.UseSetting("Billing:Packages:1:PriceId", "price_premium");
         builder.UseSetting("Billing:Connectivity:PriceId", "price_conn");
     }
 }

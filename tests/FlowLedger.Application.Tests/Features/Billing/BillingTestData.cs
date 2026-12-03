@@ -55,6 +55,18 @@ internal static class BillingTestData
         ProviderCostPlans = [Quiltt()],
     };
 
+    /// <summary>
+    /// <see cref="Enabled"/> plus the grants the demo catalogues in the entitlement tests rely on: the base plan lists the <c>demo.*</c> base features and the
+    /// <c>pro</c> add-on lists <c>demo.pro</c>. The demo keys are not in the shipped catalogue, so this is never passed to the validator.
+    /// </summary>
+    public static BillingOptions EnabledWithDemoGrants(LicenceAccrualMode mode = LicenceAccrualMode.Monthly, bool connectivityIncluded = false)
+    {
+        var options = Enabled(mode, connectivityIncluded);
+        options.BasePlan.Features = ["demo.old", "demo.mid", "demo.new", "demo.base", "demo.next"];
+        options.AddOns.Single(a => a.Id == "pro").Features = ["demo.pro"];
+        return options;
+    }
+
     public static ProviderCostPlanOptions Quiltt() => new() { Name = "Quiltt", MonthlyBase = 100m, IncludedActiveUsers = 50, PerAdditionalUser = 2m };
 
     public static PaidPeriod P(DateTimeOffset start, DateTimeOffset end) => new(start, end);

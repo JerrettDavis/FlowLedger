@@ -6,12 +6,20 @@ internal readonly record struct PaidPeriod(DateTimeOffset Start, DateTimeOffset 
 
 /// <summary>
 /// What a tenant has paid for. <see cref="AddOnIds"/> are the add-ons held (the set in effect when the licence last lapsed is what a lapsed
-/// licence keeps). <see cref="ConnectivityPaid"/> is the separate provider-connectivity entitlement; it is ignored when connectivity is included in the base plan.
+/// licence keeps). <see cref="ConnectivityPaid"/> is the separate provider-connectivity entitlement (the connectivity Price is on a billing subscription).
+/// <see cref="HasBasePlan"/> says whether the base plan is on the subscription: a connectivity-only or add-on-only subscription is paid time too, but
+/// grants no base-plan feature. <see cref="PackageIds"/> are the held <c>Billing:Packages</c>.
 /// </summary>
 internal sealed record LicenceRecord(
     IReadOnlyList<PaidPeriod> PaidPeriods,
     IReadOnlyCollection<string> AddOnIds,
-    bool ConnectivityPaid);
+    bool ConnectivityPaid,
+    bool HasBasePlan = true,
+    IReadOnlyCollection<string>? PackageIds = null)
+{
+    /// <summary>The held package ids (never null).</summary>
+    public IReadOnlyCollection<string> Packages => PackageIds ?? [];
+}
 
 /// <summary>The release calendar, ordered by train.</summary>
 internal sealed class TrainSchedule

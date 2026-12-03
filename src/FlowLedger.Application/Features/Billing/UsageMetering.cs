@@ -21,7 +21,14 @@ internal sealed record ProviderMonthUsage(DateOnly Month, string Provider, int A
 /// One tenant's paid period and the add-ons that tenant holds. The tenant is anonymous (a directory reference that never leaves the
 /// process), so the same tenant can be counted once per month however many periods overlap it.
 /// </summary>
-internal sealed record PaidTenantPeriod(Guid TenantRef, DateTimeOffset Start, DateTimeOffset End, IReadOnlyCollection<string> AddOnIds);
+internal sealed record PaidTenantPeriod(Guid TenantRef, DateTimeOffset Start, DateTimeOffset End, IReadOnlyCollection<string> AddOnIds)
+{
+    /// <summary>The <c>Billing:Packages</c> ids the tenant holds.</summary>
+    public IReadOnlyCollection<string> PackageIds { get; init; } = [];
+
+    /// <summary>False for a tenant whose subscription has no base-plan line (a standalone package or connectivity-only), who therefore does not pay the base price.</summary>
+    public bool HasBasePlan { get; init; } = true;
+}
 
 
 /// <summary>The stored data the operator margin report is built from (directory store; read-only).</summary>
@@ -107,6 +114,11 @@ internal sealed class ConnectivityMarginService(BillingOptions options, IMarginD
         var end = start.AddMonths(1);
         var paying = paid.Where(p => p.End > p.Start && p.Start < end && p.End > start).ToList();
         var payingTenants = paying.Select(p => p.TenantRef).Distinct().Count();
+        var baseHolders = paying.Where(p => p.HasBasePlan).Select(p => p.TenantRef).Distinct().Count();
+        var packages = paying.GroupBy(p => p.TenantRef)
+            .SelectMany(g => g.SelectMany(p => p.PackageIds).Distinct(StringComparer.OrdinalIgnoreCase))
+            .GroupBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
         var addOns = paying.GroupBy(p => p.TenantRef)
             .SelectMany(g => g.SelectMany(p => p.AddOnIds).Distinct(StringComparer.OrdinalIgnoreCase))
             .GroupBy(id => id, StringComparer.OrdinalIgnoreCase)
@@ -120,7 +132,7 @@ internal sealed class ConnectivityMarginService(BillingOptions options, IMarginD
                 : new ProviderMarginLine(u.Provider, u.ActiveTenants, true, plan.Name, MarginCalculator.ProviderCost(plan, u.ActiveTenants), MarginCalculator.BreakEvenActiveUsers(options, plan));
         }).ToList();
 
-        var revenue = MarginCalculator.Revenue(options, payingTenants, activeUsers, addOns);
+        var revenue = MarginCalculator.Revenue(options, baseHolders, activeUsers, addOns, packages);
         var cost = lines.Sum(l => l.ProviderCost);
         var margin = revenue - cost;
         return new MonthlyMargin(

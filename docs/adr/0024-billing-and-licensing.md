@@ -28,6 +28,8 @@ Status: Proposed. All prices and limits are configuration, never code constants.
 * Fallback rule: JetBrains requires 12 continuous paid months; default here is **monthly accrual**, one train per 12 paid
   months (`Billing:Licence:AccrualMode = Monthly|ContinuousYear`).
 
+The owner has since answered these (continuous year; connectivity included in the base package and also sold solo; Stripe Tax); see [the owner decisions addendum](0024-owner-decisions-addendum.md).
+
 ## Phasing
 B1 entitlement domain + config + `[RequiresFeature]` + tests (disabled by default). B2 Stripe adapter, checkout, portal,
 webhooks. B3 connectivity metering, sync gating, cost-plan/margin report. B4 fallback-version licence logic + admin UI.

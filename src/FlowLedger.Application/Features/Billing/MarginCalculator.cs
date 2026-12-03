@@ -6,7 +6,7 @@ internal sealed record MarginReport(int ActiveUsers, decimal Revenue, decimal Pr
 /// <summary>
 /// Compares monthly revenue with a provider's cost plan so prices can be revisited (ADR 0024). Pure and <c>decimal</c> throughout.
 /// Each active user pays the base plan, plus the connectivity minimum unless connectivity is included in the base plan; add-on
-/// subscribers (by add-on id) pay their add-on price on top.
+/// and package subscribers (by id) pay their price on top, and connectivity-only subscribers pay the connectivity price alone.
 /// </summary>
 internal static class MarginCalculator
 {
@@ -22,12 +22,31 @@ internal static class MarginCalculator
     /// actually used a provider) unless it is included in the base plan; add-on subscribers pay their add-on price on top.
     /// </summary>
     public static decimal Revenue(
-        BillingOptions billing, int payingUsers, int connectivityUsers, IReadOnlyDictionary<string, int>? addOnSubscribers = null)
+        BillingOptions billing,
+        int payingUsers,
+        int connectivityUsers,
+        IReadOnlyDictionary<string, int>? addOnSubscribers = null,
+        IReadOnlyDictionary<string, int>? packageSubscribers = null,
+        int connectivityOnlyUsers = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(payingUsers);
         ArgumentOutOfRangeException.ThrowIfNegative(connectivityUsers);
+        ArgumentOutOfRangeException.ThrowIfNegative(connectivityOnlyUsers);
 
-        var revenue = (payingUsers * billing.BasePlan.MonthlyPrice) + (billing.Connectivity.Included ? 0m : connectivityUsers * billing.Connectivity.MonthlyMinimum);
+        // Connectivity on top of the base plan is its own line unless the base plan includes it; a connectivity-only subscriber (no base plan)
+        // always pays the connectivity price, whatever Included says about the base plan.
+        var revenue = (payingUsers * billing.BasePlan.MonthlyPrice)
+            + (billing.Connectivity.Included ? 0m : connectivityUsers * billing.Connectivity.MonthlyMinimum)
+            + (connectivityOnlyUsers * billing.Connectivity.MonthlyMinimum);
+        foreach (var package in billing.Packages)
+        {
+            if (package.Id is { } packageId && packageSubscribers is not null && packageSubscribers.TryGetValue(packageId, out var count))
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(count, nameof(packageSubscribers));
+                revenue += count * package.MonthlyPrice;
+            }
+        }
+
         foreach (var addOn in billing.AddOns)
         {
             if (addOn.Id is { } id && addOnSubscribers is not null && addOnSubscribers.TryGetValue(id, out var count))
