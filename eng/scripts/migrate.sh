@@ -53,6 +53,7 @@ dotnet ef --version | head -1 | xargs -I{} echo "  dotnet-ef: {}"
 
 # ── Run migrations ─────────────────────────────────────────────────────────────
 dotnet ef database update \
+    --context FlowLedgerDbContext \
     --project "$INFRA_PROJECT" \
     --startup-project "$STARTUP_PROJECT" \
     --no-build

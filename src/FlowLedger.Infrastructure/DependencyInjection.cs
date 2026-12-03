@@ -43,6 +43,8 @@ public static partial class DependencyInjection
         services.AddPostgresVersionGuard();
         FlowLedger.Infrastructure.Encryption.TenantEncryptionRegistration.AddTenantEncryption(services, configuration); // ADR 0023 P1; no-op while TenantEncryption:Enabled is false
 
+        FlowLedger.Infrastructure.TenantDirectory.TenantDirectoryRegistration.AddTenantDirectory(services, configuration); // ADR 0023 P2; no-op while TenantProtection:Directory is false
+
         return services;
     }
 

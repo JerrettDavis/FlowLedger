@@ -75,7 +75,7 @@ public sealed class MigrationTests : IAsyncLifetime
         var discovered = ctx.GetService<IMigrationsAssembly>().Migrations.Keys.ToList();
 
         var declared = typeof(FlowLedgerDbContext).Assembly.GetTypes()
-            .Where(t => typeof(Migration).IsAssignableFrom(t) && !t.IsAbstract)
+            .Where(t => typeof(Migration).IsAssignableFrom(t) && !t.IsAbstract && t.Namespace?.Contains("TenantDirectory", StringComparison.Ordinal) != true) // the directory store has its own migrations (ADR 0023 P2)
             .ToList();
 
         discovered.Should().HaveCount(declared.Count,

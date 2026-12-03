@@ -71,6 +71,7 @@ $startupProject = Join-Path $repoRoot "src/FlowLedger.Api"
 $env:FLOWLEDGER_DB = $ConnectionString
 
 dotnet ef database update `
+    --context FlowLedgerDbContext `
     --project "$infraProject" `
     --startup-project "$startupProject" `
     --no-build

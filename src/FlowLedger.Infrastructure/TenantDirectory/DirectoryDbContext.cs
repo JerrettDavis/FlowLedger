@@ -1,0 +1,99 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
+
+namespace FlowLedger.Infrastructure.TenantDirectory;
+
+/// <summary>
+/// The directory store (ADR 0023 P2): its own connection string (<c>ConnectionStrings:directory</c>), schema and migrations, never the
+/// ledger's. Nothing here is tenant-filtered; it is host-wide by design and reached only through <see cref="DirectoryDb"/>.
+/// </summary>
+internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> options) : DbContext(options)
+{
+    public const string Schema = "directory";
+    public const string HistoryTable = "__EFMigrationsHistory";
+
+    public DbSet<DirectoryTenantRecord> Tenants => Set<DirectoryTenantRecord>();
+    public DbSet<DirectoryLoginRecord> Logins => Set<DirectoryLoginRecord>();
+    public DbSet<DirectoryTenantKeyRecord> TenantKeys => Set<DirectoryTenantKeyRecord>();
+    public DbSet<DirectoryShardRecord> Shards => Set<DirectoryShardRecord>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+
+        modelBuilder.Entity<DirectoryTenantRecord>(b =>
+        {
+            b.ToTable("tenants");
+            b.HasKey(r => r.TenantRef);
+            b.Property(r => r.TenantRef).HasColumnName("tenant_ref").ValueGeneratedNever();
+            b.Property(r => r.LegacyTenantId).HasColumnName("legacy_tenant_id");
+            b.Property(r => r.Status).HasColumnName("status").HasDefaultValue("active");
+            b.Property(r => r.CreatedUtc).HasColumnName("created_utc");
+            b.HasIndex(r => r.LegacyTenantId).IsUnique().HasDatabaseName("ux_directory_tenants_legacy");
+        });
+
+        modelBuilder.Entity<DirectoryLoginRecord>(b =>
+        {
+            b.ToTable("logins");
+            b.HasKey(r => r.Id);
+            b.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(r => r.Issuer).HasColumnName("issuer");
+            b.Property(r => r.Subject).HasColumnName("subject");
+            b.Property(r => r.Email).HasColumnName("email");
+            b.Property(r => r.DisplayName).HasColumnName("display_name");
+            b.Property(r => r.EmailVerified).HasColumnName("email_verified");
+            b.Property(r => r.TenantRef).HasColumnName("tenant_ref");
+            b.Property(r => r.LegacyUserId).HasColumnName("legacy_user_id");
+            b.Property(r => r.CreatedUtc).HasColumnName("created_utc");
+            b.HasIndex(r => new { r.Issuer, r.Subject }).IsUnique().HasDatabaseName("ux_directory_logins_issuer_subject");
+            b.HasIndex(r => r.TenantRef).HasDatabaseName("ix_directory_logins_tenant");
+            b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DirectoryTenantKeyRecord>(b =>
+        {
+            b.ToTable("tenant_keys");
+            b.HasKey(r => new { r.LedgerTenantId, r.Version });
+            b.Property(r => r.LedgerTenantId).HasColumnName("ledger_tenant_id");
+            b.Property(r => r.Version).HasColumnName("version");
+            b.Property(r => r.KekId).HasColumnName("kek_id");
+            b.Property(r => r.WrappedBlob).HasColumnName("wrapped_blob");
+            b.Property(r => r.CreatedUtc).HasColumnName("created_utc");
+        });
+
+        modelBuilder.Entity<DirectoryShardRecord>(b =>
+        {
+            b.ToTable("shards");
+            b.HasKey(r => r.TenantRef);
+            b.Property(r => r.TenantRef).HasColumnName("tenant_ref").ValueGeneratedNever();
+            b.Property(r => r.ShardName).HasColumnName("shard_name").HasDefaultValue(DirectoryShardRecord.DefaultShard);
+            b.Property(r => r.AssignedUtc).HasColumnName("assigned_utc");
+            b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+}
+
+/// <summary>Creates short-lived <see cref="DirectoryDbContext"/> instances over one shared options object (its own pool, never the ledger's).</summary>
+internal sealed class DirectoryDb
+{
+    private readonly DbContextOptions<DirectoryDbContext> _options;
+
+    public DirectoryDb(string connectionString) => _options = Options(connectionString);
+
+    public DirectoryDbContext Create() => new(_options);
+
+    internal static DbContextOptions<DirectoryDbContext> Options(string connectionString) =>
+        new DbContextOptionsBuilder<DirectoryDbContext>()
+            .UseNpgsql(connectionString, npgsql => npgsql
+                .MigrationsHistoryTable(DirectoryDbContext.HistoryTable, DirectoryDbContext.Schema)
+                .EnableRetryOnFailure(maxRetryCount: 5))
+            .Options;
+}
+
+/// <summary>Design-time factory for <c>dotnet ef migrations add --context DirectoryDbContext</c>.</summary>
+internal sealed class DirectoryDbContextFactory : IDesignTimeDbContextFactory<DirectoryDbContext>
+{
+    public DirectoryDbContext CreateDbContext(string[] args) => new(DirectoryDb.Options(
+        Environment.GetEnvironmentVariable("FLOWLEDGER_DIRECTORY_DB")
+            ?? "Host=localhost;Port=5432;Database=flowledger_directory;Username=postgres;Password=postgres"));
+}

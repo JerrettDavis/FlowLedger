@@ -171,6 +171,7 @@ public static class DatabaseMigrationExtensions
     public static IServiceCollection AddDatabaseMigrationService(this IServiceCollection services)
     {
         services.AddHostedService<DatabaseMigrationService>();
+        FlowLedger.Infrastructure.TenantDirectory.TenantDirectoryRegistration.AddDirectoryMigrationService(services); // no-op unless TenantProtection:Directory is on
         return services;
     }
 }
