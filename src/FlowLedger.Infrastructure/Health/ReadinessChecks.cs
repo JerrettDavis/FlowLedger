@@ -25,7 +25,8 @@ internal sealed class PostgresReadinessCheck(IConfiguration configuration) : IHe
 {
     private static readonly Lazy<string[]> KnownMigrations = new(() =>
         typeof(PostgresReadinessCheck).Assembly.GetTypes()
-            .Where(t => typeof(Migration).IsAssignableFrom(t) && !t.IsAbstract)
+            .Where(t => typeof(Migration).IsAssignableFrom(t) && !t.IsAbstract
+                && t.GetCustomAttribute<Microsoft.EntityFrameworkCore.Infrastructure.DbContextAttribute>()?.ContextType == typeof(FlowLedger.Infrastructure.Persistence.FlowLedgerDbContext)) // the directory store (ADR 0023 P2) has its own history
             .Select(t => t.GetCustomAttribute<MigrationAttribute>()?.Id)
             .Where(id => id is not null)
             .Select(id => id!)
