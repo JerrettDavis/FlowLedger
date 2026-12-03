@@ -1,5 +1,6 @@
 using FlowLedger.Application.Features.Setup;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
@@ -25,6 +26,16 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("Secrets:EncryptionKey", Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray()));
+        // The wizard tests model a host without the ADR 0023 directory store and its key ("deliberately off"): the suite-wide flags-on switches (#317) put the
+        // directory, its key and the column groups into the process environment, so this host overrides them last. Column encryption has no bearing on the wizard.
+        builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["TenantProtection:Directory"] = "false",
+            ["TenantProtection:DirectoryKey"] = null,
+            ["TenantProtection:ColumnEncryption"] = "false",
+            ["TenantProtection:BlindFingerprint"] = "false",
+            ["TenantProtection:TransactionTextEncryption"] = "false",
+        }));
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IStripeReadClient>();

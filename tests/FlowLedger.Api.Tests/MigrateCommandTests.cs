@@ -7,9 +7,12 @@ namespace FlowLedger.Api.Tests;
 [Collection("ApiIntegration")]
 public sealed class MigrateCommandTests(FlowLedgerApiFactory factory)
 {
-    private static string[] Args(string connectionString, string dir) =>
+    // With the suite-wide flags on (#317) the directory store is configured through process-wide environment variables that the latest factory wrote; pin it to
+    // this factory's own directory database so the command never depends on which factory initialised last.
+    private string[] Args(string connectionString, string dir) =>
     [
         $"--ConnectionStrings:flowledger={connectionString}",
+        $"--ConnectionStrings:directory={new NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = "flowledger_directory" }.ConnectionString}",
         $"--Backup:Directory={dir}",
         $"--ObjectStorage:RootPath={dir}",
         "--Database:MigrationLockTimeoutSeconds=20",
