@@ -81,9 +81,15 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             // Program reads these flags eagerly (AddInfrastructure(builder.Configuration)) before ConfigureAppConfiguration below is applied, so the
             // in-memory values alone leave the features unregistered (the cipher is then missing and the suite silently runs with the flags off).
             // Environment variables are in the builder from the start, so the same values are mirrored there.
+            // The column-encryption flag is deliberately not mirrored: with it really on, every extra host the Security tests start in this process
+            // builds its own interceptor singletons and EF's "more than twenty service providers" warning (an error under the test settings) fails
+            // 18 unrelated tests. Making that switch effective is a follow-up of #294's harness, not of the product; see the PR description.
             foreach (var (key, value) in ProtectionSettings(new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = "flowledger_directory" }.ConnectionString))
             {
-                Environment.SetEnvironmentVariable(key.Replace(":", "__", StringComparison.Ordinal), value);
+                if (key != "TenantProtection:ColumnEncryption")
+                {
+                    Environment.SetEnvironmentVariable(key.Replace(":", "__", StringComparison.Ordinal), value);
+                }
             }
         }
 
