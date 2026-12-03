@@ -253,7 +253,7 @@ internal sealed class DirectoryBillingStore(
             return BillingApplyOutcome.Ignored;
         }
 
-        var existing = await db.Licences.FirstOrDefaultAsync(l => l.StripeSubscriptionId == evt.SubscriptionId && l.PeriodStart == start, ct);
+        var existing = await db.Licences.FirstOrDefaultAsync(l => l.TenantRef == tenant && l.StripeSubscriptionId == evt.SubscriptionId && l.PeriodStart == start, ct);
         if (existing is null)
         {
             db.Licences.Add(new DirectoryLicenceRecord
@@ -285,7 +285,7 @@ internal sealed class DirectoryBillingStore(
     {
         sub.EndedUtc ??= endedAt;
         var ended = sub.EndedUtc.Value;
-        var periods = await db.Licences.Where(l => l.StripeSubscriptionId == sub.StripeSubscriptionId && l.PeriodEnd > ended).ToListAsync(ct);
+        var periods = await db.Licences.Where(l => l.TenantRef == sub.TenantRef && l.StripeSubscriptionId == sub.StripeSubscriptionId && l.PeriodEnd > ended).ToListAsync(ct);
         foreach (var period in periods)
         {
             if (period.PeriodStart >= ended)
