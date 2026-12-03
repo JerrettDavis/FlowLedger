@@ -107,6 +107,80 @@ internal static class SnapshotRestoreDrill
         return new RestoreDrillResult(problems.Count == 0, scratchDatabase, keep, results, problems, rawVerified, rawChecked, rawSealed);
     }
 
+    /// <summary>
+    /// The restore drill of the tenant directory database (ADR 0023 P6): restores a snapshot of the <c>directory</c> schema (logins, tenant to shard
+    /// map, billing state and the wrapped DEKs) into a scratch database migrated with the directory's own migrations, and compares row counts with
+    /// the manifest. Same safeguards as <see cref="RunAsync"/>: the live database is never touched and the scratch name must differ from it.
+    /// </summary>
+    public static async Task<RestoreDrillResult> RunDirectoryAsync(
+        string liveConnectionString, string snapshotDir, string scratchDatabase, CancellationToken ct = default)
+    {
+        var problems = new List<string>();
+        var live = new NpgsqlConnectionStringBuilder(liveConnectionString);
+        if (string.Equals(live.Database, scratchDatabase, StringComparison.OrdinalIgnoreCase) || !SafeIdentifier.IsMatch(scratchDatabase))
+        {
+            throw new InvalidOperationException("Refusing to drill into the live database (or an unsafe scratch name).");
+        }
+
+        var verify = await DatabaseSnapshotService.VerifyAsync(snapshotDir, ct);
+        if (!verify.Ok)
+        {
+            return new RestoreDrillResult(false, scratchDatabase, false, [], verify.Problems);
+        }
+
+        var manifest = JsonSerializer.Deserialize<SnapshotManifest>(
+            await File.ReadAllTextAsync(Path.Combine(snapshotDir, DatabaseSnapshotService.ManifestFileName), ct))!;
+        var admin = new NpgsqlConnectionStringBuilder(liveConnectionString) { Database = "postgres", Pooling = false };
+        var scratch = new NpgsqlConnectionStringBuilder(liveConnectionString) { Database = scratchDatabase, Pooling = false };
+
+        await using (var conn = new NpgsqlConnection(admin.ConnectionString))
+        {
+            await conn.OpenAsync(ct);
+            await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{scratchDatabase}\" WITH (FORCE)", conn);
+            await drop.ExecuteNonQueryAsync(ct);
+            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{scratchDatabase}\"", conn);
+            await create.ExecuteNonQueryAsync(ct);
+        }
+
+        var results = new List<DrillTableResult>();
+        try
+        {
+            await using (var directory = new FlowLedger.Infrastructure.TenantDirectory.DirectoryDb(scratch.ConnectionString).Create())
+            {
+                await directory.Database.MigrateAsync(ct);
+            }
+
+            results.AddRange(await LoadTablesAsync(scratch.ConnectionString, snapshotDir, manifest, problems, ct, "directory"));
+            try
+            {
+                await using var liveConn = new NpgsqlConnection(live.ConnectionString);
+                await liveConn.OpenAsync(ct);
+                for (var i = 0; i < results.Count; i++)
+                {
+                    await using var cmd = new NpgsqlCommand($"SELECT count(*) FROM \"directory\".\"{results[i].Table}\"", liveConn);
+                    results[i] = results[i] with { LiveRows = (long)(await cmd.ExecuteScalarAsync(ct))! };
+                }
+            }
+            catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
+            {
+                // live counts are informational; never fail the drill on them
+            }
+        }
+        catch (Exception ex)
+        {
+            problems.Add("Restore failed: " + ex.Message);
+        }
+        finally
+        {
+            await using var conn = new NpgsqlConnection(admin.ConnectionString);
+            await conn.OpenAsync(CancellationToken.None);
+            await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{scratchDatabase}\" WITH (FORCE)", conn);
+            await drop.ExecuteNonQueryAsync(CancellationToken.None);
+        }
+
+        return new RestoreDrillResult(problems.Count == 0, scratchDatabase, false, results, problems);
+    }
+
     /// <summary>Adds the live row count of each drilled table. A failure to read live counts never fails the drill.</summary>
     private static async Task<List<DrillTableResult>> AddLiveCountsAsync(string liveConnectionString, List<DrillTableResult> results, CancellationToken ct)
     {
@@ -130,8 +204,13 @@ internal static class SnapshotRestoreDrill
 
     /// <summary>COPYs every manifest table (except migration history/settings) from CSV into the target and checks row counts.</summary>
     internal static async Task<List<DrillTableResult>> LoadTablesAsync(
-        string connectionString, string snapshotDir, SnapshotManifest manifest, List<string> problems, CancellationToken ct)
+        string connectionString, string snapshotDir, SnapshotManifest manifest, List<string> problems, CancellationToken ct, string schema = "public")
     {
+        if (!SafeIdentifier.IsMatch(schema))
+        {
+            throw new InvalidOperationException("Unsafe schema name.");
+        }
+
         // The manifest and CSV headers come from an uploaded bundle: only plain identifiers are ever interpolated into SQL.
         foreach (var t in manifest.Tables)
         {
@@ -160,7 +239,7 @@ internal static class SnapshotRestoreDrill
 
             var header = columns.Select(c => "\"" + c + "\"");
             await using (var import = await conn.BeginTextImportAsync(
-                $"COPY \"{t.Table}\" ({string.Join(",", header)}) FROM STDIN (FORMAT csv, HEADER true)", ct))
+                $"COPY \"{schema}\".\"{t.Table}\" ({string.Join(",", header)}) FROM STDIN (FORMAT csv, HEADER true)", ct))
             {
                 var buf = new char[81920];
                 using var reader = new StreamReader(file);
@@ -171,7 +250,7 @@ internal static class SnapshotRestoreDrill
                 }
             }
 
-            await using var count = new NpgsqlCommand($"SELECT count(*) FROM \"{t.Table}\"", conn);
+            await using var count = new NpgsqlCommand($"SELECT count(*) FROM \"{schema}\".\"{t.Table}\"", conn);
             var restored = (long)(await count.ExecuteScalarAsync(ct))!;
             var ok = restored == t.Rows;
             results.Add(new DrillTableResult(t.Table, t.Rows, restored, ok));
@@ -183,8 +262,9 @@ internal static class SnapshotRestoreDrill
 
         // COPY wrote explicit ids, so every serial/identity sequence is still at 1. Without this the next insert
         // (ledger row, backup run, ...) would hit a duplicate key after a restore/import.
-        await using (var seq = new NpgsqlCommand(ResetSequencesSql, conn))
+        if (schema == "public")
         {
+            await using var seq = new NpgsqlCommand(ResetSequencesSql, conn);
             await seq.ExecuteNonQueryAsync(ct);
         }
 

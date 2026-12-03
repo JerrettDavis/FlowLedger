@@ -159,14 +159,17 @@ off nothing below changes.
 | Piece | Holds | Backed up by |
 |---|---|---|
 | Each ledger shard (`primary`, `flowledger-shard-<name>`, ...) | the tenant rows of the tenants assigned to it; `primary` also holds every host-wide table | the scheduled backup: **one verified snapshot, one restore drill and one off-site copy per shard**, in the same cycle (`backup-*` for primary, `shard-<name>/backup-*` for the others; restic receives every directory) |
-| The tenant directory database (`ConnectionStrings:directory`) | logins, the `tenant_ref` mapping, the **tenant to shard map**, billing state and the **wrapped data keys (DEKs)** | **not covered by the scheduled backup**: take it with your own `pg_dump` or managed-Postgres backup, on the same schedule as the shards |
+| The tenant directory database (`ConnectionStrings:directory`) | logins, the `tenant_ref` mapping, the **tenant to shard map**, billing state and the **wrapped data keys (DEKs)** | the scheduled backup (ADR 0023 P6), whenever `TenantProtection:Directory` is on: a verified snapshot of the whole `directory` schema in `directory/backup-*`, a restore drill into a scratch database migrated with the directory's own migrations, restic copy and the same retention. The drill role needs `CREATEDB` on that server |
 | The key-encryption key (KEK; `TenantEncryption:*`, the key provider) and `TenantProtection:DirectoryKey` | unwraps the DEKs; derives the pseudonymous ledger ids | **outside both databases, by design.** Escrow it separately (password manager, KMS or HSM export, sealed offsite copy) |
 
 **Key escrow requirement.** Once column encryption is on, ledger rows hold ciphertext that only a tenant's DEK opens, DEKs are stored
 wrapped in the directory database, and only the KEK unwraps them. **Losing the KEK means losing all encrypted data, in every backup, for
 every tenant**: there is no recovery and no back door. Losing the directory database loses the DEKs (and the tenant to shard map) the same
 way. Keep at least two independent copies of the KEK and the directory key, somewhere that survives the loss of the host and of the backup
-repository, and rehearse a restore with them. A previous KEK must stay available until every DEK has been re-wrapped under the new one.
+repository, and rehearse a restore with them. A previous KEK must stay available until every DEK has been re-wrapped under the new one
+(`--key-rotate-kek` reports 0 remaining; see [the P6 addendum](../adr/0023-p6-key-rotation-crypto-shred-addendum.md)). A backup is only as
+good as the KEK you can still produce: **crypto-shred** (`--tenant-crypto-shred`) deliberately destroys a tenant's DEKs so that tenant's
+ciphertext in every backup becomes permanently unreadable, which also means a restore of that tenant is impossible afterwards.
 
 **Restore.** Restore the directory database first, then each shard from its own snapshot into an empty database for that shard (the restore
 drill is the reference procedure), then run `--migrate`. `POST /api/data/import` is **refused while sharding is on** because a single-database

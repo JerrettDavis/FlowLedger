@@ -127,8 +127,15 @@ internal sealed class HmacLedgerTenantIdDeriver : ILedgerTenantIdDeriver
 /// A second writer racing to create the same version (same KEK) loses with an exception rather than overwriting the winner's key,
 /// which would orphan data already encrypted under it.
 /// </summary>
-internal sealed class DirectoryTenantKeyStore(DirectoryDb directory) : ITenantKeyStore
+internal sealed class DirectoryTenantKeyStore(DirectoryDb directory) : ITenantKeyStore, FlowLedger.Infrastructure.Encryption.ITenantKeyDestroyer
 {
+    /// <summary>Crypto-shred: deletes every wrapped DEK of the tenant. The blind-index root is the tenant's oldest DEK, so it goes with them.</summary>
+    public int DeleteKeys(Guid tenantId)
+    {
+        using var db = directory.Create();
+        return db.Database.ExecuteSql($"DELETE FROM directory.tenant_keys WHERE ledger_tenant_id = {tenantId}");
+    }
+
     public IReadOnlyList<TenantKeyRecord> GetKeys(Guid tenantId)
     {
         using var db = directory.Create();

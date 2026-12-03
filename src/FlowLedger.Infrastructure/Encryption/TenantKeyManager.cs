@@ -103,6 +103,18 @@ internal sealed class TenantKeyManager : ITenantKeyManager
         return rewritten;
     }
 
+    /// <summary>Drops this process's cached DEKs of one tenant (after a crypto-shred or a DEK rotation). Other processes keep theirs until the TTL lapses.</summary>
+    public void Forget(Guid tenantId)
+    {
+        foreach (var key in _cache.Keys.Where(k => k.Tenant == tenantId))
+        {
+            _cache.TryRemove(key, out _);
+        }
+    }
+
+    /// <summary>The configured cache lifetime: how long a running process may keep using a DEK that was just rotated or destroyed elsewhere.</summary>
+    public TimeSpan CacheTtl => _ttl;
+
     /// <summary>Drops every cached DEK (tests, shutdown, key-compromise response).</summary>
     public void ClearCache() => _cache.Clear();
 

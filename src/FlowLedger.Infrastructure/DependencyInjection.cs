@@ -47,6 +47,8 @@ public static partial class DependencyInjection
         FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.AddColumnEncryption(services, configuration); // ADR 0023 P4; no-op while TenantProtection:ColumnEncryption is false
         FlowLedger.Infrastructure.Encryption.Columns.BlindFingerprintRegistration.AddBlindFingerprint(services, configuration); // ADR 0023 P4 follow-up; identity while TenantProtection:BlindFingerprint(Read) are false
 
+        FlowLedger.Infrastructure.Encryption.KeyLifecycleRegistration.AddKeyLifecycle(services, configuration); // ADR 0023 P6 operator commands; no-op unless the envelope cipher and the directory are on
+
         return services;
     }
 
@@ -143,6 +145,8 @@ public static partial class DependencyInjection
                 int.TryParse(configuration["TenantProtection:ShardCacheSeconds"], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds >= 0
                     ? TimeSpan.FromSeconds(seconds)
                     : null));
+            services.AddSingleton(sp => new FlowLedger.Infrastructure.Sharding.ShardRouteGuard(
+                sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ITenantShardResolver>(), sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>()));
             services.AddSingleton(sp => new FlowLedger.Infrastructure.Sharding.ShardedContexts(
                 sp,
                 sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>(),
@@ -160,7 +164,7 @@ public static partial class DependencyInjection
             var dataSource = sharding
                 ? FlowLedger.Infrastructure.Sharding.ShardRouting.Route(options, serviceProvider)
                 : serviceProvider.GetRequiredService<Npgsql.NpgsqlDataSource>();
-            ConfigureLedgerContext(options, serviceProvider, dataSource, rowLevelSecurity, columnEncryption);
+            ConfigureLedgerContext(options, serviceProvider, dataSource, rowLevelSecurity, columnEncryption, sharding);
         });
 
         // ── Domain event dispatching ────────────────────────────────────────────
@@ -236,8 +240,14 @@ public static partial class DependencyInjection
 
     /// <summary>The one place a ledger context's options are assembled: RLS and column-encryption interceptors, the shard's data source, retry.</summary>
     internal static void ConfigureLedgerContext(
-        DbContextOptionsBuilder options, IServiceProvider serviceProvider, Npgsql.NpgsqlDataSource dataSource, bool rowLevelSecurity, bool columnEncryption)
+        DbContextOptionsBuilder options, IServiceProvider serviceProvider, Npgsql.NpgsqlDataSource dataSource, bool rowLevelSecurity, bool columnEncryption, bool sharding = false)
     {
+        if (sharding)
+        {
+            // A singleton: EF builds one internal service provider per distinct interceptor instance, so a per-context guard would be rebuilt per request.
+            options.AddInterceptors(serviceProvider.GetRequiredService<FlowLedger.Infrastructure.Sharding.ShardRouteGuard>());
+        }
+
         if (rowLevelSecurity)
         {
             options.AddInterceptors(serviceProvider.GetRequiredService<FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor>());
