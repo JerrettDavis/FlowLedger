@@ -53,6 +53,16 @@ Use **test mode** until you have run through this end to end.
 - **Tenant not in the directory.** Checkout answers 409 until the tenant exists in the directory (run `--directory-populate`).
 - **Lapse.** A cancelled or unpaid subscription simply stops producing paid periods. Data is never deleted; the tenant keeps what the fallback rule covers, and provider sync pauses until a licence is active again.
 
+## Subscription page (phase B4)
+
+Signed-in users get **Subscription** under Settings at `/account/subscription` showing their plan, add-ons, connectivity, paid-through date, release-train coverage and which features they can use, with **Subscribe** (checkout) and **Change plan / Manage billing** (portal) buttons and clear lapsed messaging ("your data stays yours; export is always available", with a link to Data & Backups for the household owner).
+
+- **Both processes need the switch.** The API reads `Billing:Mode`. The Web app reads the same key (`Billing__Mode=Enabled` on the web host) to show the nav entry and page; with it off (the default) the nav entry is absent, the page only says billing is off, and the Web app never calls the billing API. A mismatch is safe: if only the Web host has it on and the API has not, the page shows a "not available" message.
+- **`GET /api/billing/status`** (signed-in, rate limited, mapped only when billing is Enabled) returns the data above for the caller's own tenant. It carries no Stripe customer, subscription or price ids and no secrets. `state` is `never`, `active` or `lapsed`; `paidThrough` is the first instant no longer paid; `coveredTrain` is the newest feature release the licence covers (the app's own train while active); `connectivity.syncAllowed` is the same answer the sync gate gives, with a `reason` when it is false; each feature lists `introducedInTrain`, `allowed` and a `reason` when denied.
+- **No grace period.** The fallback-version rule is the grace: a lapsed licence keeps everything up to `coveredTrain`.
+- **Changing a plan** for an existing subscriber goes through the Customer Portal (checkout answers 409 while a subscription exists; the page then opens the portal for you).
+- **402 on linking a bank.** When a tenant without an active connectivity subscription tries to link a bank, the API answers `402` (`code: "subscription_required"`, phase B3) and the web app shows an explanation with an **Open Subscription** button instead of a generic failure.
+
 ## Not in this phase
 
-Connectivity metering and sync gating (B3), the cost and margin report (B3) and the licence admin UI (B4). Taxes: Stripe Tax or a merchant of record is a separate decision (ADR 0024).
+Connectivity metering and sync gating (B3), the cost and margin report (B3) and an operator margin view in the UI (follow-up once B3 is merged). Taxes: Stripe Tax or a merchant of record is a separate decision (ADR 0024).

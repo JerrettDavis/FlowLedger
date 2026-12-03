@@ -114,6 +114,7 @@ internal static class ApplicationPipeline
         app.MapMxEndpoints();
         app.MapQuilttEndpoints();
         app.MapBillingEndpoints();   // only when Billing:Mode is not Disabled (ADR 0024 B2)
+        app.MapBillingStatusEndpoints();   // GET /api/billing/status, same Mode guard (ADR 0024 B4)
         app.MapForecastEndpoints();
         app.MapImportEndpoints();
         return app;

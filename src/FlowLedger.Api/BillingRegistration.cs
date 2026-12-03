@@ -47,6 +47,11 @@ internal static class BillingRegistration
             return new StoredLicenceProvider(sp.GetRequiredService<ILicenceStore>(), () => accessor.HttpContext?.RequestServices.GetService<ITenantContext>()?.TenantId);
         });
         services.AddSingleton<IEntitlementService>(sp => NewEntitlements(sp));
+        services.AddSingleton(sp => new SubscriptionStatusService(
+            sp.GetRequiredService<IOptions<BillingOptions>>().Value,
+            sp.GetRequiredService<ILicenceProvider>(),
+            sp.GetRequiredService<IEntitlementService>(),
+            sp.GetRequiredService<TimeProvider>()));
         return services;
     }
 

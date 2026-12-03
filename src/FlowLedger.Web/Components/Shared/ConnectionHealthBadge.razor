@@ -2,6 +2,7 @@
 @inject ConnectionRepairService Repair
 @inject ISnackbar Snackbar
 @inject FlowLedger.Web.ApiClient.FlowLedgerApiClient Api
+@inject NavigationManager Nav
 
 @* Renders any connection's state from its connector-neutral issue (ADR 0018). No connector names or native statuses here. *@
 @if (_view.Category == ConnectionIssueCategory.Healthy)
@@ -49,6 +50,8 @@ else
     private ConnectionHealthView _view = ConnectionHealth.Describe((ConnectionIssueDto?)null, DateTimeOffset.UtcNow);
     private bool _busy;
 
+    private void OpenSubscription() => Nav.NavigateTo(BillingUi.SubscriptionPath);
+
     protected override void OnParametersSet() => _view = ConnectionHealth.Describe(Issue, DateTimeOffset.UtcNow);
 
     private static Color ToColor(HealthTone tone) => tone switch
@@ -76,7 +79,7 @@ else
                     }
                     catch (Exception syncEx)
                     {
-                        Snackbar.AddProblem(syncEx, "Sync");
+                        Snackbar.AddProblem(syncEx, "Sync", onSubscribe: OpenSubscription);
                     }
 
                     await OnRepaired.InvokeAsync();
@@ -93,7 +96,7 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.AddProblem(ex, "Reconnect");
+            Snackbar.AddProblem(ex, "Reconnect", onSubscribe: OpenSubscription);
         }
         finally
         {

@@ -24,6 +24,7 @@ class FlowLedger.Web.Components.Layout.MainLayout
 class FlowLedger.Web.Components.Layout.NavMenu
 class FlowLedger.Web.Components.Layout.ReconnectModal
 class FlowLedger.Web.Components.Pages.AccountDetail
+class FlowLedger.Web.Components.Pages.AccountSubscriptionPage
 class FlowLedger.Web.Components.Pages.Accounts
 class FlowLedger.Web.Components.Pages.AssetsPage
 class FlowLedger.Web.Components.Pages.BudgetsPage
@@ -102,6 +103,13 @@ sealed class FlowLedger.Web.ApiClient.AutoMergeDto
 sealed class FlowLedger.Web.ApiClient.AvailableProviderAccountDto
 sealed class FlowLedger.Web.ApiClient.BackupRunDto
 sealed class FlowLedger.Web.ApiClient.BackupStatusDto
+sealed class FlowLedger.Web.ApiClient.BillingAddOnDto
+sealed class FlowLedger.Web.ApiClient.BillingCheckoutRequestDto
+sealed class FlowLedger.Web.ApiClient.BillingConnectivityDto
+sealed class FlowLedger.Web.ApiClient.BillingFeatureDto
+sealed class FlowLedger.Web.ApiClient.BillingLapseDto
+sealed class FlowLedger.Web.ApiClient.BillingPlanDto
+sealed class FlowLedger.Web.ApiClient.BillingRedirectDto
 sealed class FlowLedger.Web.ApiClient.BreakdownGroupDto
 sealed class FlowLedger.Web.ApiClient.BreakdownResultDto
 sealed class FlowLedger.Web.ApiClient.BreakdownTransactionDto
@@ -195,6 +203,7 @@ sealed class FlowLedger.Web.ApiClient.SoapOperationsDto
 sealed class FlowLedger.Web.ApiClient.StrategyReportDto
 sealed class FlowLedger.Web.ApiClient.SubscriptionDto
 sealed class FlowLedger.Web.ApiClient.SubscriptionOverviewDto
+sealed class FlowLedger.Web.ApiClient.SubscriptionStatusDto
 sealed class FlowLedger.Web.ApiClient.SuggestionDto
 sealed class FlowLedger.Web.ApiClient.SyncStatusDto
 sealed class FlowLedger.Web.ApiClient.TaxEstimateDto
@@ -246,6 +255,7 @@ static class FlowLedger.Web.Connections.SnackbarProblemExtensions
 static class FlowLedger.Web.Security.SecurityHeaders
 static class FlowLedger.Web.Services.DisplayCultureMiddleware
 static class FlowLedger.Web.Services.LayoutStatusLoader
+static class FlowLedger.Web.Shared.BillingUi
 static class FlowLedger.Web.Shared.ChartSummary
 static class FlowLedger.Web.Shared.ConfirmationExtensions
 static class FlowLedger.Web.Shared.FormRules

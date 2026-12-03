@@ -27,12 +27,13 @@ public sealed class BillingRouteSweepTests(BillingEnabledApiFactory enabled, Fai
     }
 
     [Fact]
-    public void With_billing_Enabled_exactly_three_billing_routes_exist_and_only_the_webhook_is_anonymous()
+    public void With_billing_Enabled_exactly_four_billing_routes_exist_and_only_the_webhook_is_anonymous()
     {
         var billing = Routes(enabled.Services).Where(r => r.Key.Contains("/api/billing", StringComparison.Ordinal)).ToList();
 
         billing.Select(r => r.Key).Should().BeEquivalentTo(
-            $"POST {BillingEndpoints.CheckoutRoute}", $"POST {BillingEndpoints.PortalRoute}", $"POST {BillingEndpoints.WebhookRoute}");
+            $"POST {BillingEndpoints.CheckoutRoute}", $"POST {BillingEndpoints.PortalRoute}", $"POST {BillingEndpoints.WebhookRoute}",
+            $"GET {BillingStatusEndpoints.StatusRoute}");
         billing.Where(r => r.Anonymous).Select(r => r.Key).Should().Equal($"POST {BillingEndpoints.WebhookRoute}");
     }
 
@@ -47,7 +48,7 @@ public sealed class BillingRouteSweepTests(BillingEnabledApiFactory enabled, Fai
     }
 
     [Fact]
-    public async Task Checkout_and_portal_reject_missing_and_wrong_credentials()
+    public async Task Checkout_portal_and_status_reject_missing_and_wrong_credentials()
     {
         var anonymous = enabled.CreateClient();
         var wrongKey = enabled.CreateClient();
@@ -57,6 +58,7 @@ public sealed class BillingRouteSweepTests(BillingEnabledApiFactory enabled, Fai
         {
             (await client.PostAsJsonAsync(BillingEndpoints.CheckoutRoute, new { })).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
             (await client.PostAsync(BillingEndpoints.PortalRoute, null)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+            (await client.GetAsync(BillingStatusEndpoints.StatusRoute)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         }
     }
 

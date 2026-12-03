@@ -18,13 +18,15 @@ internal enum FeatureAccess
 /// feature only if its covered train is at least that new (ADR 0024).
 /// <paramref name="GatesEndpoints"/> marks features exposed over HTTP; the architecture test requires an endpoint group
 /// carrying <see cref="RequiresFeatureAttribute"/> for each of them, and for no unknown key.
+/// <paramref name="DisplayName"/> is the human label shown on the subscription page (the key is used when it is null).
 /// </summary>
 internal sealed record FeatureDefinition(
     FeatureKey Key,
     ReleaseTrain IntroducedInTrain,
     FeatureAccess Access,
     string? AddOnId = null,
-    bool GatesEndpoints = true);
+    bool GatesEndpoints = true,
+    string? DisplayName = null);
 
 /// <summary>The catalogue of gated features. Prices and plan membership are configuration; which feature exists and when it shipped is code.</summary>
 internal static class FeatureCatalogue
@@ -33,7 +35,7 @@ internal static class FeatureCatalogue
 
     public static IReadOnlyList<FeatureDefinition> All { get; } =
     [
-        new(TaxEstimator, new ReleaseTrain(2026, 1), FeatureAccess.BasePlan),
+        new(TaxEstimator, new ReleaseTrain(2026, 1), FeatureAccess.BasePlan, DisplayName: "Tax estimate"),
     ];
 
     public static FeatureDefinition? Find(FeatureKey key) => All.FirstOrDefault(f => f.Key == key);
