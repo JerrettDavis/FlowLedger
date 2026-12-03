@@ -6,14 +6,14 @@
 `127.0.0.1:55440`, the published Api image-equivalent (`dotnet publish -c Release`) run as `Environment=Staging`, demo data from the Simulated provider. Each stage
 runs forward, is verified, rolls back, is verified again, and (where the runbook continues from it) goes forward again.
 
-Result of the run recorded here: **162 checks passed, 0 failed**.
+Result of the run recorded here: **163 checks passed, 0 failed**.
 
 | Stage | Forward | Rollback | What was exercised |
 | --- | --- | --- | --- |
 | 0 backup, pre-flight, offboard | ok | ok | `backup-now` with restore drill, the read-only duplicate-tenant query, `pg_dump`, household offboarding refused (409), wrong `confirmTenantId` refused (400), mirror tenant offboarded, snapshot restore recovers it |
 | 1 directory | ok | ok | directory equal to the ledger refused, `--migrate`, `--directory-populate --dry-run`, real, idempotent re-run, directory backup + drill, `Directory=false` |
 | 2 column encryption | ok | ok | verify before (3), dry run mints no key, pilot tenant, all tenants, strict reads, three negative guards (refuse to start x2, Warn gives `Degraded`), strict off, `Write=false`, `decrypt-all` (dry run, pilot, all), `verify --require-decrypted`, flag off, forward again |
-| 3 blind fingerprint + text | ok | ok | read stage, write stage, backfill, `--require-complete`; text group backfill and in-memory list/search; text-only rollback; fingerprint stage 2 to 1; both flags off refused; restore of the pre-stage-3 dumps read with the escrowed KEK and directory key; a wrong KEK cannot read; forward again, strict reads |
+| 3 blind fingerprint + text | ok | ok | read stage, write stage, text backfill refused while a clear fingerprint remains, fingerprint backfill, `--require-complete`; text group backfill and in-memory list/search; text-only rollback; fingerprint stage 2 to 1; both flags off refused; restore of the pre-stage-3 dumps read with the escrowed KEK and directory key; a wrong KEK cannot read; forward again, strict reads |
 | 4 row-level security | ok | ok | roles, `--migrate` applies 28 policies, runtime role NOBYPASSRLS (zero rows without a tenant, no cross-tenant rows, no DDL), backup under the runtime role (fails until it has `CREATEDB` + `SET session_replication_role`), CLI commands as the runtime role, rollback SQL, flag off, forward again |
 | 5 sharding + `--shard-move` | ok | ok | exit 2 with sharding off, two-shard `--migrate`, `/ready`, dry run, move to shard `b` (rows, ciphertext still readable), move back, sharding off |
 | ops key rotation + crypto-shred | ok | ok | `--key-rotate-kek` (dry run, real, idempotent, only the new KEK reads), rotate back, `--key-rotate-dek` + `--resume`, crypto-shred token round trip, household refused |
