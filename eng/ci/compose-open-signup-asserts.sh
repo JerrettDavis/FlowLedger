@@ -66,3 +66,19 @@ for svc in api web; do
   [ "$(container_env "$svc" Billing__Mode)" = "Enabled" ] || fail "Billing__Mode must be Enabled on $svc"
 done
 echo "ok  api ready, web alive, billing route mapped, Billing__Mode set on api and web"
+
+# The web UI must not share the backend network (redis, ledger): only frontend and the internal identity network.
+nets=$(docker inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$($DC ps -q web)")
+case "$nets" in *_backend*) fail "web must not be attached to the backend network (attached to: $nets)" ;; esac
+case "$nets" in *_identity*) ;; *) fail "web must be attached to the identity network (attached to: $nets)" ;; esac
+echo "ok  web networks: $nets"
+
+# No secret file may be world-readable on the host (SECRETS_DIR is set by CI; skipped when unset).
+if [ -n "${SECRETS_DIR:-}" ]; then
+  for f in "$SECRETS_DIR"/*; do
+    mode=$(stat -c %a "$f")
+    case "$mode" in *[0-7]0) ;; *) fail "secret file $f has mode $mode (must not be readable by others)" ;; esac
+    case "$mode" in ??[1-7]|??[1-7]*) fail "secret file $f has mode $mode" ;; esac
+  done
+  echo "ok  secret files are not world-readable"
+fi

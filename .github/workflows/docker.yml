@@ -399,6 +399,7 @@ jobs:
       - name: Assert roles, databases, RLS, migrations and health
         env:
           DC: docker compose ${{ env.COMPOSE_FILES }} --profile full
+          SECRETS_DIR: ./secrets
         run: sh eng/ci/compose-open-signup-asserts.sh
 
       - name: Show compose logs on failure

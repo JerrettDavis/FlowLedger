@@ -47,7 +47,7 @@ The overlay forwards each setting to the processes that read it, from `.env` (na
 
 Notes:
 
-- **Least privilege.** SMTP and OAuth secrets reach the web container only; Stripe keys reach the api only; the identity connection string reaches the web only. The web container joins the `backend` network only to reach its identity database.
+- **Least privilege.** SMTP and OAuth secrets reach the web container only; Stripe keys reach the api only; the identity connection string reaches the web only. The web container joins a dedicated internal `identity` network that only postgres and the web UI share, so it reaches its identity database and nothing else on the backend (no Redis, no ledger or directory credentials); it keeps `frontend` for the api and outbound SMTP, OAuth and captcha calls.
 - **Household tenant id.** With sign-in on (`Signup__Mode` Invite/Open) the web UI refuses to start while `API__TENANTID` is the well-known `00000000-0000-0000-0000-000000000001` on a new install. Set `API__TENANTID` to a random GUID and `API__TENANTSIGNINGKEY` (see [upgrading.md](upgrading.md)).
 - **Billing needs the directory:** `Billing__Mode=Enabled` requires `TenantProtection__Directory=true` (billing tables live in the directory store). Use Stripe **test** keys (`sk_test_...`) until the Stripe step of [setup-wizard.md](setup-wizard.md) is done; never put a live key in a file that is committed.
 - **Sharding** needs the directory (`TenantProtection__Sharding=true` together with `TenantProtection__Directory=true`). `docker-compose.shards.yml` adds one example shard `two`; copy its blocks for more. Nothing is routed to a shard until you move a tenant (`--shard-move`, [database.md](database.md)).
@@ -57,7 +57,9 @@ Notes:
 Nothing secret is written in a compose file. There are two channels:
 
 1. **Files** (preferred, mounted read-only at `/run/secrets/<name>` as Docker secrets from `${FLOWLEDGER_SECRETS_DIR:-./secrets}`, which is gitignored): `directory_key` (`TenantProtection:DirectoryKeyFile`), `tenant_kek` (`TenantEncryption:KekFile`), `smtp_password` (`Email:Smtp:PasswordFile`), `captcha_secret` (`Signup:Captcha:SecretKeyFile`). `deploy/open-signup/gen-secrets.sh` creates them. **Back up `directory_key` and `tenant_kek` with the database** and keep them in a secret store: losing either makes the data they protect unreadable.
-2. **`.env`** (gitignored, referenced as `${VAR}`): the database role passwords, Stripe keys and OAuth client secrets, because the application can only read those from the environment. Keep `.env` mode 0600. The bind-mounted secret files are mode 0644 on the host so the non-root container user can read them; protect the directory, not the files.
+2. **`.env`** (gitignored, referenced as `${VAR}`): the database role passwords, Stripe keys and OAuth client secrets, because the application can only read those from the environment. Keep `.env` mode 0600.
+
+Permissions of the secret files: `gen-secrets.sh` creates the directory 0700 and each file 0640 owned by you with the group of the container user (gid 1654; override with `FLOWLEDGER_APP_GID`). Nothing is world-readable: the container reads the bind-mounted file through its group and you keep read access for backups. Changing the group needs root, so the script runs `sudo -n chgrp` when it is not root; if that is impossible it leaves the files 0600 and prints the command to run (the containers cannot read them until you do). Compose's `uid`/`gid`/`mode` on file secrets are ignored for bind-mounted files, so the host permissions are what count.
 
 ## Aspire AppHost (dev loop)
 

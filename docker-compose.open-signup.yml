@@ -120,6 +120,9 @@ services:
       postgres:
         condition: service_healthy
 
+  postgres:
+    networks: [identity]
+
   migrate:
     environment:
       <<: [*data-env, *setup-env]
@@ -168,14 +171,19 @@ services:
       Auth__External__Apple__PrivateKey: ${Auth__External__Apple__PrivateKey:-}
       Auth__External__X__ClientId: ${Auth__External__X__ClientId:-}
       Auth__External__X__ClientSecret: ${Auth__External__X__ClientSecret:-}
-    # The web UI joins the backend network ONLY to reach its identity database; it still never sees redis or the ledger credentials.
-    networks: [frontend, backend]
+    # A dedicated, internal `identity` network joined only by postgres and web: the web UI reaches its identity database and nothing else
+    # on the backend (no redis, no ledger or directory credentials). It keeps `frontend` (api, outbound SMTP / OAuth / captcha).
+    networks: [identity]
     secrets: [smtp_password, captcha_secret]
 
   worker:
     environment:
       <<: [*data-env, *setup-env]
     secrets: [directory_key, tenant_kek]
+
+networks:
+  identity:
+    internal: true
 
 # Mounted at /run/secrets/<name>. Create the files with deploy/open-signup/gen-secrets.sh (or by hand); never commit them.
 secrets:
