@@ -85,7 +85,16 @@ internal static class AccountPages
         return Page("Sign in", sb.ToString());
     }
 
-    public static string Register(PageModel m, string returnUrl, string? email, string? displayName, IEnumerable<string>? errors)
+    /// <summary>The Cloudflare Turnstile widget (it fills the <c>cf-turnstile-response</c> field of the form it sits in). Empty when no CAPTCHA is configured.</summary>
+    private static string Captcha(string? siteKey) =>
+        string.IsNullOrEmpty(siteKey)
+            ? string.Empty
+            : $"<div class=\"cf-turnstile\" data-sitekey=\"{E(siteKey)}\"></div><script src=\"{TurnstileScript}\" async defer></script>";
+
+    internal const string TurnstileScript = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+    internal const string CaptchaField = "cf-turnstile-response";
+
+    public static string Register(PageModel m, string returnUrl, string? email, string? displayName, IEnumerable<string>? errors, string? captchaSiteKey = null)
     {
         var sb = new StringBuilder(Messages(errors, null));
         sb.Append("<form method=\"post\" action=\"/auth/register\">").Append(Hidden(m)).Append(ReturnField(returnUrl));
@@ -93,6 +102,7 @@ internal static class AccountPages
             .Append(LocalAccountService.MaxDisplayNameLength).Append("\" value=\"").Append(E(displayName)).Append("\">");
         sb.Append("<label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required maxlength=\"254\" value=\"").Append(E(email)).Append("\">");
         sb.Append("<p>We will email you a link to confirm the address. You choose your password after opening it.</p>");
+        sb.Append(Captcha(captchaSiteKey));
         sb.Append("<button type=\"submit\">Send confirmation link</button></form>");
         sb.Append("<p class=\"links\"><a href=\"/auth/login?returnUrl=").Append(Uri.EscapeDataString(returnUrl)).Append("\">Already have an account?</a></p>");
         return Page("Create your account", sb.ToString());
@@ -109,11 +119,23 @@ internal static class AccountPages
         return Page("Almost done", sb.ToString());
     }
 
-    public static string ForgotPassword(PageModel m, string? notice)
+    public static string ChangePassword(PageModel m, IEnumerable<string>? errors)
     {
-        var sb = new StringBuilder(Messages(null, notice));
+        var sb = new StringBuilder(Messages(errors, null));
+        sb.Append("<form method=\"post\" action=\"/auth/change-password\">").Append(Hidden(m));
+        sb.Append("<label for=\"currentPassword\">Current password</label><input id=\"currentPassword\" name=\"currentPassword\" type=\"password\" autocomplete=\"current-password\" required maxlength=\"256\">");
+        sb.Append("<label for=\"password\">New password (at least 10 characters)</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"10\" maxlength=\"256\">");
+        sb.Append("<button type=\"submit\">Change password</button></form>");
+        sb.Append("<p class=\"links\"><a href=\"/\">Cancel</a></p>");
+        return Page("Change your password", sb.ToString());
+    }
+
+    public static string ForgotPassword(PageModel m, string? notice, IEnumerable<string>? errors = null, string? captchaSiteKey = null)
+    {
+        var sb = new StringBuilder(Messages(errors, notice));
         sb.Append("<form method=\"post\" action=\"/auth/forgot-password\">").Append(Hidden(m));
         sb.Append("<label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required maxlength=\"254\">");
+        sb.Append(Captcha(captchaSiteKey));
         sb.Append("<button type=\"submit\">Send reset link</button></form>");
         sb.Append("<p class=\"links\"><a href=\"/auth/login\">Back to sign in</a></p>");
         return Page("Reset your password", sb.ToString());

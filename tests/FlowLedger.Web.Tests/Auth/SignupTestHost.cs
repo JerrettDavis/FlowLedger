@@ -53,6 +53,30 @@ internal sealed class FakeBreachChecker(params string[] breached) : IBreachedPas
     public Task<bool> IsBreachedAsync(string password, CancellationToken ct = default) => Task.FromResult(breached.Contains(password, StringComparer.Ordinal));
 }
 
+/// <summary>A CAPTCHA verifier that accepts exactly <see cref="GoodToken"/> and records every call.</summary>
+internal sealed class FakeCaptchaVerifier : ICaptchaVerifier
+{
+    public const string GoodToken = "good-token";
+
+    public List<(string? Token, string? Ip)> Calls { get; } = [];
+
+    public Task<bool> VerifyAsync(string? token, string? remoteIp, CancellationToken ct = default)
+    {
+        Calls.Add((token, remoteIp));
+        return Task.FromResult(token == GoodToken);
+    }
+}
+
+/// <summary>A clock the test moves by hand: nothing here ever sleeps.</summary>
+internal sealed class ManualClock(DateTimeOffset start) : TimeProvider
+{
+    private DateTimeOffset _now = start;
+
+    public override DateTimeOffset GetUtcNow() => _now;
+
+    public void Advance(TimeSpan by) => _now += by;
+}
+
 /// <summary>The real auth setup and endpoints on an in-memory TestServer: no network, no database server, no API.</summary>
 internal sealed class SignupTestHost : IAsyncDisposable
 {
@@ -75,7 +99,11 @@ internal sealed class SignupTestHost : IAsyncDisposable
     public IReadOnlyList<string> RoutePatterns =>
         _app.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>().Select(e => e.RoutePattern.RawText ?? string.Empty).ToList();
 
-    public static async Task<SignupTestHost> StartAsync(Dictionary<string, string?> config, params string[] breachedPasswords)
+    public static Task<SignupTestHost> StartAsync(Dictionary<string, string?> config, params string[] breachedPasswords) =>
+        StartAsync(config, configure: null, breachedPasswords);
+
+    /// <param name="configure">Runs after the defaults (fake email sender, resolver, breach checker) so a test can swap in its own clock, CAPTCHA verifier, etc.</param>
+    public static async Task<SignupTestHost> StartAsync(Dictionary<string, string?> config, Action<IServiceCollection>? configure, params string[] breachedPasswords)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
         builder.WebHost.UseTestServer();
@@ -102,6 +130,8 @@ internal sealed class SignupTestHost : IAsyncDisposable
             builder.Services.RemoveAll<DbContextOptions<IdentityStoreDbContext>>();
             builder.Services.AddDbContext<IdentityStoreDbContext>(o => o.UseInMemoryDatabase(name));
         }
+
+        configure?.Invoke(builder.Services);
 
         var app = builder.Build();
         app.UseAuthentication();

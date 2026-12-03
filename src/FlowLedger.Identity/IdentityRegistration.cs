@@ -52,6 +52,50 @@ internal static class IdentityRegistration
                 n => n.MigrationsHistoryTable(IdentityStoreDbContext.MigrationsHistoryTable, IdentityStoreDbContext.Schema));
         }
 
+        var captchaErrors = signup.Captcha.Validate();
+        if (captchaErrors.Count > 0)
+        {
+            throw new InvalidOperationException(string.Join(" ", captchaErrors));
+        }
+
+        signup.Captcha.ResolveSecrets();
+        if (signup.Captcha.IsTurnstile)
+        {
+            services.AddHttpClient<ICaptchaVerifier, TurnstileCaptchaVerifier>(c =>
+            {
+                c.BaseAddress = new Uri("https://challenges.cloudflare.com/");
+                c.Timeout = TimeSpan.FromSeconds(5);
+            });
+        }
+        else
+        {
+            services.TryAddSingleton<ICaptchaVerifier, NoCaptchaVerifier>();
+        }
+
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<AccountEmailThrottle>();
+
+        var smtp = cfg.GetSection(SmtpOptions.SectionName).Get<SmtpOptions>() ?? new SmtpOptions();
+        if (smtp.IsConfigured)
+        {
+            var smtpErrors = smtp.Validate();
+            if (smtpErrors.Count > 0)
+            {
+                throw new InvalidOperationException("Invalid email settings: " + string.Join(" ", smtpErrors));
+            }
+
+            smtp.ResolveSecrets();
+            services.AddSingleton(Microsoft.Extensions.Options.Options.Create(smtp));
+            services.AddSingleton<AccountEmailQueue>();
+            services.AddSingleton<IAccountMailTransport, MailKitAccountMailTransport>();
+            services.AddSingleton<IAccountEmailSender, SmtpAccountEmailSender>();
+            services.AddHostedService<AccountEmailDispatcher>();
+        }
+        else
+        {
+            services.TryAddSingleton<IAccountEmailSender, LoggingAccountEmailSender>();
+        }
+
         services.AddDbContext<IdentityStoreDbContext>(configureDb);
 
         services.AddIdentityCore<ApplicationUser>(o =>
@@ -86,7 +130,6 @@ internal static class IdentityRegistration
             services.TryAddSingleton<IBreachedPasswordChecker, NoBreachedPasswordChecker>();
         }
 
-        services.TryAddSingleton<IAccountEmailSender, LoggingAccountEmailSender>();
         services.AddScoped<LocalAccountService>();
         services.AddHostedService<IdentityStartupGuard>();
         services.AddHostedService<IdentityStoreMigrationService>();

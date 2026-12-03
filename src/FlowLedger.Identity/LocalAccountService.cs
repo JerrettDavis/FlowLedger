@@ -54,7 +54,8 @@ internal sealed record CompleteResult(ResetOutcome Outcome, IReadOnlyList<string
 internal sealed class LocalAccountService(
     UserManager<ApplicationUser> users,
     IAccountEmailSender email,
-    IOptions<SignupOptions> options)
+    IOptions<SignupOptions> options,
+    AccountEmailThrottle throttle)
 {
     public const int MaxEmailLength = 254;
     public const int MaxDisplayNameLength = 200;
@@ -64,7 +65,7 @@ internal sealed class LocalAccountService(
     /// redeemed (<see cref="CompleteRegistrationAsync"/>), so whoever typed the address into this form can never hold a credential for it; an
     /// unconfirmed account has no usable password and cannot sign in. Re-registering an unconfirmed address only resends a link.
     /// </summary>
-    public async Task<RegisterResult> RegisterAsync(string? emailAddress, string? displayName, Uri publicBase, CancellationToken ct = default)
+    public async Task<RegisterResult> RegisterAsync(string? emailAddress, string? displayName, Uri publicBase, CancellationToken ct = default, string? clientIp = null)
     {
         var address = NormalizeEmail(emailAddress);
         if (address is null)
@@ -85,7 +86,7 @@ internal sealed class LocalAccountService(
             // (its owner can use "forgot password").
             if (!existing.EmailConfirmed)
             {
-                await SendConfirmationAsync(existing, publicBase, ct);
+                await SendConfirmationAsync(existing, publicBase, clientIp, ct);
             }
 
             return new RegisterResult(RegisterOutcome.Accepted, []);
@@ -106,7 +107,7 @@ internal sealed class LocalAccountService(
                 : new RegisterResult(RegisterOutcome.InvalidEmail, created.Errors.Select(e => e.Description).ToList());
         }
 
-        await SendConfirmationAsync(user, publicBase, ct);
+        await SendConfirmationAsync(user, publicBase, clientIp, ct);
         return new RegisterResult(RegisterOutcome.Accepted, []);
     }
 
@@ -216,11 +217,17 @@ internal sealed class LocalAccountService(
     }
 
     /// <summary>Sends a reset link when the address has a confirmed account. Returns nothing, so the response cannot reveal whether it does.</summary>
-    public async Task RequestPasswordResetAsync(string? emailAddress, Uri publicBase, CancellationToken ct = default)
+    public async Task RequestPasswordResetAsync(string? emailAddress, Uri publicBase, CancellationToken ct = default, string? clientIp = null)
     {
         var address = NormalizeEmail(emailAddress);
         var user = address is null ? null : await users.FindByEmailAsync(address);
         if (user is null || !user.EmailConfirmed)
+        {
+            return;
+        }
+
+        // Over the per-address / per-client limit: send nothing and say nothing (the caller's answer is the same).
+        if (!throttle.TryAcquire(user.Email!, clientIp))
         {
             return;
         }
@@ -251,8 +258,58 @@ internal sealed class LocalAccountService(
             : new ResetResult(ResetOutcome.InvalidPassword, result.Errors.Select(e => e.Description).ToList());
     }
 
-    private async Task SendConfirmationAsync(ApplicationUser user, Uri publicBase, CancellationToken ct)
+    /// <summary>
+    /// Changes the password of a signed-in local account. The current password is required (a stolen session cannot take the account over), a wrong one
+    /// counts towards lockout, the new one goes through the same validators as every password (length, breach check), and the security stamp rotates, which
+    /// ends every other session of the account.
+    /// </summary>
+    public async Task<ResetResult> ChangePasswordAsync(Guid userId, string? currentPassword, string? newPassword)
     {
+        var rejected = new ResetResult(ResetOutcome.InvalidPassword, ["The current password is incorrect."]);
+        var user = await users.FindByIdAsync(userId.ToString());
+        if (user is null || user.PasswordHash is null || string.IsNullOrEmpty(currentPassword))
+        {
+            return rejected;
+        }
+
+        if (await users.IsLockedOutAsync(user))
+        {
+            return new ResetResult(ResetOutcome.InvalidPassword, ["Too many failed attempts. Try again in 15 minutes, or reset your password."]);
+        }
+
+        if (string.IsNullOrEmpty(newPassword))
+        {
+            return new ResetResult(ResetOutcome.InvalidPassword, ["Enter a new password."]);
+        }
+
+        if (string.Equals(currentPassword, newPassword, StringComparison.Ordinal))
+        {
+            return new ResetResult(ResetOutcome.InvalidPassword, ["Choose a password different from the current one."]);
+        }
+
+        var result = await users.ChangePasswordAsync(user, currentPassword, newPassword);
+        if (result.Succeeded)
+        {
+            await users.ResetAccessFailedCountAsync(user);
+            return new ResetResult(ResetOutcome.Succeeded, []);
+        }
+
+        if (result.Errors.Any(e => e.Code == "PasswordMismatch"))
+        {
+            await users.AccessFailedAsync(user);
+            return rejected;
+        }
+
+        return new ResetResult(ResetOutcome.InvalidPassword, result.Errors.Select(e => e.Description).ToList());
+    }
+
+    private async Task SendConfirmationAsync(ApplicationUser user, Uri publicBase, string? clientIp, CancellationToken ct)
+    {
+        if (!throttle.TryAcquire(user.Email!, clientIp))
+        {
+            return;
+        }
+
         var token = EncodeToken(await users.GenerateEmailConfirmationTokenAsync(user));
         await email.SendConfirmationAsync(user.Id, user.Email!, Link(publicBase, "/auth/confirm-email", user.Id, token), ct);
     }

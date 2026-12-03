@@ -25,6 +25,12 @@ internal sealed class SignupOptions
     /// <summary>Check new passwords against the Have I Been Pwned range API (k-anonymity: only a 5 character hash prefix leaves the server).</summary>
     public bool BreachCheck { get; set; } = true;
 
+    /// <summary>Limits on confirmation and reset emails per address and per client + address (<c>Signup:Throttle</c>).</summary>
+    public EmailThrottleOptions Throttle { get; set; } = new();
+
+    /// <summary>Human verification on the register and forgot-password forms (<c>Signup:Captcha</c>; off by default).</summary>
+    public CaptchaOptions Captcha { get; set; } = new();
+
     public bool Enabled => Mode != PublicSignupMode.Closed;
 
     /// <summary>The invite list, shared with the API so both enforce the same one.</summary>
