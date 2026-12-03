@@ -106,5 +106,6 @@ internal interface IDatabaseProbe
 /// <summary>Port: what the billing configuration validator says if <c>Billing:Mode</c> were Enabled (an invalid Enabled configuration stops the API from starting, so the wizard checks first).</summary>
 internal interface ISetupBillingCheck
 {
-    IReadOnlyList<string> ProblemsIfEnabled();
+    /// <param name="pending">Configuration the API would run with after a restart: the values the operator saved (environment values already win), keyed by configuration key.</param>
+    IReadOnlyList<string> ProblemsIfEnabled(IReadOnlyDictionary<string, string?> pending);
 }

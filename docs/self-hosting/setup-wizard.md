@@ -18,7 +18,7 @@ switched off with `Setup__Enabled=false` (the routes then answer 404).
 | Email (SMTP) | `Email:Smtp:*` | connect, TLS, authenticate; **no mail is sent** |
 | Turnstile | `Signup:Captcha:*` | asks Cloudflare whether the secret is real, with a dummy token |
 | Google, Facebook, Microsoft, Apple, X | client id and secret; shows the redirect URI to register and a link to each console | credentials present (Apple: secret or team/key/private key); no provider call |
-| Stripe | secret key, webhook signing secret, price ids (base, connectivity, add-ons), portal configuration id, webhook URL, dashboard deep links | retrieves the account and every price (GET only); checks mode, archived, one-time prices |
+| Stripe | secret key, webhook signing secret, checkout and portal return URLs, price ids (base, connectivity, add-ons), the webhook URL to register ({PublicBaseUrl}/api/billing/stripe/webhook), dashboard deep links | retrieves the account and every price (GET only); checks mode, archived, one-time prices |
 | Quiltt, SimpleFIN, MX | credentials | presence only; test the connector itself on the Connectors page |
 | Go live | `Signup:Mode` (Closed, Invite, Open) and `Billing:Mode` (Disabled, Enabled) | readiness gate, below |
 
@@ -38,7 +38,7 @@ values are re-sealed by the same job).
 |---|---|
 | Sign-up `Invite` | Public address, Keys, SMTP |
 | Sign-up `Open` | the above plus Turnstile |
-| Billing `Enabled` | Public address, Stripe, and the billing configuration must pass `BillingOptionsValidator` as it would at startup (an invalid Enabled configuration stops the API from starting, so the wizard checks first) |
+| Billing `Enabled` | Public address, Keys, Stripe, and the billing configuration (including the values you saved since the API started) must pass `BillingOptionsValidator` plus the B2 requirement `TenantProtection:Directory=true` (billing tables live in the directory store); an invalid Enabled configuration stops the API from starting, so the wizard checks first |
 
 `Closed` and `Disabled` are always accepted: they are the way back. Changing any value on a step returns that step to "in progress" (it is unverified
 again) until you verify it.
@@ -62,7 +62,7 @@ a field saved after the API started shows "restart needed". Only fields whose co
 
 | Applied by the API on restart (`Apply = api`) | Stored for verification and hand-off only (`Apply = environment`) |
 |---|---|
-| `Billing:Stripe:*`, `Billing:Mode` | everything else: `Signup:*`, `Email:Smtp:*`, `Auth:External:*`, `Signup:Captcha:*`, Quiltt / SimpleFIN / MX, keys |
+| `Billing:Stripe:*`, `Billing:BasePlan/Connectivity:PriceId`, add-on prices (written to `Billing:AddOns:{n}:PriceId` by add-on id), `Billing:Mode` | everything else: `Signup:*`, `Email:Smtp:*`, `Auth:External:*`, `Signup:Captcha:*`, Quiltt / SimpleFIN / MX, keys |
 
 The second column is read by the **web** host (which has no ledger database connection) or by several hosts at once (api + worker + web). Feeding
 them to only one host would leave the hosts disagreeing (for example the API requiring signed tenant assertions while the web host does not sign), so
@@ -96,7 +96,6 @@ provider, and no test contains a real key.
 
 ## Limits today
 
-* The Stripe step records and verifies the configuration. The receiving route `/api/billing/stripe/webhook` and the checkout/portal calls arrive with the
-  Stripe adapter (ADR 0024 B2); the URL is displayed so the endpoint can be registered ahead of it.
+* The wizard does not create Stripe products, prices, webhooks or the portal configuration: those are made in the Stripe dashboard (deep links are shown). Verification only reads.
 * The web host does not read wizard values (see above). A future change could let it fetch them over the existing signed API channel.
 * Verification of Quiltt, SimpleFIN, MX and the social providers is presence only; the provider consoles are where the redirect URI is proven.

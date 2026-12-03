@@ -325,17 +325,34 @@ internal sealed partial class SetupService(
             billingMissing.Add($"verify \"{Title(SetupRegistry.PublicBaseUrl)}\"");
         }
 
+        if (!Verified(SetupRegistry.Keys))
+        {
+            billingMissing.Add($"verify \"{Title(SetupRegistry.Keys)}\"");
+        }
+
         if (!Verified(SetupRegistry.Stripe))
         {
             billingMissing.Add($"verify \"{Title(SetupRegistry.Stripe)}\"");
         }
 
-        billingMissing.AddRange(BillingConfigurationProblems());
+        billingMissing.AddRange(BillingConfigurationProblems(snapshot));
         return [invite, open, new SetupGate("billing-enabled", "Billing: Enabled", billingMissing.Count == 0, billingMissing)];
     }
 
     /// <summary>Billing configuration errors if Mode were Enabled (the validator that would run at startup).</summary>
-    private List<string> BillingConfigurationProblems() => [.. billing.ProblemsIfEnabled().Select(e => "billing configuration: " + e)];
+    private List<string> BillingConfigurationProblems(Snapshot snapshot)
+    {
+        var pending = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var field in SetupRegistry.Steps.SelectMany(s => s.Fields).Where(f => f.Apply == SetupApply.Api && f.Key != SetupRegistry.BillingModeKey))
+        {
+            if (host.EnvironmentValue(field.ConfigKey) is null && snapshot.Values.TryGetValue(field.ConfigKey, out var stored) && !string.IsNullOrEmpty(stored.Value))
+            {
+                pending[field.ConfigKey] = stored.Value;
+            }
+        }
+
+        return [.. billing.ProblemsIfEnabled(pending).Select(e => "billing configuration: " + e)];
+    }
 
     private async Task<Snapshot> LoadAsync(CancellationToken ct)
     {

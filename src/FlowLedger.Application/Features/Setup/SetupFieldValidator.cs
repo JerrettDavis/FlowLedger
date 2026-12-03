@@ -42,10 +42,11 @@ internal static class SetupFieldValidator
                 ? "That is not a Stripe secret or restricted key (sk_test_, sk_live_, rk_test_ or rk_live_). Publishable keys (pk_) do not work here."
                 : null,
             "Billing:Stripe:WebhookSecret" => value.StartsWith("whsec_", StringComparison.Ordinal) ? null : "A Stripe webhook signing secret starts with whsec_.",
-            "Billing:Stripe:Prices:Base" or "Billing:Stripe:Prices:Connectivity" =>
+            "Billing:BasePlan:PriceId" or "Billing:Connectivity:PriceId" =>
                 value.StartsWith("price_", StringComparison.Ordinal) ? null : "A Stripe price id starts with price_.",
-            "Billing:Stripe:Prices:AddOns" => AddOnPricesError(value),
-            "Billing:Stripe:PortalConfigurationId" => value.StartsWith("bpc_", StringComparison.Ordinal) ? null : "A Stripe portal configuration id starts with bpc_.",
+            "Billing:AddOnPrices" => AddOnPricesError(value),
+            "Billing:Stripe:SuccessUrl" or "Billing:Stripe:CancelUrl" or "Billing:Stripe:PortalReturnUrl" =>
+                Uri.TryCreate(value, UriKind.Absolute, out var redirect) && redirect.Scheme is "https" or "http" ? null : "Enter an absolute http(s) URL.",
             "SimpleFin:AccessUrl" => Uri.TryCreate(value, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" ? null : "The access URL must be an absolute URL.",
             _ => null,
         };

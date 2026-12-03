@@ -48,13 +48,13 @@ public sealed class SetupPersistenceTests : IAsyncLifetime
         await store.SaveValuesAsync("stripe",
         [
             new SetupValueWrite("Billing:Stripe:SecretKey", Secret, true),
-            new SetupValueWrite("Billing:Stripe:Prices:Base", "price_1", false),
+            new SetupValueWrite("Billing:BasePlan:PriceId", "price_1", false),
         ], Now, default);
 
         await using var db = new HostDb(_fixture.ConnectionString).Create();
         var rows = db.SetupValues.ToDictionary(v => v.ConfigKey);
         rows["Billing:Stripe:SecretKey"].Value.Should().StartWith("v2:").And.NotContain(Secret);
-        rows["Billing:Stripe:Prices:Base"].Value.Should().Be("price_1");
+        rows["Billing:BasePlan:PriceId"].Value.Should().Be("price_1");
         var loaded = (await store.LoadValuesAsync(default)).ToDictionary(v => v.ConfigKey);
         loaded["Billing:Stripe:SecretKey"].Value.Should().Be(Secret);
 
@@ -68,9 +68,9 @@ public sealed class SetupPersistenceTests : IAsyncLifetime
         var store = Store();
         await store.SetStateAsync(new SetupStepState("stripe", SetupStepStatus.Verified, Now, null, Now), default);
 
-        await store.SaveValuesAsync("stripe", [new SetupValueWrite("Billing:Stripe:Prices:Base", "price_1", false)], Now, default);
+        await store.SaveValuesAsync("stripe", [new SetupValueWrite("Billing:BasePlan:PriceId", "price_1", false)], Now, default);
         var after = (await store.LoadStatesAsync(default)).Single(s => s.StepId == "stripe");
-        await store.SaveValuesAsync("stripe", [new SetupValueWrite("Billing:Stripe:Prices:Base", null, false)], Now, default);
+        await store.SaveValuesAsync("stripe", [new SetupValueWrite("Billing:BasePlan:PriceId", null, false)], Now, default);
 
         after.Status.Should().Be(SetupStepStatus.InProgress);
         after.LastVerifiedUtc.Should().BeNull();
@@ -89,7 +89,7 @@ public sealed class SetupPersistenceTests : IAsyncLifetime
     {
         await Store().SaveValuesAsync("stripe",
         [
-            new SetupValueWrite("Billing:Stripe:Prices:Base", "price_wizard", false),
+            new SetupValueWrite("Billing:BasePlan:PriceId", "price_wizard", false),
             new SetupValueWrite("Billing:Stripe:SecretKey", Secret, true),
             new SetupValueWrite("Billing:Mode", "Enabled", false),
         ], Now, default);
@@ -110,15 +110,15 @@ public sealed class SetupPersistenceTests : IAsyncLifetime
             cm.AddPersistedSetup("Development");
             cm.AddInMemoryCollection(new Dictionary<string, string?> { ["Billing:Mode"] = "Disabled" }); // the "environment"
 
-            cm["Billing:Stripe:Prices:Base"].Should().Be("price_wizard", "a wizard value outranks appsettings");
+            cm["Billing:BasePlan:PriceId"].Should().Be("price_wizard", "a wizard value outranks appsettings");
             cm["Billing:Stripe:SecretKey"].Should().Be(Secret, "a sealed secret is opened into the host's configuration");
             cm["Billing:Mode"].Should().Be("Disabled", "a later source (the environment) outranks the wizard");
             cm["Email:Smtp:Host"].Should().BeNull("Apply=Environment fields are not fed to the host");
 
             var host = new SetupHost(cm, new Env("Development"));
             host.EnvironmentValue("Billing:Mode").Should().Be("Disabled", "the environment locks the field");
-            host.EnvironmentValue("Billing:Stripe:Prices:Base").Should().BeNull("an appsettings default is not a lock");
-            host.ConfigValue("Billing:Stripe:Prices:Base").Should().Be("price_wizard");
+            host.EnvironmentValue("Billing:BasePlan:PriceId").Should().BeNull("an appsettings default is not a lock");
+            host.ConfigValue("Billing:BasePlan:PriceId").Should().Be("price_wizard");
         }
         finally
         {
@@ -127,9 +127,28 @@ public sealed class SetupPersistenceTests : IAsyncLifetime
     }
 
     [DockerFact]
+    public async Task Add_on_prices_are_expanded_to_the_position_of_each_add_on_in_configuration()
+    {
+        await Store().SaveValuesAsync("stripe", [new SetupValueWrite(SetupRegistry.AddOnPricesKey, "pro=price_pro, max=price_max, nope=price_x", false)], Now, default);
+        var cm = new ConfigurationManager();
+        cm.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:flowledger"] = _fixture.ConnectionString,
+            ["Billing:AddOns:0:Id"] = "plus",
+            ["Billing:AddOns:1:Id"] = "pro",
+            ["Billing:AddOns:2:Id"] = "max",
+        });
+        cm.AddPersistedSetup("Development");
+
+        cm["Billing:AddOns:0:PriceId"].Should().BeNull();
+        cm["Billing:AddOns:1:PriceId"].Should().Be("price_pro");
+        cm["Billing:AddOns:2:PriceId"].Should().Be("price_max");
+    }
+
+    [DockerFact]
     public async Task The_source_never_throws_and_Setup_IgnorePersisted_skips_it()
     {
-        await Store().SaveValuesAsync("stripe", [new SetupValueWrite("Billing:Stripe:Prices:Base", "price_wizard", false)], Now, default);
+        await Store().SaveValuesAsync("stripe", [new SetupValueWrite("Billing:BasePlan:PriceId", "price_wizard", false)], Now, default);
 
         var broken = new ConfigurationManager();
         broken.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:flowledger"] = "Host=127.0.0.1;Port=1;Database=nope;Timeout=1" });
@@ -142,9 +161,9 @@ public sealed class SetupPersistenceTests : IAsyncLifetime
         });
         ignored.AddPersistedSetup("Development");
 
-        broken["Billing:Stripe:Prices:Base"].Should().BeNull();
+        broken["Billing:BasePlan:PriceId"].Should().BeNull();
         ((IConfigurationRoot)broken).Providers.OfType<SetupConfigurationProvider>().Single().Loaded.Should().BeFalse();
-        ignored["Billing:Stripe:Prices:Base"].Should().BeNull();
+        ignored["Billing:BasePlan:PriceId"].Should().BeNull();
     }
 
     [DockerFact]

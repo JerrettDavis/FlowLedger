@@ -15,6 +15,9 @@ internal static class SetupRegistry
     public const string GoLive = "go-live";
 
     /// <summary>The <c>Signup:Mode</c> / <c>Billing:Mode</c> pair is stored as ordinary fields of the go-live step.</summary>
+    /// <summary>Pseudo configuration key holding "addOnId=price_id" pairs. The configuration source expands it to <c>Billing:AddOns:{index}:PriceId</c> using the add-on list in configuration.</summary>
+    public const string AddOnPricesKey = "Billing:AddOnPrices";
+
     public const string SignupModeKey = "signup-mode";
     public const string BillingModeKey = "billing-mode";
 
@@ -114,18 +117,21 @@ internal static class SetupRegistry
         steps.Add(new(Stripe, "Stripe billing", "Billing",
             "Connect Stripe so paid plans, add-ons and the customer portal work. Test-mode keys are accepted by default; live keys need an explicit confirmation.",
             [
-                "Start in test mode: create the products and prices in the Stripe dashboard, paste their price ids below, and verify.",
+                "Start in test mode: create the products and prices in the Stripe dashboard, paste their price ids below, and verify. Billing also needs the tenant directory store (TenantProtection:Directory=true), covered by the keys step.",
                 "Verification only reads from Stripe (retrieve the account and each price). It never creates or changes anything.",
                 "Live keys are refused until you confirm on this step that you mean to take real money.",
             ],
             [
                 new SetupField("secret-key", "Secret or restricted key", SetupFieldKind.Secret, "Billing:Stripe:SecretKey", SetupApply.Api, Placeholder: "sk_test_..."),
                 new SetupField("webhook-secret", "Webhook signing secret", SetupFieldKind.Secret, "Billing:Stripe:WebhookSecret", SetupApply.Api, Placeholder: "whsec_..."),
-                new SetupField("price-base", "Base plan price id", SetupFieldKind.Text, "Billing:Stripe:Prices:Base", SetupApply.Api, Placeholder: "price_..."),
-                new SetupField("price-connectivity", "Connectivity price id", SetupFieldKind.Text, "Billing:Stripe:Prices:Connectivity", SetupApply.Api, Required: false, Placeholder: "price_..."),
-                new SetupField("price-addons", "Add-on price ids", SetupFieldKind.Text, "Billing:Stripe:Prices:AddOns", SetupApply.Api, Required: false,
-                    Help: "Comma separated addOnId=price_id pairs, using the ids from Billing:AddOns.", Placeholder: "forecasting=price_..., ai=price_..."),
-                new SetupField("portal", "Customer portal configuration id", SetupFieldKind.Text, "Billing:Stripe:PortalConfigurationId", SetupApply.Api, Required: false, Placeholder: "bpc_..."),
+                new SetupField("success-url", "Checkout success URL", SetupFieldKind.Text, "Billing:Stripe:SuccessUrl", SetupApply.Api, Placeholder: "https://flow.example.com/billing/success"),
+                new SetupField("cancel-url", "Checkout cancel URL", SetupFieldKind.Text, "Billing:Stripe:CancelUrl", SetupApply.Api, Placeholder: "https://flow.example.com/billing/cancel"),
+                new SetupField("portal-return-url", "Customer portal return URL", SetupFieldKind.Text, "Billing:Stripe:PortalReturnUrl", SetupApply.Api, Placeholder: "https://flow.example.com/settings"),
+                new SetupField("price-base", "Base plan price id", SetupFieldKind.Text, "Billing:BasePlan:PriceId", SetupApply.Api, Placeholder: "price_..."),
+                new SetupField("price-connectivity", "Connectivity price id", SetupFieldKind.Text, "Billing:Connectivity:PriceId", SetupApply.Api, Required: false,
+                    Help: "Not needed when Billing:Connectivity:Included is true.", Placeholder: "price_..."),
+                new SetupField("price-addons", "Add-on price ids", SetupFieldKind.Text, SetupRegistry.AddOnPricesKey, SetupApply.Api, Required: false,
+                    Help: "Comma separated addOnId=price_id pairs, using the ids from Billing:AddOns (plus, pro, max by default).", Placeholder: "plus=price_..., pro=price_..., max=price_..."),
             ],
             [
                 new SetupLink("Stripe API keys (test mode)", "https://dashboard.stripe.com/test/apikeys"),
@@ -142,7 +148,7 @@ internal static class SetupRegistry
             Displays: ctx =>
             [
                 new SetupDisplay("Webhook endpoint URL", (ctx.PublicBaseUrl ?? "https://<your public address>") + "/api/billing/stripe/webhook",
-                    "Add this as a webhook endpoint in Stripe. The receiving route ships with the Stripe adapter (ADR 0024 B2); register it now so the signing secret is ready."),
+                    "Add this as a webhook endpoint in Stripe and subscribe it to checkout.session.completed, customer.subscription.created/updated/deleted, invoice.paid and invoice.payment_failed, then paste its signing secret above."),
             ]));
 
         steps.Add(new("quiltt", "Quiltt (embedded bank connections)", "Data providers",

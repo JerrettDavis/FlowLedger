@@ -54,12 +54,13 @@ public static class SetupConfigurationExtensions
 }
 
 /// <summary>What the provider needs to read the table, captured from the configuration as it was at the time.</summary>
-internal sealed record SetupLoadSettings(string? ConnectionString, SecretKeyRing Ring, bool Ignore)
+internal sealed record SetupLoadSettings(string? ConnectionString, SecretKeyRing Ring, bool Ignore, IReadOnlyList<string?> AddOnIds)
 {
     public static SetupLoadSettings From(IConfiguration configuration) => new(
         configuration.GetConnectionString("flowledger"),
         DependencyInjection.SecretsKeyRing(configuration, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey"),
-        bool.TryParse(configuration["Setup:IgnorePersisted"], out var ignore) && ignore);
+        bool.TryParse(configuration["Setup:IgnorePersisted"], out var ignore) && ignore,
+        [.. Enumerable.Range(0, 32).Select(i => configuration[$"Billing:AddOns:{i}:Id"]).TakeWhile(id => id is not null)]);
 }
 
 internal sealed class SetupConfigurationSource(SetupLoadSettings settings) : IConfigurationSource
@@ -96,7 +97,19 @@ internal sealed class SetupConfigurationProvider(SetupLoadSettings settings) : C
                 foreach (var row in db.SetupValues.AsNoTracking().Where(v => applied.Contains(v.ConfigKey)).ToList())
                 {
                     var value = row.IsSecret ? SecretBox.Open(row.Value, _settings.Ring, EfSetupStore.Aad(row.ConfigKey)) : row.Value;
-                    if (!string.IsNullOrEmpty(value))
+                    if (string.IsNullOrEmpty(value))
+                    {
+                        continue;
+                    }
+
+                    if (row.ConfigKey == SetupRegistry.AddOnPricesKey)
+                    {
+                        foreach (var (key, price) in SetupAddOnPrices.Expand(_settings.AddOnIds, value))
+                        {
+                            data[key] = price;
+                        }
+                    }
+                    else
                     {
                         data[row.ConfigKey] = value;
                     }

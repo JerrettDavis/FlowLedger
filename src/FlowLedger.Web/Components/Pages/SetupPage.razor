@@ -25,7 +25,7 @@ else if (_overview is null)
 else
 {
     <MudPaper Class="pa-4 mb-4" Outlined="true">
-        <div class="d-flex align-center" style="gap:12px; flex-wrap:wrap">
+        <div class="d-flex align-center flex-wrap fl-setup-row">
             <MudText Typo="Typo.subtitle1" HtmlTag="h2">Progress</MudText>
             <MudText Typo="Typo.body2" id="setup-progress-text">
                 @_overview.VerifiedCount of @_overview.TotalCount required steps verified
@@ -50,7 +50,7 @@ else
                 @foreach (var group in _overview.Steps.GroupBy(s => s.Group))
                 {
                     <MudText Typo="Typo.overline" HtmlTag="h2" Class="mt-2">@group.Key</MudText>
-                    <ol class="fl-setup-steps" style="list-style:none; padding:0; margin:0">
+                    <ol class="fl-setup-steps">
                         @foreach (var step in group)
                         {
                             var selected = step.Id == _selectedId;
@@ -59,7 +59,7 @@ else
                                            Class="justify-start mb-1" OnClick="@(() => Select(step.Id))" aria-current="@(selected ? "step" : null)">
                                     <MudIcon Icon="@StatusIcon(step)" Size="Size.Small" Class="mr-2" />
                                     <span>@step.Title</span>
-                                    <span class="ml-2 fl-muted" style="font-size:0.75rem">@StatusText(step)@(step.Optional ? ", optional" : "")</span>
+                                    <span class="ml-2 fl-muted fl-setup-status">@StatusText(step)@(step.Optional ? ", optional" : "")</span>
                                 </MudButton>
                             </li>
                         }
@@ -72,7 +72,7 @@ else
             @if (Current is { } step)
             {
                 <MudPaper Class="pa-4" Outlined="true">
-                    <div class="d-flex align-center" style="gap:8px; flex-wrap:wrap">
+                    <div class="d-flex align-center flex-wrap fl-setup-row">
                         <MudText Typo="Typo.h5" HtmlTag="h2">@step.Title</MudText>
                         <MudChip T="string" Size="Size.Small" Color="@StatusColor(step)">@StatusText(step)</MudChip>
                         @if (step.Optional)
@@ -87,7 +87,7 @@ else
                     <MudText Typo="Typo.body2" Class="mt-2">@step.Summary</MudText>
                     @if (step.Help.Count > 0)
                     {
-                        <ul class="mt-2" style="padding-left:1.25rem">
+                        <ul class="fl-setup-list mt-2">
                             @foreach (var line in step.Help)
                             {
                                 <li><MudText Typo="Typo.body2">@line</MudText></li>
@@ -105,7 +105,7 @@ else
                     @if (step.Links.Count > 0)
                     {
                         <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4">Where to do it</MudText>
-                        <ul style="padding-left:1.25rem">
+                        <ul class="fl-setup-list">
                             @foreach (var link in step.Links)
                             {
                                 <li><a href="@link.Url" target="_blank" rel="noopener noreferrer">@link.Label<span class="mud-visually-hidden"> (opens in a new tab)</span></a></li>
@@ -180,7 +180,7 @@ else
             </div>
         }
 
-        <div class="d-flex mt-4" style="gap:8px; flex-wrap:wrap">
+        <div class="d-flex flex-wrap fl-setup-row mt-4">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _inputs.Count == 0)" OnClick="SaveAsync">Save</MudButton>
             @if (step.Id != "go-live")
             {
@@ -246,7 +246,7 @@ else
             <MudPaper Class="pa-3 mt-2" Outlined="true">
                 <MudText Typo="Typo.subtitle2" HtmlTag="h4">@key.Label @(key.Optional ? "(optional)" : "")</MudText>
                 <MudText Typo="Typo.body2">@key.Description</MudText>
-                <MudText Typo="Typo.caption" Class="d-block fl-muted" style="overflow-wrap:anywhere">Environment variable: <code>@key.EnvironmentName</code></MudText>
+                <MudText Typo="Typo.caption" Class="d-block fl-muted fl-wrap-anywhere">Environment variable: <code>@key.EnvironmentName</code></MudText>
                 @if (key.PresentOnHost)
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Success" Class="mt-1">Set on this host</MudChip>
@@ -258,7 +258,7 @@ else
                     </MudAlert>
                     <MudTextField T="string" Label="@($"{key.Label} (shown once)")" Value="@g.Value" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="fl-mono mt-2"
                                   Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy" OnAdornmentClick="@(() => CopyAsync(g.Value))" AdornmentAriaLabel="@($"Copy {key.Label}")" />
-                    <div class="d-flex mt-2" style="gap:8px; flex-wrap:wrap; align-items:center">
+                    <div class="d-flex flex-wrap align-center fl-setup-row mt-2">
                         <a class="mud-button-root mud-button mud-button-outlined mud-button-outlined-default mud-button-outlined-size-medium mud-ripple" download="@($"flowledger-{key.Id}.txt")"
                            href="@DownloadHref(g)">Download as a file</a>
                         <MudCheckBox T="bool" @bind-Value="_savedIt" Label="I saved this key somewhere safe" />
@@ -278,7 +278,7 @@ else
             </MudPaper>
         }
 
-        <div class="d-flex mt-4" style="gap:8px">
+        <div class="d-flex fl-setup-row mt-4">
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="VerifyAsync">Check keys and databases</MudButton>
             @if (_busy)
             {
@@ -290,7 +290,7 @@ else
     private RenderFragment GoLivePanel(FlowLedger.Web.ApiClient.SetupStepDto step) => __builder =>
     {
         <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-4">Readiness</MudText>
-        <ul style="padding-left:1.25rem">
+        <ul class="fl-setup-list">
             @foreach (var gate in _overview!.Gates)
             {
                 <li>

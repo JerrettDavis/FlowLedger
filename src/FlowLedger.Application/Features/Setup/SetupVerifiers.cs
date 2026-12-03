@@ -4,6 +4,23 @@ using System.Text;
 
 namespace FlowLedger.Application.Features.Setup;
 
+/// <summary>Turns the wizard's <c>addOnId=price_id</c> pairs into configuration keys by the add-on's position in <c>Billing:AddOns</c>.</summary>
+internal static class SetupAddOnPrices
+{
+    public static IEnumerable<KeyValuePair<string, string?>> Expand(IReadOnlyList<string?> addOnIds, string? pairs)
+    {
+        foreach (var pair in (pairs ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var parts = pair.Split('=', 2, StringSplitOptions.TrimEntries);
+            var index = parts.Length == 2 ? addOnIds.ToList().FindIndex(id => string.Equals(id, parts[0], StringComparison.OrdinalIgnoreCase)) : -1;
+            if (index >= 0)
+            {
+                yield return new KeyValuePair<string, string?>($"Billing:AddOns:{index.ToString(CultureInfo.InvariantCulture)}:PriceId", parts[1]);
+            }
+        }
+    }
+}
+
 /// <summary>Helpers shared by the key generator and the keys verifier.</summary>
 internal static class SetupKeys
 {

@@ -79,7 +79,7 @@ public sealed class SetupServiceTests
 
     private sealed class NoBillingProblems(params string[] problems) : ISetupBillingCheck
     {
-        public IReadOnlyList<string> ProblemsIfEnabled() => problems;
+        public IReadOnlyList<string> ProblemsIfEnabled(IReadOnlyDictionary<string, string?> pending) => problems;
     }
 
     private sealed class Clock : TimeProvider
@@ -146,12 +146,12 @@ public sealed class SetupServiceTests
         await service.SaveAsync("stripe", Values(("price-base", "price_1")), default);
 
         await service.SaveAsync("stripe", Values(("price-base", null), ("price-connectivity", "price_2")), default);
-        var kept = store.Values["Billing:Stripe:Prices:Base"].Value;
+        var kept = store.Values["Billing:BasePlan:PriceId"].Value;
         await service.SaveAsync("stripe", Values(("price-base", "")), default);
 
         kept.Should().Be("price_1");
-        store.Values.Should().NotContainKey("Billing:Stripe:Prices:Base");
-        store.Values.Should().ContainKey("Billing:Stripe:Prices:Connectivity");
+        store.Values.Should().NotContainKey("Billing:BasePlan:PriceId");
+        store.Values.Should().ContainKey("Billing:Connectivity:PriceId");
     }
 
     [Fact]
@@ -188,7 +188,7 @@ public sealed class SetupServiceTests
     {
         var verifier = new FixedVerifier("stripe", c => new SetupVerifyResult(false, $"Stripe said no to {c.Get("secret-key")}."));
         var (service, _, _, _) = Build([verifier]);
-        await service.SaveAsync("stripe", Values(("secret-key", TestKey), ("webhook-secret", "whsec_FAKE_1"), ("price-base", "price_1")), default);
+        await service.SaveAsync("stripe", Values(("secret-key", TestKey), ("webhook-secret", "whsec_FAKE_1"), ("price-base", "price_1"), ("success-url", "https://a.test/ok"), ("cancel-url", "https://a.test/no"), ("portal-return-url", "https://a.test/s")), default);
 
         var result = (await service.VerifyAsync("stripe", default)).Value!;
 
@@ -200,7 +200,7 @@ public sealed class SetupServiceTests
     {
         var verifier = new FixedVerifier("stripe", _ => throw new InvalidOperationException("connection string had password=hunter2"));
         var (service, _, _, _) = Build([verifier]);
-        await service.SaveAsync("stripe", Values(("secret-key", TestKey), ("webhook-secret", "whsec_FAKE_1"), ("price-base", "price_1")), default);
+        await service.SaveAsync("stripe", Values(("secret-key", TestKey), ("webhook-secret", "whsec_FAKE_1"), ("price-base", "price_1"), ("success-url", "https://a.test/ok"), ("cancel-url", "https://a.test/no"), ("portal-return-url", "https://a.test/s")), default);
 
         var result = (await service.VerifyAsync("stripe", default)).Value!;
 
@@ -255,7 +255,7 @@ public sealed class SetupServiceTests
         await service.SaveAsync("smtp", Values(("host", "smtp.example.test"), ("from", "a@example.test")), default);
         await service.VerifyAsync("smtp", default);
         var invite = await service.SetModeAsync("Invite", null, default);
-        await service.SaveAsync("stripe", Values(("secret-key", TestKey), ("webhook-secret", "whsec_FAKE_1"), ("price-base", "price_1")), default);
+        await service.SaveAsync("stripe", Values(("secret-key", TestKey), ("webhook-secret", "whsec_FAKE_1"), ("price-base", "price_1"), ("success-url", "https://a.test/ok"), ("cancel-url", "https://a.test/no"), ("portal-return-url", "https://a.test/s")), default);
         await service.VerifyAsync("stripe", default);
         var billing = await service.SetModeAsync(null, "Enabled", default);
         var closed = await service.SetModeAsync("Closed", "Disabled", default);
