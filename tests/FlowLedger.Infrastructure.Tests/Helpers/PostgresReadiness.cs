@@ -12,7 +12,8 @@ internal static class PostgresReadiness
 {
     public static async Task WaitAsync(string connectionString, TimeSpan? timeout = null)
     {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(60));
+        var limit = timeout ?? TimeSpan.FromSeconds(60);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         var probe = new NpgsqlConnectionStringBuilder(connectionString) { Pooling = false, Timeout = 5 }.ConnectionString;
         while (true)
         {
@@ -24,7 +25,7 @@ internal static class PostgresReadiness
                 await command.ExecuteScalarAsync();
                 return;
             }
-            catch (Exception ex) when (ex is NpgsqlException or System.Net.Sockets.SocketException or IOException or TimeoutException && DateTime.UtcNow < deadline)
+            catch (Exception ex) when (ex is NpgsqlException or System.Net.Sockets.SocketException or IOException or TimeoutException && clock.Elapsed < limit)
             {
                 await Task.Delay(250);
             }
