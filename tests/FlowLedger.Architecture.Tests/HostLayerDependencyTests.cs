@@ -77,6 +77,7 @@ public sealed class HostLayerDependencyTests
     {
         "Program",
         "FlowLedger.Api.MigrateCommand",
+        "FlowLedger.Api.ShardMoveCommand",
         "FlowLedger.Api.DirectoryPopulateCommand",
         "FlowLedger.Api.ColumnEncryptionCommand",
         "FlowLedger.Api.BlindFingerprintCommand",

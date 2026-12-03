@@ -14,6 +14,13 @@ if (args.Contains(MigrateCommand.Flag))
     return;
 }
 
+// One-shot tenant move between ledger shards (`--shard-move <tenantRef> <targetShard> [--dry-run]`, ADR 0023 P5).
+if (args.Contains(ShardMoveCommand.Flag))
+{
+    Environment.ExitCode = await ShardMoveCommand.RunAsync(args);
+    return;
+}
+
 // One-shot directory population (`--directory-populate [--dry-run]`, ADR 0023 P2): read-only on the ledger, no web server.
 if (args.Contains(DirectoryPopulateCommand.Flag))
 {
