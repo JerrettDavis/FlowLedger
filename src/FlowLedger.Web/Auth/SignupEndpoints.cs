@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Claims;
 using System.Text;
 using FlowLedger.Identity;
+using FlowLedger.Web.Security;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -68,17 +69,25 @@ internal static class SignupEndpoints
                 oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true), StatusCodes.Status400BadRequest);
         });
 
-        g.MapGet("/register", (HttpContext ctx, IAntiforgery af, string? returnUrl) =>
-            Page(ctx, AccountPages.Register(Model(ctx, af), AuthSetup.SafeLocal(returnUrl), null, null, null)));
+        g.MapGet("/register", (HttpContext ctx, IAntiforgery af, IOptions<SignupOptions> signup, string? returnUrl) =>
+            Page(ctx, AccountPages.Register(Model(ctx, af), AuthSetup.SafeLocal(returnUrl), null, null, null, SiteKey(signup.Value)), captcha: SiteKey(signup.Value) is not null));
 
-        g.MapPost("/register", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IOptions<SignupOptions> signup) =>
+        g.MapPost("/register", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IOptions<SignupOptions> signup,
+            ICaptchaVerifier captcha) =>
         {
             var target = AuthSetup.SafeLocal(form["returnUrl"].ToString());
-            var result = await accounts.RegisterAsync(form["email"].ToString(), form["displayName"].ToString(), PublicBase(ctx, signup.Value), ctx.RequestAborted);
+            var siteKey = SiteKey(signup.Value);
+            if (siteKey is not null && !await captcha.VerifyAsync(form[AccountPages.CaptchaField].ToString(), ClientIp(ctx), ctx.RequestAborted))
+            {
+                return Page(ctx, AccountPages.Register(Model(ctx, af), target, form["email"].ToString(), form["displayName"].ToString(), [CaptchaFailed], siteKey),
+                    StatusCodes.Status400BadRequest, captcha: true);
+            }
+
+            var result = await accounts.RegisterAsync(form["email"].ToString(), form["displayName"].ToString(), PublicBase(ctx, signup.Value), ctx.RequestAborted, ClientIp(ctx));
             if (result.Outcome != RegisterOutcome.Accepted)
             {
-                return Page(ctx, AccountPages.Register(Model(ctx, af), target, form["email"].ToString(), form["displayName"].ToString(), result.Errors),
-                    StatusCodes.Status400BadRequest);
+                return Page(ctx, AccountPages.Register(Model(ctx, af), target, form["email"].ToString(), form["displayName"].ToString(), result.Errors, siteKey),
+                    StatusCodes.Status400BadRequest, captcha: siteKey is not null);
             }
 
             // Identical for a new address, an existing one, and (in Invite mode) one that is not invited: no account enumeration.
@@ -126,11 +135,19 @@ internal static class SignupEndpoints
             await SignInAsync(ctx, local, user, "/");
             return Results.Redirect("/");
         });
-        g.MapGet("/forgot-password", (HttpContext ctx, IAntiforgery af) => Page(ctx, AccountPages.ForgotPassword(Model(ctx, af), null)));
+        g.MapGet("/forgot-password", (HttpContext ctx, IAntiforgery af, IOptions<SignupOptions> signup) =>
+            Page(ctx, AccountPages.ForgotPassword(Model(ctx, af), null, null, SiteKey(signup.Value)), captcha: SiteKey(signup.Value) is not null));
 
-        g.MapPost("/forgot-password", async (HttpContext ctx, IFormCollection form, LocalAccountService accounts, IOptions<SignupOptions> signup) =>
+        g.MapPost("/forgot-password", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IOptions<SignupOptions> signup,
+            ICaptchaVerifier captcha) =>
         {
-            await accounts.RequestPasswordResetAsync(form["email"].ToString(), PublicBase(ctx, signup.Value), ctx.RequestAborted);
+            var siteKey = SiteKey(signup.Value);
+            if (siteKey is not null && !await captcha.VerifyAsync(form[AccountPages.CaptchaField].ToString(), ClientIp(ctx), ctx.RequestAborted))
+            {
+                return Page(ctx, AccountPages.ForgotPassword(Model(ctx, af), null, [CaptchaFailed], siteKey), StatusCodes.Status400BadRequest, captcha: true);
+            }
+
+            await accounts.RequestPasswordResetAsync(form["email"].ToString(), PublicBase(ctx, signup.Value), ctx.RequestAborted, ClientIp(ctx));
             return Page(ctx, AccountPages.Message("Check your email",
                 "If that address has an account, we have sent a link to reset the password.", true, "Back to sign in", "/auth/login"));
         });
@@ -155,6 +172,30 @@ internal static class SignupEndpoints
                 ResetOutcome.InvalidToken => Page(ctx, AccountPages.Message("Link not valid", "This reset link is invalid or has expired.", false, "Request a new one", "/auth/forgot-password"), StatusCodes.Status400BadRequest),
                 _ => Page(ctx, AccountPages.ResetPassword(Model(ctx, af), uid, token, result.Errors), StatusCodes.Status400BadRequest),
             };
+        });
+
+        // Signed-in local accounts only (the fallback policy requires sign-in; a session from OIDC or a social provider has no local password to change).
+        var account = app.MapGroup("/auth").RequireAuthorization().RequireRateLimiting(SignupSetup.RateLimitPolicy);
+
+        account.MapGet("/change-password", (HttpContext ctx, IAntiforgery af) =>
+            IsLocalSession(ctx.User) ? Page(ctx, AccountPages.ChangePassword(Model(ctx, af), null)) : Results.NotFound());
+
+        account.MapPost("/change-password", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts) =>
+        {
+            if (!IsLocalSession(ctx.User) || !Guid.TryParse(ctx.User.FindFirstValue("sub"), out var userId))
+            {
+                return Results.NotFound();
+            }
+
+            var result = await accounts.ChangePasswordAsync(userId, form["currentPassword"].ToString(), form["password"].ToString());
+            if (result.Outcome != ResetOutcome.Succeeded)
+            {
+                return Page(ctx, AccountPages.ChangePassword(Model(ctx, af), result.Errors), StatusCodes.Status400BadRequest);
+            }
+
+            // The security stamp rotated, so this session is already stale: end it and sign in again with the new password.
+            await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return Results.Redirect("/auth/login?notice=passwordchanged");
         });
 
         // Social login: a plain GET challenge (the provider's state/correlation cookies protect the callback). Only providers the configuration enabled exist.
@@ -194,8 +235,23 @@ internal static class SignupEndpoints
         return new AccountPages.PageModel(tokens.FormFieldName, tokens.RequestToken ?? string.Empty);
     }
 
-    private static IResult Page(HttpContext ctx, string html, int status = StatusCodes.Status200OK)
+    private const string CaptchaFailed = "Please complete the verification and try again.";
+
+    /// <summary>The Turnstile site key when a CAPTCHA is configured, else null (no widget, no verification).</summary>
+    private static string? SiteKey(SignupOptions signup) => signup.Captcha.Enabled ? signup.Captcha.SiteKey : null;
+
+    private static string? ClientIp(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString();
+
+    private static bool IsLocalSession(ClaimsPrincipal user) =>
+        string.Equals(user.FindFirstValue(SessionClaims.LoginSourceClaim), SessionClaims.Local, StringComparison.Ordinal);
+
+    private static IResult Page(HttpContext ctx, string html, int status = StatusCodes.Status200OK, bool captcha = false)
     {
+        if (captcha)
+        {
+            SecurityHeaders.AllowTurnstile(ctx);
+        }
+
         ctx.Response.Headers.CacheControl = "no-store";
         return Results.Content(html, Html, Encoding.UTF8, status);
     }
@@ -207,6 +263,7 @@ internal static class SignupEndpoints
     private static string? NoticeText(string? notice) => notice switch
     {
         "signedout" => "You have been signed out.",
+        "passwordchanged" => "Your password has been changed. Sign in with the new one.",
         _ => null,
     };
 
