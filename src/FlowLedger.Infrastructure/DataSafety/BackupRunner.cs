@@ -132,6 +132,14 @@ public sealed partial class BackupRunner
         _logger = logger;
     }
 
+    /// <summary>
+    /// ADR 0023 P5: the non-primary ledger shards. Each gets its own verified snapshot (under <c>{BackupRoot}/shard-{name}/</c>), its own restore
+    /// drill and its own off-site copy, in the same cycle as the primary shard. Empty with sharding off.
+    /// </summary>
+    internal IReadOnlyList<FlowLedger.Infrastructure.Sharding.ShardConnection> ExtraShards { get; init; } = [];
+
+    private string ShardRoot(string shard) => Path.Combine(_settings.BackupRoot, "shard-" + shard);
+
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
     /// <param name="allowPrune">Only the scheduled job passes true; on-demand runs never delete anything.</param>
@@ -181,9 +189,32 @@ public sealed partial class BackupRunner
                 }
             }
 
+            var snapshotDirs = new List<string> { snapDir };
+            foreach (var shard in ExtraShards)
+            {
+                var (shardDir, shardManifest) = await new DatabaseSnapshotService(shard.ConnectionString)
+                    .CreateAsync(ShardRoot(shard.Name), $"scheduled backup (shard {shard.Name})", "backup", ct);
+                snapshotDirs.Add(shardDir);
+                rows += shardManifest.Tables.Sum(t => t.Rows);
+                if (_settings.DrillAfterBackup)
+                {
+                    var shardDrill = await SnapshotRestoreDrill.RunAsync(shard.ConnectionString, shardDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], keep: false, ct: ct);
+                    drillOk = (drillOk ?? true) && shardDrill.Ok;
+                    if (!shardDrill.Ok)
+                    {
+                        error ??= $"Restore drill failed on shard {shard.Name}: " + string.Join("; ", shardDrill.Problems);
+                    }
+
+                    drillSummary = drillSummary is null ? null : drillSummary with
+                    {
+                        Problems = [.. drillSummary.Problems, .. shardDrill.Problems.Select(p => $"[shard {shard.Name}] {p}")],
+                    };
+                }
+            }
+
             if (_settings.OffsiteConfigured)
             {
-                (offsiteOk, offsiteDetail) = await RunResticAsync(snapDir, ct);
+                (offsiteOk, offsiteDetail) = await RunResticAsync(snapshotDirs, ct);
                 if (offsiteOk != true)
                 {
                     error ??= "Off-site backup failed: " + offsiteDetail;
@@ -243,7 +274,7 @@ public sealed partial class BackupRunner
         }
     }
 
-    private async Task<(bool Ok, string Detail)> RunResticAsync(string snapshotDir, CancellationToken ct)
+    private async Task<(bool Ok, string Detail)> RunResticAsync(IReadOnlyList<string> snapshotDirs, CancellationToken ct)
     {
         // restic reads the repository + B2/S3 credentials from the environment (never from the repo).
         var env = new Dictionary<string, string> { ["RESTIC_REPOSITORY"] = _settings.ResticRepository! };
@@ -262,7 +293,7 @@ public sealed partial class BackupRunner
             }
         }
 
-        var paths = new List<string> { snapshotDir };
+        var paths = new List<string>(snapshotDirs);
         if (!string.IsNullOrWhiteSpace(_settings.ObjectsDir) && Directory.Exists(_settings.ObjectsDir))
         {
             paths.Add(_settings.ObjectsDir!);
@@ -371,16 +402,25 @@ public sealed partial class BackupRunner
     /// <summary>Removes expired local snapshots (see <see cref="BackupRetention"/>). Never the raw archive.</summary>
     private void Prune()
     {
-        if (!Directory.Exists(_settings.BackupRoot))
+        PruneRoot(_settings.BackupRoot);
+        foreach (var shard in ExtraShards)
+        {
+            PruneRoot(ShardRoot(shard.Name));
+        }
+    }
+
+    private void PruneRoot(string root)
+    {
+        if (!Directory.Exists(root))
         {
             return;
         }
 
-        static IEnumerable<SnapshotFolder> Folders(string root, string pattern) =>
-            Directory.GetDirectories(root, pattern).Select(SnapshotFolder.FromDirectory);
+        static IEnumerable<SnapshotFolder> Folders(string parent, string pattern) =>
+            Directory.GetDirectories(parent, pattern).Select(SnapshotFolder.FromDirectory);
 
         var doomed = _settings.EffectiveRetention.SelectLocalSnapshotsToDelete(
-            Folders(_settings.BackupRoot, "backup-*"), Folders(_settings.BackupRoot, "premigrate-*"), DateTimeOffset.UtcNow);
+            Folders(root, "backup-*"), Folders(root, "premigrate-*"), DateTimeOffset.UtcNow);
         foreach (var d in doomed)
         {
             try

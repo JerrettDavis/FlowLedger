@@ -15,7 +15,8 @@ namespace FlowLedger.Infrastructure.HostStores;
 internal sealed class EfTenantErasure(
     FlowLedgerDbContext db,
     Guid protectedTenantId,
-    IEnumerable<ITenantFileEraser> fileErasers) : ITenantErasure
+    IEnumerable<ITenantFileEraser> fileErasers,
+    FlowLedger.Infrastructure.Sharding.ShardedContexts? sharded = null) : ITenantErasure
 {
     // Tables that carry a tenant_id column but are not tenant data to delete here.
     private static readonly HashSet<string> NeverTouch = new(StringComparer.Ordinal) { "__EFMigrationsHistory", "tenants" };
@@ -32,6 +33,42 @@ internal sealed class EfTenantErasure(
             throw new TenantErasureRefusedException(refusal);
         }
 
+        if (sharded is null)
+        {
+            return await EraseOnAsync(db, db, tenantId, alsoPrimary: false, ct);
+        }
+
+        // ADR 0023 P5: the tenant being erased is not the caller's tenant, so its rows are erased on ITS shard. The host-wide tables that
+        // carry a tenant_id (app_users, link codes, audit events) and the registry row live on primary, so primary is erased and marked too.
+        var shard = await sharded.Resolver.ResolveAsync(tenantId, ct);
+        await using var onShard = await sharded.ForTenantAsync(tenantId, ct);
+        await using var onPrimary = sharded.On(FlowLedger.Infrastructure.Sharding.LedgerShards.Primary, UnscopedTenantContext.Instance);
+        return await EraseOnAsync(onShard, onPrimary, tenantId, shard != FlowLedger.Infrastructure.Sharding.LedgerShards.Primary, ct);
+    }
+
+    private async Task<TenantErasureResult> EraseOnAsync(FlowLedgerDbContext ledger, FlowLedgerDbContext host, Guid tenantId, bool alsoPrimary, CancellationToken ct)
+    {
+        var counts = await EraseRowsAsync(ledger, tenantId, ct);
+        if (alsoPrimary)
+        {
+            foreach (var (table, n) in await EraseRowsAsync(host, tenantId, ct))
+            {
+                counts[table] = counts.GetValueOrDefault(table) + n;
+            }
+        }
+
+        var files = 0;
+        foreach (var eraser in fileErasers)
+        {
+            files += await eraser.EraseTenantAsync(tenantId, ct);
+        }
+
+        await MarkDeletedAsync(host, tenantId, ct);
+        return new TenantErasureResult(tenantId, counts, files, DateTimeOffset.UtcNow);
+    }
+
+    private static async Task<Dictionary<string, int>> EraseRowsAsync(FlowLedgerDbContext db, Guid tenantId, CancellationToken ct)
+    {
         var catalog = TenantDataCatalog.FromModel(db.Model);
         var counts = new Dictionary<string, int>(StringComparer.Ordinal);
 
@@ -65,20 +102,13 @@ internal sealed class EfTenantErasure(
             foreach (var table in TenantDataCatalog.OrderChildrenFirst(columns.Keys, edges))
             {
                 counts[table] = await DeleteAsync(
-                    TenantDataCatalog.Quote("public") + "." + TenantDataCatalog.Quote(table), columns[table], tenantId, ct);
+                    db, TenantDataCatalog.Quote("public") + "." + TenantDataCatalog.Quote(table), columns[table], tenantId, ct);
             }
 
             await tx.CommitAsync(ct);
         });
 
-        var files = 0;
-        foreach (var eraser in fileErasers)
-        {
-            files += await eraser.EraseTenantAsync(tenantId, ct);
-        }
-
-        await MarkDeletedAsync(tenantId, ct);
-        return new TenantErasureResult(tenantId, counts, files, DateTimeOffset.UtcNow);
+        return counts;
     }
 
     // The table and column are quoted identifiers that TenantDataCatalog validated against ^[a-z_][a-z0-9_]*$ (they come from the EF
@@ -86,13 +116,13 @@ internal sealed class EfTenantErasure(
 #pragma warning disable EF1002
     internal sealed record ForeignKeyEdge(string Child, string Parent);
 
-    private async Task<int> DeleteAsync(string qualifiedTable, string tenantColumn, Guid tenantId, CancellationToken ct) =>
+    private static async Task<int> DeleteAsync(FlowLedgerDbContext db, string qualifiedTable, string tenantColumn, Guid tenantId, CancellationToken ct) =>
         await db.Database.ExecuteSqlRawAsync(
             $"DELETE FROM {qualifiedTable} WHERE {TenantDataCatalog.Quote(tenantColumn)} = @t",
             [new NpgsqlParameter("t", tenantId)], ct);
 #pragma warning restore EF1002
 
-    private async Task MarkDeletedAsync(Guid tenantId, CancellationToken ct)
+    private static async Task MarkDeletedAsync(FlowLedgerDbContext db, Guid tenantId, CancellationToken ct)
     {
         await db.Database.ExecuteSqlRawAsync(
             "INSERT INTO tenants (id, status, deleted_at) VALUES (@t, 'deleted', now()) " +

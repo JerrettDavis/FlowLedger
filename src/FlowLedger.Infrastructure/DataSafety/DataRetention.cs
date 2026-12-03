@@ -37,9 +37,22 @@ public sealed record RetentionSettings(TimeSpan MergeSnapshotAge, TimeSpan LinkC
 /// (financial PII) and are only needed for undo, so they are blanked after a while; the fingerprint tombstone is kept so a
 /// re-import can never resurrect a merged row. Link codes are deleted once well past expiry.
 /// </summary>
-public sealed class DataRetention(string connectionString, RetentionSettings? settings = null)
+public sealed class DataRetention
 {
-    private readonly RetentionSettings _settings = settings ?? RetentionSettings.Default;
+    private readonly RetentionSettings _settings;
+    private readonly IReadOnlyList<string> _connectionStrings;
+
+    public DataRetention(string connectionString, RetentionSettings? settings = null)
+        : this([connectionString], settings)
+    {
+    }
+
+    /// <summary>ADR 0023 P5: one connection string per ledger shard; each is pruned in turn (the host-wide tables simply have no rows to prune off primary).</summary>
+    internal DataRetention(IReadOnlyList<string> connectionStrings, RetentionSettings? settings = null)
+    {
+        _connectionStrings = connectionStrings;
+        _settings = settings ?? RetentionSettings.Default;
+    }
 
     /// <summary>Prunes using the configured ages.</summary>
     public Task<RetentionResult> PruneAsync(CancellationToken ct = default) => PruneAsync(_settings.MergeSnapshotAge, _settings.LinkCodeAge, _settings.ProviderCallAge, ct);
@@ -48,6 +61,18 @@ public sealed class DataRetention(string connectionString, RetentionSettings? se
         PruneAsync(snapshotAge, linkCodeAge, RetentionSettings.Default.ProviderCallAge, ct);
 
     public async Task<RetentionResult> PruneAsync(TimeSpan snapshotAge, TimeSpan linkCodeAge, TimeSpan providerCallAge, CancellationToken ct = default)
+    {
+        var total = new RetentionResult(0, 0, 0);
+        foreach (var connectionString in _connectionStrings)
+        {
+            var one = await PruneOneAsync(connectionString, snapshotAge, linkCodeAge, providerCallAge, ct);
+            total = new RetentionResult(total.SnapshotsBlanked + one.SnapshotsBlanked, total.LinkCodesDeleted + one.LinkCodesDeleted, total.ProviderCallsDeleted + one.ProviderCallsDeleted);
+        }
+
+        return total;
+    }
+
+    private static async Task<RetentionResult> PruneOneAsync(string connectionString, TimeSpan snapshotAge, TimeSpan linkCodeAge, TimeSpan providerCallAge, CancellationToken ct)
     {
         await using var conn = await FlowLedger.Infrastructure.Persistence.Rls.RlsSession.OpenUnscopedAsync(connectionString, "retention", ct);
 

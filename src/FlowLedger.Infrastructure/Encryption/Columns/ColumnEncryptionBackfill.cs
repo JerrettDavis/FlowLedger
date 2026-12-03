@@ -35,8 +35,14 @@ internal sealed record ColumnDecryptProgress(string Table, string Column, long F
 /// alone for the next pass instead of being overwritten. A dry run reads and counts only: it never creates a key. Verify decrypts a
 /// sample and counts the plaintext still left; it never encrypts, so it creates no key either.
 /// </summary>
-internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnvelopeCipher cipher, IAuditLog? audit, TimeProvider clock)
+internal sealed class ColumnEncryptionBackfill(IReadOnlyList<NpgsqlDataSource> dataSources, IEnvelopeCipher cipher, IAuditLog? audit, TimeProvider clock)
 {
+    /// <summary>One database (sharding off).</summary>
+    public ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnvelopeCipher cipher, IAuditLog? audit, TimeProvider clock)
+        : this([dataSource], cipher, audit, clock)
+    {
+    }
+
     public const int DefaultBatchSize = 500;
     public const int DefaultSampleSize = 50;
 
@@ -48,7 +54,14 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
 
     /// <summary>DI factory: the shared data source, the envelope cipher and (when registered) the audit log.</summary>
     public static ColumnEncryptionBackfill Create(IServiceProvider services) => new(
-        services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<IEnvelopeCipher>(), services.GetService<IAuditLog>(), services.GetRequiredService<TimeProvider>());
+        DataSourcesOf(services), services.GetRequiredService<IEnvelopeCipher>(), services.GetService<IAuditLog>(), services.GetRequiredService<TimeProvider>());
+
+    /// <summary>ADR 0023 P5: every ledger shard's data source (just the one when sharding is off). Tenant rows live on their tenant's shard.</summary>
+    private static IReadOnlyList<NpgsqlDataSource> DataSourcesOf(IServiceProvider services)
+    {
+        var shards = services.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>();
+        return [.. shards.Names.Select(shards.DataSource)];
+    }
 
     public async Task<IReadOnlyList<ColumnProgress>> RunAsync(bool dryRun, int batchSize = DefaultBatchSize, Guid? onlyTenant = null, CancellationToken ct = default)
     {
@@ -56,7 +69,13 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         var results = new List<ColumnProgress>();
         foreach (var column in EncryptedColumnCatalog.All)
         {
-            results.Add(await BackfillColumnAsync(column, dryRun, batchSize, onlyTenant, ct));
+            var parts = new List<ColumnProgress>();
+            foreach (var source in dataSources)
+            {
+                parts.Add(await BackfillColumnAsync(source, column, dryRun, batchSize, onlyTenant, ct));
+            }
+
+            results.Add(Sum(parts));
         }
 
         return results;
@@ -68,17 +87,27 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         var results = new List<ColumnProgress>();
         foreach (var column in EncryptedColumnCatalog.All)
         {
-            results.Add(await VerifyColumnAsync(column, sampleSize, onlyTenant, ct));
+            var parts = new List<ColumnProgress>();
+            foreach (var source in dataSources)
+            {
+                parts.Add(await VerifyColumnAsync(source, column, sampleSize, onlyTenant, ct));
+            }
+
+            results.Add(Sum(parts));
         }
 
         return results;
     }
 
-    private async Task<ColumnProgress> BackfillColumnAsync(EncryptedColumn c, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
+    private static ColumnProgress Sum(List<ColumnProgress> parts) => parts.Count == 1
+        ? parts[0]
+        : new ColumnProgress(parts[0].Table, parts[0].Column, parts.Sum(p => p.Found), parts.Sum(p => p.Encrypted), parts.Sum(p => p.Skipped), parts.Sum(p => p.Envelopes), parts.Sum(p => p.Sampled), parts.Sum(p => p.Failed));
+
+    private async Task<ColumnProgress> BackfillColumnAsync(NpgsqlDataSource dataSource, EncryptedColumn c, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
     {
         long found = 0, written = 0, skipped = 0;
         var (lastTenant, lastKey) = (Guid.Empty, Guid.Empty);
-        await using var conn = await OpenAsync(ct);
+        await using var conn = await OpenAsync(dataSource, ct);
         while (true)
         {
             var page = new List<(Guid Tenant, Guid Key, string Value)>();
@@ -151,17 +180,25 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         var results = new List<ColumnDecryptProgress>();
         foreach (var column in EncryptedColumnCatalog.All)
         {
-            results.Add(await DecryptColumnAsync(column, dryRun, batchSize, onlyTenant, ct));
+            var parts = new List<ColumnDecryptProgress>();
+            foreach (var source in dataSources)
+            {
+                parts.Add(await DecryptColumnAsync(source, column, dryRun, batchSize, onlyTenant, ct));
+            }
+
+            results.Add(parts.Count == 1
+                ? parts[0]
+                : new ColumnDecryptProgress(parts[0].Table, parts[0].Column, parts.Sum(p => p.Found), parts.Sum(p => p.Decrypted), parts.Sum(p => p.Skipped), parts.Sum(p => p.Failed), parts.Sum(p => p.Remaining)));
         }
 
         return results;
     }
 
-    private async Task<ColumnDecryptProgress> DecryptColumnAsync(EncryptedColumn c, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
+    private async Task<ColumnDecryptProgress> DecryptColumnAsync(NpgsqlDataSource dataSource, EncryptedColumn c, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
     {
         long found = 0, written = 0, skipped = 0, failed = 0;
         var (lastTenant, lastKey) = (Guid.Empty, Guid.Empty);
-        await using var conn = await OpenAsync(ct);
+        await using var conn = await OpenAsync(dataSource, ct);
         while (true)
         {
             var page = new List<(Guid Tenant, Guid Key, string Value)>();
@@ -241,9 +278,9 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         return new ColumnDecryptProgress(c.Table, c.Column, found, written, skipped, failed, remaining);
     }
 
-    private async Task<ColumnProgress> VerifyColumnAsync(EncryptedColumn c, int sampleSize, Guid? onlyTenant, CancellationToken ct)
+    private async Task<ColumnProgress> VerifyColumnAsync(NpgsqlDataSource dataSource, EncryptedColumn c, int sampleSize, Guid? onlyTenant, CancellationToken ct)
     {
-        await using var conn = await OpenAsync(ct);
+        await using var conn = await OpenAsync(dataSource, ct);
         long plaintext, envelopes;
         await using (var count = new NpgsqlCommand(
             $"SELECT count(*) FILTER (WHERE \"{c.Column}\" NOT LIKE 'e1:%'), count(*) FILTER (WHERE \"{c.Column}\" ~ '{EnvelopeRegex}') " +
@@ -286,7 +323,7 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         return new ColumnProgress(c.Table, c.Column, plaintext, 0, 0, envelopes, sampled, failed);
     }
 
-    private async Task<NpgsqlConnection> OpenAsync(CancellationToken ct)
+    private static async Task<NpgsqlConnection> OpenAsync(NpgsqlDataSource dataSource, CancellationToken ct)
     {
         var conn = await dataSource.OpenConnectionAsync(ct);
         try

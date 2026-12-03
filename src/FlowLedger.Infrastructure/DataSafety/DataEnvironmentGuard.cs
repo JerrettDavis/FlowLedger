@@ -150,9 +150,13 @@ internal sealed partial class DataEnvironmentGuardService : IHostedService
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await using var scope = _sp.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>();
-        var conn = FlowLedger.Infrastructure.Persistence.DatabaseDataSource.Resolve(_config, db.Database)
-            ?? throw new InvalidOperationException("No connection string available for the data-environment guard.");
+        // ADR 0023 P5: with sharding on the marker and the household bootstrap are host-wide state on the primary shard, and no tenant-routed
+        // context exists yet at startup, so the primary connection is used directly.
+        var shards = _sp.GetService<FlowLedger.Infrastructure.Sharding.LedgerShards>();
+        var conn = shards is { Enabled: true }
+            ? shards.PrimaryConnectionString
+            : FlowLedger.Infrastructure.Persistence.DatabaseDataSource.Resolve(_config, scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>().Database)
+                ?? throw new InvalidOperationException("No connection string available for the data-environment guard.");
 
         var mxEnabled = bool.TryParse(_config["Mx:Enabled"], out var e) && e;
         var simpleFin = bool.TryParse(_config["SimpleFin:Enabled"], out var s) && s;

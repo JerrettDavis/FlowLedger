@@ -125,14 +125,27 @@ internal sealed record FingerprintProgress(string Table, long Found, long Rewrit
 /// counts. The new value is computed from the stored clear fingerprint, not from the description, so the occurrence suffix and the provider id
 /// anchoring survive exactly. It cannot be undone from the database alone (the hash is one way): see the addendum's rollback note.
 /// </summary>
-internal sealed class BlindFingerprintBackfill(NpgsqlDataSource dataSource, IBlindIndexer indexer, IAuditLog? audit, TimeProvider clock)
+internal sealed class BlindFingerprintBackfill(IReadOnlyList<NpgsqlDataSource> dataSources, IBlindIndexer indexer, IAuditLog? audit, TimeProvider clock)
 {
+    /// <summary>One database (sharding off).</summary>
+    public BlindFingerprintBackfill(NpgsqlDataSource dataSource, IBlindIndexer indexer, IAuditLog? audit, TimeProvider clock)
+        : this([dataSource], indexer, audit, clock)
+    {
+    }
+
     public const int DefaultBatchSize = 500;
 
     private static readonly (string Table, string Key)[] Targets = [("transactions", "id"), ("merged_transactions", "duplicate_id")];
 
-    public static BlindFingerprintBackfill Create(IServiceProvider services) => new(
-        services.GetRequiredService<NpgsqlDataSource>(), services.GetRequiredService<IBlindIndexer>(), services.GetService<IAuditLog>(), services.GetRequiredService<TimeProvider>());
+    public static BlindFingerprintBackfill Create(IServiceProvider services)
+    {
+        var shards = services.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>(); // ADR 0023 P5: tenant rows live on every shard
+        return new([.. shards.Names.Select(shards.DataSource)], services.GetRequiredService<IBlindIndexer>(), services.GetService<IAuditLog>(), services.GetRequiredService<TimeProvider>());
+    }
+
+    private static FingerprintProgress Sum(List<FingerprintProgress> parts) => parts.Count == 1
+        ? parts[0]
+        : new FingerprintProgress(parts[0].Table, parts.Sum(p => p.Found), parts.Sum(p => p.Rewritten), parts.Sum(p => p.Skipped), parts.Sum(p => p.Collisions), parts.Sum(p => p.Blind));
 
     public async Task<IReadOnlyList<FingerprintProgress>> RunAsync(bool dryRun, int batchSize = DefaultBatchSize, Guid? onlyTenant = null, CancellationToken ct = default)
     {
@@ -140,7 +153,13 @@ internal sealed class BlindFingerprintBackfill(NpgsqlDataSource dataSource, IBli
         var results = new List<FingerprintProgress>();
         foreach (var (table, key) in Targets)
         {
-            results.Add(await BackfillTableAsync(table, key, dryRun, batchSize, onlyTenant, ct));
+            var parts = new List<FingerprintProgress>();
+            foreach (var source in dataSources)
+            {
+                parts.Add(await BackfillTableAsync(source, table, key, dryRun, batchSize, onlyTenant, ct));
+            }
+
+            results.Add(Sum(parts));
         }
 
         return results;
@@ -151,25 +170,31 @@ internal sealed class BlindFingerprintBackfill(NpgsqlDataSource dataSource, IBli
         var results = new List<FingerprintProgress>();
         foreach (var (table, _) in Targets)
         {
-            await using var conn = await OpenAsync(ct);
-            await using var count = new NpgsqlCommand(
-                $"SELECT count(*) FILTER (WHERE fingerprint NOT LIKE 'b1:%' AND fingerprint NOT LIKE 'b1p:%'), " +
-                $"count(*) FILTER (WHERE fingerprint LIKE 'b1:%' OR fingerprint LIKE 'b1p:%') " +
-                $"FROM \"{table}\" WHERE fingerprint IS NOT NULL AND (@only IS NULL OR tenant_id = @only)", conn);
-            count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
-            await using var reader = await count.ExecuteReaderAsync(ct);
-            await reader.ReadAsync(ct);
-            results.Add(new FingerprintProgress(table, reader.GetInt64(0), 0, 0, 0, reader.GetInt64(1)));
+            var parts = new List<FingerprintProgress>();
+            foreach (var source in dataSources)
+            {
+                await using var conn = await OpenAsync(source, ct);
+                await using var count = new NpgsqlCommand(
+                    $"SELECT count(*) FILTER (WHERE fingerprint NOT LIKE 'b1:%' AND fingerprint NOT LIKE 'b1p:%'), " +
+                    $"count(*) FILTER (WHERE fingerprint LIKE 'b1:%' OR fingerprint LIKE 'b1p:%') " +
+                    $"FROM \"{table}\" WHERE fingerprint IS NOT NULL AND (@only IS NULL OR tenant_id = @only)", conn);
+                count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
+                await using var reader = await count.ExecuteReaderAsync(ct);
+                await reader.ReadAsync(ct);
+                parts.Add(new FingerprintProgress(table, reader.GetInt64(0), 0, 0, 0, reader.GetInt64(1)));
+            }
+
+            results.Add(Sum(parts));
         }
 
         return results;
     }
 
-    private async Task<FingerprintProgress> BackfillTableAsync(string table, string keyColumn, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
+    private async Task<FingerprintProgress> BackfillTableAsync(NpgsqlDataSource dataSource, string table, string keyColumn, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
     {
         long found = 0, written = 0, skipped = 0, collisions = 0;
         var (lastTenant, lastKey) = (Guid.Empty, Guid.Empty);
-        await using var conn = await OpenAsync(ct);
+        await using var conn = await OpenAsync(dataSource, ct);
         while (true)
         {
             var page = new List<(Guid Tenant, Guid Key, string Value)>();
@@ -237,7 +262,7 @@ internal sealed class BlindFingerprintBackfill(NpgsqlDataSource dataSource, IBli
         return new FingerprintProgress(table, found, written, skipped, collisions, 0);
     }
 
-    private async Task<NpgsqlConnection> OpenAsync(CancellationToken ct)
+    private static async Task<NpgsqlConnection> OpenAsync(NpgsqlDataSource dataSource, CancellationToken ct)
     {
         var conn = await dataSource.OpenConnectionAsync(ct);
         try

@@ -50,6 +50,21 @@ internal sealed partial class PostgresVersionGuardService(IServiceProvider sp, I
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        if (sp.GetService<FlowLedger.Infrastructure.Sharding.LedgerShards>() is { Enabled: true } shards)
+        {
+            // ADR 0023 P5: every shard must run a supported server; no tenant context is needed (or available yet) to check that.
+            foreach (var shard in shards.All)
+            {
+                var shardWarning = PostgresVersionGuard.Evaluate(await PostgresVersionGuard.ReadServerVersionNumAsync(shard.ConnectionString, cancellationToken));
+                if (shardWarning is not null)
+                {
+                    LogEvent(logger, $"[shard {shard.Name}] {shardWarning}");
+                }
+            }
+
+            return;
+        }
+
         await using var scope = sp.CreateAsyncScope();
         var cs = FlowLedger.Infrastructure.Persistence.DatabaseDataSource.Resolve(
                 scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Configuration.IConfiguration>(),

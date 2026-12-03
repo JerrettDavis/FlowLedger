@@ -21,6 +21,17 @@ internal static class MigrateCommand
             builder.Configuration["ConnectionStrings:flowledger"] = migrator;
         }
 
+        // ADR 0023 P5: with sharding on, --migrate applies to every shard (each under its own advisory lock). A shard may name its own
+        // migration role: ConnectionStrings:flowledger-migrator-shard-<name> replaces ConnectionStrings:flowledger-shard-<name> for this run.
+        foreach (var child in builder.Configuration.GetSection("ConnectionStrings").GetChildren().ToList())
+        {
+            if (child.Key.StartsWith(FlowLedger.Infrastructure.Sharding.ShardingSettings.MigratorPrefix, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(child.Value))
+            {
+                var shard = child.Key[FlowLedger.Infrastructure.Sharding.ShardingSettings.MigratorPrefix.Length..];
+                builder.Configuration["ConnectionStrings:" + FlowLedger.Infrastructure.Sharding.ShardingSettings.ConnectionPrefix + shard] = child.Value;
+            }
+        }
+
         builder.Services.AddScoped<ITenantContext>(_ => UnscopedTenantContext.Instance);
         builder.Services.AddInfrastructure(builder.Configuration);
         builder.Services.AddDatabaseMigrationService();
@@ -31,7 +42,10 @@ internal static class MigrateCommand
             await host.StartAsync();
             await host.StopAsync();
 #pragma warning disable RS0030 // CLI command: its stdout is the result the operator reads, not a log
-            Console.WriteLine("Migrations are up to date.");
+            var shards = host.Services.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>();
+            Console.WriteLine(shards.Enabled
+                ? $"Migrations are up to date on {shards.Names.Count} shard(s): {string.Join(", ", shards.Names)}."
+                : "Migrations are up to date.");
 #pragma warning restore RS0030
             return 0;
         }

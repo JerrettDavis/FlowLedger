@@ -119,8 +119,24 @@ internal sealed partial class ProtectionStateGuardService(IServiceProvider servi
         IReadOnlyList<string> findings;
         try
         {
-            findings = await ProtectionStateGuard.FindAsync(
-                dataSource, ColumnEncryptionSettings.From(configuration).Enabled, BlindFingerprintSettings.From(configuration).Mode, cancellationToken);
+            var columnsOn = ColumnEncryptionSettings.From(configuration).Enabled;
+            var fingerprint = BlindFingerprintSettings.From(configuration).Mode;
+            var shards = services.GetService<FlowLedger.Infrastructure.Sharding.LedgerShards>();
+            if (shards is { Enabled: true })
+            {
+                // ADR 0023 P5: protected data may sit on any shard, so every shard is checked and each finding names its shard.
+                var all = new List<string>();
+                foreach (var name in shards.Names)
+                {
+                    all.AddRange((await ProtectionStateGuard.FindAsync(shards.DataSource(name), columnsOn, fingerprint, cancellationToken)).Select(f => $"[shard {name}] {f}"));
+                }
+
+                findings = all;
+            }
+            else
+            {
+                findings = await ProtectionStateGuard.FindAsync(dataSource, columnsOn, fingerprint, cancellationToken);
+            }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

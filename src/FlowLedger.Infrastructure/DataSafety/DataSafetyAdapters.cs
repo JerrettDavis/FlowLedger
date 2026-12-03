@@ -42,16 +42,32 @@ internal sealed class DataSafetyReader(
 
 /// <summary>Whole-database export and import over <see cref="SnapshotImport"/>; the working folders come from <see cref="BackupSettings"/>, never from a request.</summary>
 internal sealed class DataArchive(
-    IConfiguration configuration, BackupSettings settings, FlowLedger.Infrastructure.Encryption.Columns.ColumnExportDecryptor? decryptor = null) : IDataArchive
+    IConfiguration configuration, BackupSettings settings, FlowLedger.Infrastructure.Encryption.Columns.ColumnExportDecryptor? decryptor = null,
+    FlowLedger.Infrastructure.Sharding.LedgerShards? shards = null) : IDataArchive
 {
-    public Task<string> ExportAsync(Guid? onlyTenant, CancellationToken ct = default) =>
-        SnapshotImport.ExportScopedZipAsync(Connection(), Path.Combine(settings.BackupRoot, "exports"), onlyTenant, decryptor, ct);
+    // ADR 0023 P5: an export bundle or an import is one database's worth of rows. With sharding on, a tenant's rows are on its shard and the
+    // host-wide rows (login, registry) on primary, so a single-connection bundle would silently be incomplete (or land on the wrong shard).
+    // Refused until a shard-aware archive exists; per-shard snapshots (Backup) and the tenant-move tool cover the sharded cases.
+    private void RefuseWhenSharded()
+    {
+        if (shards is { Enabled: true })
+        {
+            throw new NotSupportedException("Data export and import are not available while TenantProtection:Sharding is on: use the per-shard snapshots and the shard-move tool.");
+        }
+    }
+
+    public Task<string> ExportAsync(Guid? onlyTenant, CancellationToken ct = default)
+    {
+        RefuseWhenSharded();
+        return SnapshotImport.ExportScopedZipAsync(Connection(), Path.Combine(settings.BackupRoot, "exports"), onlyTenant, decryptor, ct);
+    }
 
     public async Task<DataImportOutcome> ImportAsync(Stream zip, CancellationToken ct = default)
     {
+        RefuseWhenSharded();
         var result = await SnapshotImport.ImportZipAsync(Connection(), zip, Path.Combine(settings.BackupRoot, "imports"), ct);
         return new DataImportOutcome(result.Ok, result.Problems, result);
     }
 
-    private string Connection() => configuration.GetConnectionString("flowledger")!;
+    private string Connection() => shards?.PrimaryConnectionString ?? configuration.GetConnectionString("flowledger")!;
 }

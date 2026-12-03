@@ -161,12 +161,20 @@ internal static class DataEndpoints
         .WithSummary("Permanently erase every row and stored file of one tenant (never the household tenant); audited")
         .RequireRateLimiting("write");
 
-        group.MapPost("/reencrypt-secrets", async (IConfiguration cfg, ILoggerFactory loggers, CancellationToken ct) =>
+        group.MapPost("/reencrypt-secrets", async (IConfiguration cfg, FlowLedger.Infrastructure.Sharding.LedgerShards shards, ILoggerFactory loggers, CancellationToken ct) =>
         {
-            var conn = cfg.GetConnectionString("flowledger")!;
-            var result = await SecretReencryptor.FromConfiguration(cfg, conn).RunAsync(ct);
-            ApiLog.SecretsReencrypted(loggers.CreateLogger("SecretRotation"), result.Resealed, result.AlreadyCurrent, result.Unreadable);
-            return Results.Ok(new { resealed = result.Resealed, alreadyCurrent = result.AlreadyCurrent, unreadable = result.Unreadable });
+            // ADR 0023 P5: secrets live in tenant tables (every shard) and in the host-wide setup values (primary), so every shard is re-sealed.
+            int resealed = 0, current = 0, unreadable = 0;
+            foreach (var shard in shards.All)
+            {
+                var one = await SecretReencryptor.FromConfiguration(cfg, shard.ConnectionString).RunAsync(ct);
+                resealed += one.Resealed;
+                current += one.AlreadyCurrent;
+                unreadable += one.Unreadable;
+            }
+
+            ApiLog.SecretsReencrypted(loggers.CreateLogger("SecretRotation"), resealed, current, unreadable);
+            return Results.Ok(new { resealed, alreadyCurrent = current, unreadable });
         })
         .WithName("ReencryptSecrets")
         .AddEndpointFilter<DataAdminLoopbackFilter>()
