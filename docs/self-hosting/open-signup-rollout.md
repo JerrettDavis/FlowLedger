@@ -427,12 +427,9 @@ Operator-only inputs in this stage: **Stripe test keys** (`sk_test_...`; a live 
 
 ---
 
-## Stage 9: billing (written last)
+## Stage 9: billing
 
-> **TODO (finalize after #321 merges).** The Billing configuration is being reshaped by PR #321 (issue #309). The table below uses the key names that PR reports
-> as final; they are **not on `master` yet**. The rehearsal ran with the keys that are on `master` today (`Billing:BasePlan` / `Billing:AddOns:N` with `plus`, `pro`,
-> `max`), because the code it ran predates #321. After #321 merges, re-read [billing.md](billing.md) and `appsettings.json`, re-run the billing part of the
-> rehearsal, and delete this note.
+> Keys below are those of the merged #309 / #321 change; the rehearsal ran with them (billing on and off, placeholders only).
 
 **Preconditions:** Stage 1 (the directory holds the billing tables: `Billing:Mode=Enabled` without `TenantProtection:Directory=true` stops the host, rehearsed), Stage 7 (pin) done,
 Stripe verified in the wizard in **test mode**, products/prices/portal/webhook created by you and **Stripe Tax registration** done (operator-only list above).
@@ -442,10 +439,10 @@ Stripe verified in the wizard in **test mode**, products/prices/portal/webhook c
 | `Billing:Mode` | `Enabled`, on the **api AND the web host** (`Billing__Mode=Enabled` on both): the web app reads the same key to show Subscription; a mismatch is safe but hides the page. |
 | `Billing:Stripe:SecretKey`, `WebhookSecret` | Secrets: environment or file, never `appsettings.json`. |
 | `Billing:Stripe:SuccessUrl`, `CancelUrl`, `PortalReturnUrl` | Absolute http(s) URLs. |
-| `Billing:Stripe:AutomaticTax` (#321) | Default `false`. `true` needs Stripe Tax enabled, an origin address and your registrations in the Stripe dashboard. |
-| `Billing:BasePlan:PriceId`, `Billing:AddOns:N:PriceId`, `Billing:Packages:N:PriceId` (#321) | One distinct Stripe price per item. #321 ships add-on `tax` and packages `business`, `premium` (the master-branch `plus`/`pro`/`max` add-ons are removed). |
-| `Billing:Connectivity:PriceId` | Required whenever `Billing:Connectivity:Included=false` **or** (#321) `Billing:Connectivity:Standalone=true`. |
-| `Billing:Licence:AccrualMode` | `Monthly` or (#321, shipped default) `ContinuousYear`; `MonthsPerTrain` 12. |
+| `Billing:Stripe:AutomaticTax` | Default `false`. `true` needs Stripe Tax enabled, an origin address and your registrations in the Stripe dashboard. |
+| `Billing:BasePlan:PriceId`, `Billing:AddOns:N:PriceId`, `Billing:Packages:N:PriceId` | One distinct Stripe price per item: add-on `tax`, packages `business` and `premium`, plus the base plan. The wizard's price field takes `id=price` pairs for add-ons and packages. |
+| `Billing:Connectivity:PriceId` | Required whenever `Billing:Connectivity:Included=false` **or** `Billing:Connectivity:Standalone=true` (shipped true). |
+| `Billing:Licence:AccrualMode` | `Monthly` or (shipped default) `ContinuousYear`; `MonthsPerTrain` 12. |
 
 **Order:** test mode end to end (Stripe CLI `stripe listen`, test card `4242 4242 4242 4242`) with sign-up `Invite`; then live keys (typed confirmation in the wizard) and, last, sign-up `Open`.
 
@@ -488,4 +485,4 @@ All three need `TenantEncryption:Enabled` and `TenantProtection:Directory` (othe
 | 6 | setup wizard | `/setup` | clear values; `Closed`/`Disabled` |
 | 7 | pin the IdP issuer | `Tenancy:LegacyOwnerIssuer` | unset (only while sign-up is Closed) |
 | 8 | sign-up | `Signup:Mode=Invite` then `Open` (web + api) | back to Invite, then Closed |
-| 9 | billing (finalize after #321) | `Billing:Mode=Enabled` (api + web) | `Billing:Mode=Disabled` |
+| 9 | billing | `Billing:Mode=Enabled` (api + web) | `Billing:Mode=Disabled` |

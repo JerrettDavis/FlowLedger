@@ -154,8 +154,9 @@ build_env() {
     ENVV+=("Billing__Mode=Enabled" "Billing__Stripe__SecretKey=sk_test_REHEARSAL_PLACEHOLDER_ONLY" "Billing__Stripe__WebhookSecret=whsec_REHEARSAL_PLACEHOLDER_ONLY"
            "Billing__Stripe__SuccessUrl=https://flowledger.rehearsal.invalid/account/subscription?ok=1" "Billing__Stripe__CancelUrl=https://flowledger.rehearsal.invalid/account/subscription"
            "Billing__Stripe__PortalReturnUrl=https://flowledger.rehearsal.invalid/account/subscription"
-           "Billing__BasePlan__PriceId=price_rehearsal_base" "Billing__AddOns__0__PriceId=price_rehearsal_plus" "Billing__AddOns__1__PriceId=price_rehearsal_pro"
-           "Billing__AddOns__2__PriceId=price_rehearsal_max" "Billing__Connectivity__PriceId=price_rehearsal_conn")
+           "Billing__BasePlan__PriceId=price_rehearsal_base" "Billing__AddOns__0__PriceId=price_rehearsal_tax"
+           "Billing__Packages__0__PriceId=price_rehearsal_business" "Billing__Packages__1__PriceId=price_rehearsal_premium"
+           "Billing__Connectivity__PriceId=price_rehearsal_conn")
   fi
 }
 
@@ -744,7 +745,6 @@ T_SIGNUP=""; api_up "Signup:Mode unset (Closed)" || S8R=FAIL
 stop_api
 
 step "STAGE 9: Billing:Mode=Enabled on the API (Stripe TEST PLACEHOLDERS: shape-validated at start only, nothing is sent to Stripe)"
-echo "TODO(#309): re-check key names once the Billing configuration PR lands (Billing:Packages[], AutomaticTax, AccrualMode); this rehearsal used the keys on master at the time."
 T_BILLING=1
 api_up "Billing:Mode=Enabled (placeholders)" || S9F=FAIL
 api GET /api/billing/status "$H_ID"; echo "  GET /api/billing/status -> HTTP $HTTP $(printf '%s' "$BODY" | cut -c1-160)"
@@ -761,6 +761,6 @@ api_refuses "Billing Enabled with TenantProtection:Directory=false" "directory" 
 T_DIR=1; T_BILLING=0
 stage_result "7 pin Tenancy:LegacyOwnerIssuer" "$S7F" "$S7R" "takeover without the pin demonstrated"
 stage_result "8 Signup Invite -> Open (API side)" "$S8F" "$S8R" "web host, SMTP, Turnstile, OAuth apps are operator-only; needs Api:TenantSigningKey"
-stage_result "9 billing (API side, placeholders)" "$S9F" "$S9R" "keys on master; TODO re-check after #309; Stripe/Web are operator-only"
+stage_result "9 billing (API side, placeholders)" "$S9F" "$S9R" "merged #309/#321 keys (Packages, AutomaticTax, ContinuousYear); Stripe/Web are operator-only"
 
 finish
