@@ -87,7 +87,7 @@ public static partial class DependencyInjection
                 db.SyncCursors.Where(c => c.TenantId == tenant && connectorIds.Contains(c.ProviderName)),
                 c => c.LastSuccessfulSyncAt, ct),
             crossProcessLock: async ct => await FlowLedger.Infrastructure.Persistence.PostgresAdvisoryLock.TryAcquireAsync(
-                configuration.GetConnectionString("flowledger")!, "flowledger-sync:" + tenant, ct));
+                sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>().PrimaryConnectionString, "flowledger-sync:" + tenant, ct)); // a pure mutex, so one fixed shard (primary) serves every tenant
 
         // After every successful sync, fill in missing categories (never overwrites existing ones).
         // Duplicate merge, bill-sheet refresh, webhooks and Home Assistant alerts are not inline steps any more: the outermost

@@ -43,18 +43,40 @@ internal sealed partial class DatabaseMigrationService : IHostedService
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        var shards = _serviceProvider.GetService<Sharding.LedgerShards>(); // absent in bare hosts and tests: single database
+        if (shards is { Enabled: true })
+        {
+            // ADR 0023 P5: every shard is migrated, in turn, each under its own advisory lock (locks are per database), after its own
+            // verified pre-migration snapshot. A failure on any shard stops the run: the app must not start half-migrated.
+            foreach (var shard in shards.All)
+            {
+                await using var shardDb = shards.HostFor(shard.Name).Create();
+                await MigrateOneAsync(shardDb, shard.ConnectionString, shard.Name, cancellationToken);
+            }
+
+            return;
+        }
+
         await using var scope = _serviceProvider.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>();
+        await MigrateOneAsync(db, DatabaseDataSource.Resolve(_config, db.Database), null, cancellationToken);
+    }
 
+    private async Task MigrateOneAsync(FlowLedgerDbContext db, string? conn, string? shard, CancellationToken cancellationToken)
+    {
         try
         {
             // One migrator at a time: the snapshot-then-migrate sequence is not safe to interleave, and a second
             // starter must see the finished schema rather than race it. The lock is session-scoped, so a crashed
             // starter releases it automatically.
-            var conn = DatabaseDataSource.Resolve(_config, db.Database)
-                ?? throw new InvalidOperationException("No connection string available for migrations.");
+            if (conn is null)
+            {
+                throw new InvalidOperationException("No connection string available for migrations.");
+            }
+
             var waitSeconds = int.TryParse(_config["Database:MigrationLockTimeoutSeconds"], CultureInfo.InvariantCulture, out var w) && w > 0 ? w : 300;
-            await using var migrationLock = await PostgresAdvisoryLock.AcquireAsync(conn, LockName, TimeSpan.FromSeconds(waitSeconds), cancellationToken);
+            var lockName = shard is null or Sharding.LedgerShards.Primary ? LockName : $"{LockName}:{shard}";
+            await using var migrationLock = await PostgresAdvisoryLock.AcquireAsync(conn, lockName, TimeSpan.FromSeconds(waitSeconds), cancellationToken);
 
             var pending = (await db.Database.GetPendingMigrationsAsync(cancellationToken)).ToList();
             if (pending.Count == 0)
@@ -66,7 +88,7 @@ internal sealed partial class DatabaseMigrationService : IHostedService
 
             LogPendingMigrationSToApply(_logger, pending.Count, pending[^1]);
             await RefuseUnconfirmedDestructiveAsync(db, pending, cancellationToken);
-            await SnapshotBeforeMigratingAsync(db, cancellationToken);
+            await SnapshotBeforeMigratingAsync(db, conn, shard, cancellationToken);
             await db.Database.MigrateAsync(cancellationToken);
             LogEFCoreMigrationsAppliedSuccessfully(_logger);
             await ApplyRowLevelSecurityAsync(db, cancellationToken);
@@ -135,7 +157,7 @@ internal sealed partial class DatabaseMigrationService : IHostedService
     /// VERIFY a snapshot first. If that fails, startup aborts and nothing is migrated.
     /// Disable only with Backup:PreMigrationSnapshot=false (never do this against real data).
     /// </summary>
-    private async Task SnapshotBeforeMigratingAsync(FlowLedgerDbContext db, CancellationToken ct)
+    private async Task SnapshotBeforeMigratingAsync(FlowLedgerDbContext db, string conn, string? shard, CancellationToken ct)
     {
         if (bool.TryParse(_config["Backup:PreMigrationSnapshot"], out var enabled) && !enabled)
         {
@@ -149,9 +171,11 @@ internal sealed partial class DatabaseMigrationService : IHostedService
             return; // nothing to migrate, or brand-new database
         }
 
-        var conn = DatabaseDataSource.Resolve(_config, db.Database)
-            ?? throw new InvalidOperationException("No connection string available for the pre-migration snapshot.");
         var root = _config["Backup:Directory"] ?? DatabaseSnapshotService.DefaultBackupRoot();
+        if (shard is not null and not Sharding.LedgerShards.Primary)
+        {
+            root = Path.Combine(root, "shard-" + shard); // each shard's snapshots are kept apart, like the scheduled backups
+        }
 
         LogPendingMigrationSTakingA(_logger, pending.Count, pending[0]);
         var (dir, manifest) = await new DatabaseSnapshotService(conn)

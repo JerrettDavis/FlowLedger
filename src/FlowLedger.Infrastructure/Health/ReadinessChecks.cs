@@ -21,7 +21,7 @@ internal static class HealthTags
 /// Readiness: Postgres reachable AND the schema is fully migrated. A reachable database with pending migrations is
 /// Unhealthy: the host would serve requests against a schema its code does not match.
 /// </summary>
-internal sealed class PostgresReadinessCheck(IConfiguration configuration) : IHealthCheck
+internal sealed class PostgresReadinessCheck(IConfiguration configuration, FlowLedger.Infrastructure.Sharding.LedgerShards? shards = null) : IHealthCheck
 {
     private static readonly Lazy<string[]> KnownMigrations = new(() =>
         typeof(PostgresReadinessCheck).Assembly.GetTypes()
@@ -40,6 +40,29 @@ internal sealed class PostgresReadinessCheck(IConfiguration configuration) : IHe
             return HealthCheckResult.Unhealthy("Connection string 'flowledger' is not configured.");
         }
 
+        if (shards is not { Enabled: true })
+        {
+            return await CheckOneAsync(cs, cancellationToken);
+        }
+
+        // ADR 0023 P5: ready only when EVERY shard is reachable and fully migrated; the message names the shards that are not.
+        var failures = new List<string>();
+        foreach (var shard in shards.All)
+        {
+            var one = await CheckOneAsync(shard.ConnectionString, cancellationToken);
+            if (one.Status != HealthStatus.Healthy)
+            {
+                failures.Add($"shard '{shard.Name}': {one.Description}");
+            }
+        }
+
+        return failures.Count == 0
+            ? HealthCheckResult.Healthy($"Postgres reachable on {shards.Names.Count} shard(s); schema up to date.")
+            : HealthCheckResult.Unhealthy(string.Join(" ", failures));
+    }
+
+    private static async Task<HealthCheckResult> CheckOneAsync(string cs, CancellationToken cancellationToken)
+    {
         try
         {
             var builder = new NpgsqlConnectionStringBuilder(cs) { Timeout = 3, CommandTimeout = 5 };
@@ -241,7 +264,7 @@ internal sealed class ObjectStorageWritableCheck(Microsoft.Extensions.Options.IO
 /// backup): Degraded when the newest cursor is older than <c>Health:SyncMaxAgeHours</c> (default 48). Healthy when nothing has
 /// ever synced (no provider connected yet).
 /// </summary>
-internal sealed class LastSyncAgeCheck(IConfiguration configuration, TimeProvider clock) : IHealthCheck
+internal sealed class LastSyncAgeCheck(IConfiguration configuration, TimeProvider clock, FlowLedger.Infrastructure.Sharding.LedgerShards? shards = null) : IHealthCheck
 {
     public async Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
     {
@@ -255,29 +278,20 @@ internal sealed class LastSyncAgeCheck(IConfiguration configuration, TimeProvide
 
         try
         {
-            var builder = new NpgsqlConnectionStringBuilder(cs) { Timeout = 3, CommandTimeout = 5 };
-            await using var conn = new NpgsqlConnection(builder.ConnectionString);
-            await conn.OpenAsync(cancellationToken);
-
-            await using var exists = new NpgsqlCommand("SELECT to_regclass('sync_cursors') IS NOT NULL", conn);
-            if (!(bool)(await exists.ExecuteScalarAsync(cancellationToken))!)
+            // ADR 0023 P5: sync cursors are tenant data, so with sharding on the newest cursor of any shard counts.
+            DateTimeOffset? newest = null;
+            foreach (var connection in shards is { Enabled: true } ? shards.All.Select(s => s.ConnectionString) : new[] { cs })
             {
-                return HealthCheckResult.Healthy("No sync has run yet.");
+                var one = await LatestSyncAsync(connection, cancellationToken);
+                if (one is { } found && (newest is null || found > newest))
+                {
+                    newest = found;
+                }
             }
 
-            await using var cmd = new NpgsqlCommand("SELECT max(last_synced_at) FROM sync_cursors", conn);
-            var last = await cmd.ExecuteScalarAsync(cancellationToken);
-            DateTimeOffset lastUtc;
-            switch (last)
+            if (newest is not { } lastUtc)
             {
-                case DateTimeOffset dto:
-                    lastUtc = dto;
-                    break;
-                case DateTime dt:
-                    lastUtc = new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc));
-                    break;
-                default:
-                    return HealthCheckResult.Healthy("No sync has run yet.");
+                return HealthCheckResult.Healthy("No sync has run yet.");
             }
 
             var age = clock.GetUtcNow() - lastUtc;
@@ -290,6 +304,27 @@ internal sealed class LastSyncAgeCheck(IConfiguration configuration, TimeProvide
         {
             return HealthCheckResult.Degraded("Last sync age could not be determined.", ex);
         }
+    }
+
+    private static async Task<DateTimeOffset?> LatestSyncAsync(string cs, CancellationToken cancellationToken)
+    {
+        var builder = new NpgsqlConnectionStringBuilder(cs) { Timeout = 3, CommandTimeout = 5 };
+        await using var conn = new NpgsqlConnection(builder.ConnectionString);
+        await conn.OpenAsync(cancellationToken);
+
+        await using var exists = new NpgsqlCommand("SELECT to_regclass('sync_cursors') IS NOT NULL", conn);
+        if (!(bool)(await exists.ExecuteScalarAsync(cancellationToken))!)
+        {
+            return null;
+        }
+
+        await using var cmd = new NpgsqlCommand("SELECT max(last_synced_at) FROM sync_cursors", conn);
+        return await cmd.ExecuteScalarAsync(cancellationToken) switch
+        {
+            DateTimeOffset dto => dto,
+            DateTime dt => new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc)),
+            _ => null,
+        };
     }
 }
 

@@ -31,7 +31,8 @@ public static partial class DependencyInjection
             new EfTenantErasure(
                 sp.GetRequiredService<FlowLedgerDbContext>(),
                 TenancySettings.Legacy(configuration).LegacyTenantId,
-                sp.GetServices<FlowLedger.Application.Features.Users.ITenantFileEraser>()));
+                sp.GetServices<FlowLedger.Application.Features.Users.ITenantFileEraser>(),
+                sp.GetService<FlowLedger.Infrastructure.Sharding.ShardedContexts>())); // null (sharding off): erase on the caller's own context
         services.AddScoped<FlowLedger.Application.Features.Users.ITenantProviderRevocation, FlowLedger.Infrastructure.Sync.ProviderTenantRevocation>();
 
         // Provider call ledger (append-only; feeds budgets + the usage page).
@@ -108,12 +109,17 @@ public static partial class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Backup"),
             sp.GetService<IAuditLog>(),
             sp.GetService<FlowLedger.Application.Features.HomeAssistant.IHomeAssistantSender>()));
+        // ADR 0023 P5: with sharding on, a backup cycle snapshots (and drills) every shard, and retention prunes every shard.
         services.AddSingleton(sp => new BackupRunner(
-            configuration.GetConnectionString(ConnectionName)!,
+            HostConnectionString(configuration),
             sp.GetRequiredService<BackupSettings>(),
             sp.GetRequiredService<BackupRunStore>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Backup"),
-            sp.GetRequiredService<BackupFailureNotifier>()));
-        services.AddSingleton(_ => new DataRetention(HostConnectionString(configuration), RetentionSettings.From(configuration)));
+            sp.GetRequiredService<BackupFailureNotifier>())
+        {
+            ExtraShards = [.. sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>().All.Where(s => s.Name != FlowLedger.Infrastructure.Sharding.LedgerShards.Primary)],
+        });
+        services.AddSingleton(sp => new DataRetention(
+            [.. sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>().All.Select(s => s.ConnectionString)], RetentionSettings.From(configuration)));
     }
 }

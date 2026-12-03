@@ -37,7 +37,7 @@ internal sealed class DirectoryTenantKeyRecord
     public DateTimeOffset CreatedUtc { get; set; }
 }
 
-/// <summary>tenant to shard name. Default <see cref="DefaultShard"/>; routing is a later issue (#282).</summary>
+/// <summary>tenant to shard name. Default <see cref="DefaultShard"/>; the shard router (ADR 0023 P5) reads it when <c>TenantProtection:Sharding</c> is on.</summary>
 internal sealed class DirectoryShardRecord
 {
     public const string DefaultShard = "primary";

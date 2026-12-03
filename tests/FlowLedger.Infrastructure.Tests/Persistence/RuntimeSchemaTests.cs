@@ -67,6 +67,8 @@ public sealed class NoRuntimeSchemaTests
             ["FlowLedger.Infrastructure/Encryption/Columns/ColumnEncryptionBackfill.cs"] = "ADR 0023 P4: the online column-encryption backfill and verify run keyset batches against whole tables, unscoped, with a compare-and-swap UPDATE",
             ["FlowLedger.Infrastructure/Encryption/Columns/BlindFingerprint.cs"] = "ADR 0023 P4 follow-up: the online blind-fingerprint backfill and verify, same shape as the column-encryption backfill (keyset batches, unscoped, compare-and-swap UPDATE)",
             ["FlowLedger.Infrastructure/Encryption/ProtectionStateGuard.cs"] = "ADR 0023 P4: startup EXISTS probe, unscoped, for ciphertext behind a switched-off flag",
+            ["FlowLedger.Infrastructure/Sharding/LedgerShards.cs"] = "ADR 0023 P5: the shard router owns one bounded NpgsqlDataSource per ledger shard",
+            ["FlowLedger.Infrastructure/Sharding/ShardRouting.cs"] = "ADR 0023 P5: hands a request context the data source of its tenant's shard",
             ["FlowLedger.Infrastructure/Persistence/Rls/RlsSession.cs"] = "ADR 0023 P3: sets the row-level-security session settings and opens the explicit unscoped raw connection",
         };
 

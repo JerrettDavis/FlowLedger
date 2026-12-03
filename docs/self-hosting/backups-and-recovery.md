@@ -149,6 +149,35 @@ The export zip is deleted from the server as soon as it has been sent.
 
 After each scheduled backup the drill restores the snapshot into a scratch database and verifies: (a) every file hash and per-table row count against the manifest; (b) the raw payload archive: each plain object under `ObjectStorage:RootPath/raw` must hash to the SHA-256 prefix in its key (encrypted objects are counted, not hashed); (c) the live row count of every drilled table is read alongside the restored count (`LiveRows`), so a live table that holds fewer rows than the restore shows up as `LiveBehindRestore`. Live may legitimately be ahead of an older snapshot. Any failure marks the run failed.
 
+## Sharded ledgers, the directory and the keys (ADR 0023)
+
+Only applies when `TenantProtection:Sharding=true` (default off; see [the P5 addendum](../adr/0023-p5-shard-router-addendum.md)). With it
+off nothing below changes.
+
+**What a complete backup is.** A tenant's data is spread over three independent places, and a restore needs all three from the same moment:
+
+| Piece | Holds | Backed up by |
+|---|---|---|
+| Each ledger shard (`primary`, `flowledger-shard-<name>`, ...) | the tenant rows of the tenants assigned to it; `primary` also holds every host-wide table | the scheduled backup: **one verified snapshot, one restore drill and one off-site copy per shard**, in the same cycle (`backup-*` for primary, `shard-<name>/backup-*` for the others; restic receives every directory) |
+| The tenant directory database (`ConnectionStrings:directory`) | logins, the `tenant_ref` mapping, the **tenant to shard map**, billing state and the **wrapped data keys (DEKs)** | **not covered by the scheduled backup**: take it with your own `pg_dump` or managed-Postgres backup, on the same schedule as the shards |
+| The key-encryption key (KEK; `TenantEncryption:*`, the key provider) and `TenantProtection:DirectoryKey` | unwraps the DEKs; derives the pseudonymous ledger ids | **outside both databases, by design.** Escrow it separately (password manager, KMS or HSM export, sealed offsite copy) |
+
+**Key escrow requirement.** Once column encryption is on, ledger rows hold ciphertext that only a tenant's DEK opens, DEKs are stored
+wrapped in the directory database, and only the KEK unwraps them. **Losing the KEK means losing all encrypted data, in every backup, for
+every tenant**: there is no recovery and no back door. Losing the directory database loses the DEKs (and the tenant to shard map) the same
+way. Keep at least two independent copies of the KEK and the directory key, somewhere that survives the loss of the host and of the backup
+repository, and rehearse a restore with them. A previous KEK must stay available until every DEK has been re-wrapped under the new one.
+
+**Restore.** Restore the directory database first, then each shard from its own snapshot into an empty database for that shard (the restore
+drill is the reference procedure), then run `--migrate`. `POST /api/data/import` is **refused while sharding is on** because a single-database
+bundle cannot describe several shards. The shard a tenant lives on is whatever `directory.shards` says, so restoring a shard from a different
+moment than the directory can hide or orphan tenants: restore the directory and every shard from the same backup cycle.
+
+**RPO / RTO.** Unchanged in kind: logical point-in-time snapshots, so the RPO is up to the backup interval per shard (shards are snapshotted
+one after another in one cycle, so their snapshot moments differ by minutes; a tenant lives in exactly one shard, so a per-tenant restore is
+self-consistent). The RTO is a manual restore of the directory plus the affected shards. A shard that is down takes only its own tenants
+down, but `/ready` is unhealthy while any shard is unreachable or not fully migrated.
+
 ## Switching from demo/sandbox to real data
 
 The database carries a `data_environment` marker (`demo`, `sandbox`, `production`). The API and Worker refuse to start when the

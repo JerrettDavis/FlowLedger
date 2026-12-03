@@ -127,29 +127,40 @@ public static partial class DependencyInjection
         // ADR 0023 P4: per-column envelope encryption of the catalog columns. Off by default; with the flag off no interceptor is added.
         var columnEncryption = FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.IsEnabled(configuration);
 
+        // ADR 0023 P5: sharding. Off by default; with the flag off the one shared data source below is the only ledger database and nothing
+        // is looked up. On: the tenant directory maps tenant -> shard and each request context is built on its tenant's shard.
+        var sharding = FlowLedger.Infrastructure.Sharding.ShardingSettings.IsEnabled(configuration);
+        FlowLedger.Infrastructure.Sharding.ShardingSettings.From(configuration).Validate();
+        services.AddSingleton(sp => new FlowLedger.Infrastructure.Sharding.LedgerShards(configuration, sp.GetRequiredService<Npgsql.NpgsqlDataSource>()));
+        if (sharding)
+        {
+            Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<FlowLedger.Infrastructure.TenantDirectory.DirectoryTenantRefResolver>(services);
+            services.AddSingleton<FlowLedger.Infrastructure.Sharding.ITenantShardResolver>(sp => new FlowLedger.Infrastructure.Sharding.DirectoryTenantShardResolver(
+                sp.GetRequiredService<FlowLedger.Infrastructure.TenantDirectory.DirectoryDb>(),
+                sp.GetRequiredService<FlowLedger.Infrastructure.TenantDirectory.DirectoryTenantRefResolver>(),
+                sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>(),
+                sp.GetRequiredService<TimeProvider>(),
+                int.TryParse(configuration["TenantProtection:ShardCacheSeconds"], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var seconds) && seconds >= 0
+                    ? TimeSpan.FromSeconds(seconds)
+                    : null));
+            services.AddSingleton(sp => new FlowLedger.Infrastructure.Sharding.ShardedContexts(
+                sp,
+                sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>(),
+                sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ITenantShardResolver>(),
+                rowLevelSecurity,
+                columnEncryption));
+        }
+        else
+        {
+            services.AddSingleton<FlowLedger.Infrastructure.Sharding.ITenantShardResolver, FlowLedger.Infrastructure.Sharding.SinglePrimaryShardResolver>();
+        }
+
         services.AddDbContext<FlowLedgerDbContext>((serviceProvider, options) =>
         {
-            if (rowLevelSecurity)
-            {
-                options.AddInterceptors(serviceProvider.GetRequiredService<FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor>());
-            }
-
-            if (columnEncryption)
-            {
-                FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.AddColumnEncryption(options, serviceProvider);
-            }
-
-            options.UseNpgsql(serviceProvider.GetRequiredService<Npgsql.NpgsqlDataSource>(), npgsql =>
-            {
-                npgsql.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name);
-                npgsql.EnableRetryOnFailure(maxRetryCount: 5);
-            });
-
-            // Enable sensitive data logging only in Development — never in Production.
-#if DEBUG
-            options.EnableSensitiveDataLogging(false);
-#endif
-            options.EnableDetailedErrors(false);
+            var dataSource = sharding
+                ? FlowLedger.Infrastructure.Sharding.ShardRouting.Route(options, serviceProvider)
+                : serviceProvider.GetRequiredService<Npgsql.NpgsqlDataSource>();
+            ConfigureLedgerContext(options, serviceProvider, dataSource, rowLevelSecurity, columnEncryption);
         });
 
         // ── Domain event dispatching ────────────────────────────────────────────
@@ -188,7 +199,19 @@ public static partial class DependencyInjection
         services.AddScoped<IPlannedOccurrenceRepository, PlannedOccurrenceRepository>();
         services.AddScoped<ISyncCursorStore, EfSyncCursorStore>();
         services.AddScoped<IProviderConnectionStore, EfProviderConnectionStore>();
-        services.AddScoped<IWebhookTenantResolver, EfWebhookTenantResolver>();
+        if (sharding)
+        {
+            // Unauthenticated webhooks carry no tenant, so the owner is looked up on every shard (never through the request-scoped, tenant-routed context).
+            services.AddScoped<IWebhookTenantResolver>(sp =>
+            {
+                var contexts = sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ShardedContexts>();
+                return new EfWebhookTenantResolver(() => [.. contexts.Shards.Names.Select(contexts.Unscoped)]);
+            });
+        }
+        else
+        {
+            services.AddScoped<IWebhookTenantResolver>(sp => new EfWebhookTenantResolver(sp.GetRequiredService<DbContextOptions<FlowLedgerDbContext>>()));
+        }
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(services, TimeProvider.System); // one injectable clock for handlers and sync (#127); tests replace it
         services.AddOptions<SyncRetryOptions>()
             .BindConfiguration(SyncRetryOptions.SectionName)
@@ -209,6 +232,33 @@ public static partial class DependencyInjection
         {
             services.AddSingleton<IConfiguration>(configuration);
         }
+    }
+
+    /// <summary>The one place a ledger context's options are assembled: RLS and column-encryption interceptors, the shard's data source, retry.</summary>
+    internal static void ConfigureLedgerContext(
+        DbContextOptionsBuilder options, IServiceProvider serviceProvider, Npgsql.NpgsqlDataSource dataSource, bool rowLevelSecurity, bool columnEncryption)
+    {
+        if (rowLevelSecurity)
+        {
+            options.AddInterceptors(serviceProvider.GetRequiredService<FlowLedger.Infrastructure.Persistence.Rls.TenantRlsConnectionInterceptor>());
+        }
+
+        if (columnEncryption)
+        {
+            FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.AddColumnEncryption(options, serviceProvider);
+        }
+
+        options.UseNpgsql(dataSource, npgsql =>
+        {
+            npgsql.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name);
+            npgsql.EnableRetryOnFailure(maxRetryCount: 5);
+        });
+
+        // Enable sensitive data logging only in Development — never in Production.
+#if DEBUG
+        options.EnableSensitiveDataLogging(false);
+#endif
+        options.EnableDetailedErrors(false);
     }
 
     /// <summary>
