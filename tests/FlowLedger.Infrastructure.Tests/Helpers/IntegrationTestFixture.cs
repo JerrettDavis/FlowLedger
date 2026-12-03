@@ -29,6 +29,7 @@ public sealed class IntegrationTestFixture : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await _container.StartAsync();
+        await PostgresReadiness.WaitAsync(ConnectionString);
 
         // Apply all migrations to the fresh database.
         await using var ctx = CreateDbContext(null);

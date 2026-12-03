@@ -1,0 +1,103 @@
+name: Flags-on lane
+
+# The default CI lane runs with every ADR 0023 protection flag OFF (the production default). This lane runs the SAME Api / Infrastructure /
+# Application suites with column encryption, transaction text encryption and the blind fingerprint ON (#317), and the two-container shard tests.
+#
+# What each switch turns on (see docs/adr/0023-p4-column-encryption-addendum.md):
+#   FLOWLEDGER_TEST_COLUMN_ENCRYPTION   column encryption; the Api factory also starts the real directory store (TenantProtection:Directory) as the key store
+#   FLOWLEDGER_TEST_BLIND_FINGERPRINT   blind (HMAC) transaction fingerprint
+#   FLOWLEDGER_TEST_TRANSACTION_TEXT    transaction text encryption (implies the two above)
+# Row-level security, the directory and sharding have no suite-wide switch: they are covered by their own tests, which run in every leg
+# (RowLevelSecurity*, Sharding/*, the Api factory's directory store), and the two-container shard tests get a leg of their own.
+#
+# Why it is NOT a required check: a full flags-on run is three Docker-heavy jobs (roughly the cost of the main CI job again) and the code under test is
+# default-off. It therefore runs nightly, on demand, and on PRs that touch the security surface (paths below), where it is cheap enough to be worth the
+# signal. It can be promoted to a required check later without changes here (branch protection is a repository setting).
+
+on:
+  schedule:
+    - cron: '30 4 * * *'  # Daily 04:30 UTC, after the 04:00 nightly
+  workflow_dispatch:
+  pull_request:
+    branches: [ main, master ]
+    paths:
+      - 'src/FlowLedger.Infrastructure/Encryption/**'
+      - 'src/FlowLedger.Infrastructure/Persistence/**'
+      - 'src/FlowLedger.Infrastructure/Sharding/**'
+      - 'src/FlowLedger.Infrastructure/TenantDirectory/**'
+      - 'src/FlowLedger.Infrastructure/DataSafety/**'
+      - 'src/FlowLedger.Infrastructure/HostStores/**'
+      - 'src/FlowLedger.Infrastructure/DependencyInjection*.cs'
+      - 'src/FlowLedger.Domain/**'
+      - 'src/FlowLedger.Application/**/*Fingerprint*'
+      - 'tests/FlowLedger.Api.Tests/FlowLedgerApiFactory.cs'
+      - 'tests/FlowLedger.Infrastructure.Tests/Helpers/**'
+      - 'tests/FlowLedger.Infrastructure.Tests/Sharding/**'
+      - 'tests/FlowLedger.Infrastructure.Tests/Persistence/**'
+      - '.github/workflows/flags-on.yml'
+      - 'eng/ci/**'
+
+permissions:
+  contents: read
+
+env:
+  RestoreLockedMode: true
+
+concurrency:
+  group: flags-on-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flags-on:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Api (flags on)
+            project: tests/FlowLedger.Api.Tests
+            filter: 'Category!=E2E&Category!=A11y&Category!=Screenshots&Category!=Perf'
+            min: 200
+          - name: Infrastructure (flags on)
+            project: tests/FlowLedger.Infrastructure.Tests
+            filter: 'Category!=E2E&Category!=A11y&Category!=Screenshots&Category!=Perf&FullyQualifiedName!~ShardMoveTests'
+            min: 200
+          - name: Application (blind fingerprint)
+            project: tests/FlowLedger.Application.Tests
+            filter: 'Category!=E2E&Category!=A11y&Category!=Screenshots&Category!=Perf&FullyQualifiedName!~ForecastPerformanceTests'
+            min: 200
+          - name: Two-container shard tests (flags on)
+            project: tests/FlowLedger.Infrastructure.Tests
+            filter: 'FullyQualifiedName~ShardMoveTests|FullyQualifiedName~ShardingIntegrationTests|FullyQualifiedName~KeyLifecycleIntegrationTests'
+            min: 10
+    env:
+      FLOWLEDGER_REQUIRE_DOCKER: "true"
+      FLOWLEDGER_TEST_COLUMN_ENCRYPTION: "1"
+      FLOWLEDGER_TEST_BLIND_FINGERPRINT: "1"
+      FLOWLEDGER_TEST_TRANSACTION_TEXT: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        run: dotnet build ${{ matrix.project }} --configuration Release
+      - name: Test with the flags on
+        run: >
+          dotnet test ${{ matrix.project }} --no-build --configuration Release
+          --filter "${{ matrix.filter }}"
+          --logger "trx"
+          --results-directory ./artifacts/flags-on
+          -- xunit.parallelizeAssembly=true
+      - name: Fail on unexpected skipped tests
+        if: always()
+        run: python3 eng/ci/check-trx.py "artifacts/flags-on/**/*.trx" --allow-skip "LiveSandbox" --min-executed ${{ matrix.min }}
+      - name: Upload TRX results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: flags-on-trx-${{ strategy.job-index }}
+          path: artifacts/flags-on/**/*.trx
+          if-no-files-found: warn
