@@ -62,7 +62,7 @@ internal static class ProtectionStateGuard
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         await RlsSession.UnscopeAsync(conn, "protection-state-guard", ct);
 
-        foreach (var table in EncryptedColumnCatalog.All.Where(c => (c.Group & active) == 0).GroupBy(c => c.Table))
+        foreach (var table in EncryptedColumnCatalog.All.Where(c => (c.Group & active) == EncryptedColumnGroups.None).GroupBy(c => c.Table))
         {
             // One scan per table (all its columns OR-ed, stopping at the first hit): a default startup with every flag off must stay cheap on the big
             // tables. Only a table that holds an envelope is asked again, column by column, to name the findings.

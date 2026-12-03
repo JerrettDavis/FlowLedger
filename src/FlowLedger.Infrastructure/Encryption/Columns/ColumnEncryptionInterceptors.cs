@@ -96,7 +96,7 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
                 continue;
             }
 
-            foreach (var column in plan.Columns.Where(c => (c.Group & _sealed) != 0))
+            foreach (var column in plan.Columns.Where(c => (c.Group & _sealed) != EncryptedColumnGroups.None))
             {
                 var property = entry.Property(column.Property.Name);
                 if (entry.State == EntityState.Modified && !property.IsModified)
