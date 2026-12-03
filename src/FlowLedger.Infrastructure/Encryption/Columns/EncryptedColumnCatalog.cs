@@ -13,7 +13,21 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 /// One column that ADR 0023 P4 stores as an envelope (<c>e1:{dekVersion}:base64</c>) when <c>TenantProtection:ColumnEncryption</c> is on.
 /// <see cref="Table"/> and <see cref="Column"/> are the database names; they are the AAD table/column, so renaming either re-keys the data.
 /// </summary>
-internal sealed record EncryptedColumn(Type Entity, string Property, string Table, string Column);
+internal sealed record EncryptedColumn(Type Entity, string Property, string Table, string Column, EncryptedColumnGroups Group = EncryptedColumnGroups.Core, string KeyColumn = "id");
+
+/// <summary>
+/// Which feature flag switches a catalog column on. <see cref="Core"/> is <c>TenantProtection:ColumnEncryption</c>; <see cref="TransactionText"/> is
+/// <c>TenantProtection:TransactionTextEncryption</c> (ADR 0023 P4, issue #296), which needs the core flag and the blind fingerprint on top.
+/// A group that is not active leaves its columns plaintext: no interceptor touches them and the query guard lets SQL use them.
+/// </summary>
+[Flags]
+internal enum EncryptedColumnGroups
+{
+    None = 0,
+    Core = 1,
+    TransactionText = 2,
+    All = Core | TransactionText,
+}
 
 /// <summary>
 /// The single list of encrypted columns (the "encrypt" rows of <c>docs/security/column-encryption-inventory.md</c>; a test keeps the two in step).
@@ -32,7 +46,18 @@ internal static class EncryptedColumnCatalog
         new(typeof(SheetBillRecord), nameof(SheetBillRecord.Service), "sheet_bills", "service"),
         new(typeof(SheetBillRecord), nameof(SheetBillRecord.AccountRef), "sheet_bills", "account_ref"),
         new(typeof(SheetBillRecord), nameof(SheetBillRecord.MatchText), "sheet_bills", "match_text"),
+
+        // Transaction text (issue #296): read in SQL only until TransactionRepository, EfBreakdownStore and EfTransactionAggregateStore moved it in memory.
+        new(typeof(Transaction), nameof(Transaction.Description), "transactions", "description", EncryptedColumnGroups.TransactionText),
+        new(typeof(Transaction), nameof(Transaction.MerchantName), "transactions", "merchant_name", EncryptedColumnGroups.TransactionText),
+        new(typeof(Transaction), nameof(Transaction.Notes), "transactions", "notes", EncryptedColumnGroups.TransactionText),
+        new(typeof(Transaction), nameof(Transaction.SuggestedName), "transactions", "suggested_name", EncryptedColumnGroups.TransactionText),
+        new(typeof(Transaction), TransactionTagsProperty, "transactions", "tags", EncryptedColumnGroups.TransactionText),
+        new(typeof(MergedTransactionRecord), nameof(MergedTransactionRecord.Snapshot), "merged_transactions", "snapshot", EncryptedColumnGroups.TransactionText, "duplicate_id"),
     ];
+
+    /// <summary>The comma-joined tags live in the private backing field <c>_tags</c> (the public <c>Tags</c> list is derived and not mapped).</summary>
+    public const string TransactionTagsProperty = "_tags";
 
     /// <summary>
     /// Column length that holds an envelope of up to <paramref name="plainLength"/> characters: UTF-8 takes at most 3 bytes per UTF-16 unit,
@@ -40,18 +65,22 @@ internal static class EncryptedColumnCatalog
     /// </summary>
     public static int SealedLength(int plainLength) => (plainLength * 4) + 64;
 
-    /// <summary>The catalog entries of one entity type.</summary>
-    public static IEnumerable<EncryptedColumn> For(Type entity) => All.Where(c => c.Entity == entity);
+    /// <summary>The catalog entries of one entity type that belong to one of the <paramref name="groups"/> (default: every group).</summary>
+    public static IEnumerable<EncryptedColumn> For(Type entity, EncryptedColumnGroups groups = EncryptedColumnGroups.All) =>
+        All.Where(c => c.Entity == entity && (c.Group & groups) != EncryptedColumnGroups.None);
 
-    public static bool IsEncrypted(Type? entity, string property) =>
-        entity is not null && All.Any(c => c.Property == property && c.Entity.IsAssignableFrom(entity));
+    /// <summary>The catalog entries of the active <paramref name="groups"/>.</summary>
+    public static IEnumerable<EncryptedColumn> In(EncryptedColumnGroups groups) => All.Where(c => (c.Group & groups) != EncryptedColumnGroups.None);
 
-    public static EncryptedColumn? Find(Type? entity, string property) =>
-        entity is null ? null : All.FirstOrDefault(c => c.Property == property && c.Entity.IsAssignableFrom(entity));
+    public static bool IsEncrypted(Type? entity, string property, EncryptedColumnGroups groups = EncryptedColumnGroups.All) =>
+        Find(entity, property, groups) is not null;
+
+    public static EncryptedColumn? Find(Type? entity, string property, EncryptedColumnGroups groups = EncryptedColumnGroups.All) =>
+        entity is null ? null : All.FirstOrDefault(c => (c.Group & groups) != EncryptedColumnGroups.None && c.Property == property && c.Entity.IsAssignableFrom(entity));
 }
 
 /// <summary>One encrypted property of an entity type, resolved against the EF model.</summary>
-internal sealed record ColumnPlan(IProperty Property, string Column);
+internal sealed record ColumnPlan(IProperty Property, string Column, EncryptedColumnGroups Group = EncryptedColumnGroups.Core);
 
 /// <summary>How to build the <see cref="EncryptionContext"/> of one entity type's rows: owning tenant, table, and the row id (its primary key minus the tenant).</summary>
 internal sealed class EntityEncryptionPlan(string table, IReadOnlyList<ColumnPlan> columns, IProperty tenant, IReadOnlyList<IProperty> keys)
@@ -100,15 +129,18 @@ internal sealed class EntityEncryptionPlan(string table, IReadOnlyList<ColumnPla
 }
 
 /// <summary>Resolves (and caches) <see cref="EntityEncryptionPlan"/> per EF entity type; null for types with no encrypted column.</summary>
-internal sealed class EncryptionPlans
+internal sealed class EncryptionPlans(EncryptedColumnGroups groups = EncryptedColumnGroups.All)
 {
     private readonly ConcurrentDictionary<IEntityType, EntityEncryptionPlan?> _plans = new();
 
+    /// <summary>The catalog groups these plans cover.</summary>
+    public EncryptedColumnGroups Groups => groups;
+
     public EntityEncryptionPlan? For(IEntityType entityType) => _plans.GetOrAdd(entityType, Build);
 
-    private static EntityEncryptionPlan? Build(IEntityType entityType)
+    private EntityEncryptionPlan? Build(IEntityType entityType)
     {
-        var wanted = EncryptedColumnCatalog.For(entityType.ClrType).ToList();
+        var wanted = EncryptedColumnCatalog.For(entityType.ClrType, groups).ToList();
         if (wanted.Count == 0)
         {
             return null;
@@ -129,7 +161,7 @@ internal sealed class EncryptionPlans
                 throw new InvalidOperationException($"Encrypted column catalog entry {c.Table}.{c.Column} does not match the model ({table}.{mapped}, {property.ClrType.Name}).");
             }
 
-            columns.Add(new ColumnPlan(property, c.Column));
+            columns.Add(new ColumnPlan(property, c.Column, c.Group));
         }
 
         return new EntityEncryptionPlan(table, columns, tenant, keys);

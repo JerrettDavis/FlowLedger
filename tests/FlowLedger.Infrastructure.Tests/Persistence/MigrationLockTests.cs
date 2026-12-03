@@ -45,6 +45,7 @@ public sealed class MigrationLockTests(IntegrationTestFixture fixture)
             var options = new DbContextOptionsBuilder<FlowLedgerDbContext>()
                 .UseNpgsql(connectionString, n => n.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name))
                 .EnableServiceProviderCaching(false)
+                .ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning))
                 .Options;
             return new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), FlowLedger.Infrastructure.Persistence.UnscopedTenantContext.Instance);
         });

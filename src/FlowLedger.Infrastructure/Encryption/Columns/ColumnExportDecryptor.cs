@@ -14,7 +14,8 @@ internal sealed class ColumnExportDecryptor(IEnvelopeCipher cipher)
     /// <summary>Rewrites <paramref name="path"/> (a <c>COPY ... CSV HEADER</c> file of <paramref name="table"/>) with the catalog columns decrypted. No-op for other tables.</summary>
     public async Task DecryptAsync(string table, string path, CancellationToken ct)
     {
-        var columns = EncryptedColumnCatalog.All.Where(c => string.Equals(c.Table, table, StringComparison.Ordinal)).Select(c => c.Column).ToList();
+        var catalog = EncryptedColumnCatalog.All.Where(c => string.Equals(c.Table, table, StringComparison.Ordinal)).ToList();
+        var columns = catalog.Select(c => c.Column).ToList();
         if (columns.Count == 0)
         {
             return;
@@ -29,11 +30,12 @@ internal sealed class ColumnExportDecryptor(IEnvelopeCipher cipher)
                 var header = await ReadRecordAsync(input, ct) ?? throw new InvalidOperationException($"{table}.csv has no header.");
                 var names = header.Select(f => f.Value ?? string.Empty).ToList();
                 var tenantAt = names.IndexOf("tenant_id");
-                var idAt = names.IndexOf("id");
+                var keyColumn = catalog[0].KeyColumn;
+                var idAt = names.IndexOf(keyColumn);
                 var targets = columns.Select(c => (Column: c, At: names.IndexOf(c))).Where(t => t.At >= 0).ToList();
                 if (tenantAt < 0 || idAt < 0)
                 {
-                    throw new InvalidOperationException($"{table}.csv lacks tenant_id or id, so its encrypted columns cannot be opened.");
+                    throw new InvalidOperationException($"{table}.csv lacks tenant_id or {keyColumn}, so its encrypted columns cannot be opened.");
                 }
 
                 await WriteRecordAsync(output, header);

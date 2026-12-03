@@ -195,6 +195,32 @@ Both flags need `TenantEncryption:Enabled` (the host refuses to start otherwise)
 * A clear fingerprint can be restored only from a backup, or by recomputing it from the transaction fields (account, date, amount, description),
   which loses the occurrence suffix and the provider id; there is deliberately no command for that.
 
+## Transaction text encryption (issue #296)
+
+`TenantProtection:TransactionTextEncryption` (default false) adds the `TransactionText` group of the catalog: `transactions.description|merchant_name|notes|
+suggested_name|tags` and `merged_transactions.snapshot`. The per-column decisions, the redesign of every SQL site and the measured limits are in the
+[inventory](../security/column-encryption-inventory.md#transaction-text-issue-296); this section is the operational contract.
+
+* **Prerequisites, enforced three times.** The host refuses to start with the flag on unless `ColumnEncryption` is on and `BlindFingerprint` (the write stage,
+  not the read stage) is on. `--column-encryption-backfill` throws while any clear fingerprint remains in `transactions` or `merged_transactions`
+  (`--fingerprint-verify --require-complete` must exit 0 first), because the clear fingerprint is `account|date|amount|DESCRIPTION`. The startup guard reports clear
+  fingerprints with the flag on, and envelopes in the text columns with it off.
+* **Independent of the core flag.** With the text flag off the group is inactive: no interceptor touches the columns, the query guard lets SQL use them, and the
+  stores keep their SQL queries. `ColumnEncryption` alone behaves exactly as before.
+* **Reads in memory.** Text search, text sort, the merchant and tag filters and groupings, and the merchant aggregation stream lean rows (a projection, not the
+  entity) over the plaintext-filtered query and open only the columns they need, each under its own row context. `StoredText.Of(column)` is the single sanctioned way
+  to name an encrypted column in a query (a final projection); the guard rejects every other mention, so a new SQL use of these columns fails the build's tests.
+* **Rollback of one flag.** `TenantProtection:TransactionTextEncryptionWrite=false` (needs `ColumnEncryptionAllowLegacyPlaintext=true`) keeps reading envelopes but
+  stops sealing the text group only; then `--column-encryption-decrypt-all --group text` and `--column-encryption-verify --require-decrypted --group text` (exit 0)
+  and finally the text flag off. The core columns stay sealed. The global `ColumnEncryptionWrite=false` and a decrypt-all without `--group` still cover every group.
+* **Key cache.** Decrypting a list needs a DEK lookup per value, so `TenantKeyManager.Get` now serves a DEK inside its cache lifetime
+  (`TenantEncryption:DekCacheTtl`, default 5 minutes) without asking the key store (a directory database round trip), and `Current` remembers the newest version for
+  the same window. This is the documented P6 behaviour made true for reads: a process keeps using a cached or destroyed DEK for up to the TTL (restart for an
+  immediate crypto-shred), and keeps sealing under the previous version for up to the TTL after a rotation elsewhere (run `--resume` after the window).
+* **Plaintext limits.** The old `varchar(500|300|2000|300|500)` limits were the only length check on these columns (the domain bounds the notes only). The columns are now
+  wide enough for an envelope, so a value somewhat over the old limit is stored instead of rejected, flag on or off; an absurdly long value still fails at the column.
+* **Not covered here.** `transaction_splits.notes` (owned row, needs owner plumbing) stays plaintext; see the inventory.
+
 ## Test gates
 
 * `ColumnEncryptionModelTests` (no database): catalog resolves against the EF model; every string column of every tenant table is classified in
@@ -203,7 +229,14 @@ Both flags need `TenantEncryption:Enabled` (the host refuses to start otherwise)
 * `ColumnEncryptionIntegrationTests` (Postgres): round trip for every entity kind, flag-off identity, per-row ciphertext, cross-tenant and
   cross-row transplant, tamper, legacy tolerant versus strict, no-op save, unrelated-column save, failed save, forced concurrency conflict,
   export decryption, backfill dry run (no key), backfill, idempotence, resume, per-tenant limit, verify.
-* `FLOWLEDGER_TEST_COLUMN_ENCRYPTION=1` runs the existing Infrastructure and Api suites with the flag on (legacy plaintext tolerated).
+* `FLOWLEDGER_TEST_COLUMN_ENCRYPTION=1` runs the existing Infrastructure and Api suites with the flag on (legacy plaintext tolerated). The Api suite now really takes it
+  (the harness silences EF's many-service-providers warning for test hosts, which used to fail 18 unrelated tests).
+* `FLOWLEDGER_TEST_TRANSACTION_TEXT=1` adds the transaction text group on top (it implies the column flag and the blind fingerprint) for the Infrastructure and Api suites.
+  `TransactionTextEncryptionTests` (Postgres): envelopes at rest for every text column, cross tenant, cross row and cross column transplant, flag on versus off parity over
+  a seeded dataset (about 430 comparisons: search, every sort and direction, paging, keyset walks, counts, breakdown filters and groupings, totals, daily, top, aggregates),
+  backfill refusal on clear fingerprints, dry run without keys, interrupted resume, verify, decrypt-all, reencrypt coverage, merge snapshot sealing and retention blanking,
+  tenant export, startup guard, text-only rollback, and a perf sanity run on a large tenant (`FLOWLEDGER_TEST_TEXT_PERF_ROWS`, default 20000).
+  `ColumnEncryptionModelTests` covers the group split, the guard on every SQL shape over the text columns and the `StoredText` marker.
 * `ColumnEncryptionRollbackTests` (Postgres): decrypt-all round trip (the app reads the original plaintext with the flag off), idempotence, dry run, one
   audit event per batch, never creates a key and leaves an unauthenticated envelope untouched, a tampered envelope left while the rest decrypts, one
   tenant, resume after interruption, write-off mode, and the guard (findings, silent when on, fail closed, warn plus Degraded readiness, silent when clean).

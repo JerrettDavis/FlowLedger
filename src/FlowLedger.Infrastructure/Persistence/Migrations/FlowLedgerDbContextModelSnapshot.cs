@@ -347,8 +347,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Description")
                         .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(2064)
+                        .HasColumnType("character varying(2064)")
                         .HasColumnName("description");
 
                     b.Property<string>("Direction")
@@ -366,13 +366,13 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("matched_occurrence_id");
 
                     b.Property<string>("MerchantName")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
+                        .HasMaxLength(1264)
+                        .HasColumnType("character varying(1264)")
                         .HasColumnName("merchant_name");
 
                     b.Property<string>("Notes")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
+                        .HasMaxLength(8064)
+                        .HasColumnType("character varying(8064)")
                         .HasColumnName("notes");
 
                     b.Property<DateOnly?>("PostedDate")
@@ -411,8 +411,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("suggested_confidence");
 
                     b.Property<string>("SuggestedName")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)")
+                        .HasMaxLength(1264)
+                        .HasColumnType("character varying(1264)")
                         .HasColumnName("suggested_name");
 
                     b.Property<Guid>("TenantId")
@@ -424,8 +424,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnName("transfer_link_id");
 
                     b.Property<string>("_tags")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(2064)
+                        .HasColumnType("character varying(2064)")
                         .HasColumnName("tags");
 
                     b.HasKey("Id");

@@ -14,9 +14,23 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 /// its envelope; once the save finishes (or fails) the plaintext is put back on the entity and in its original-values snapshot, so
 /// callers and later change detection only ever see plaintext and a load-then-save with no edit issues no UPDATE.
 /// </summary>
-internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans, bool sealWrites = true) : SaveChangesInterceptor
+internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans, bool sealWrites = true, EncryptedColumnGroups? sealGroups = null) : SaveChangesInterceptor
 {
+    private readonly EncryptedColumnGroups _sealed = sealWrites ? sealGroups ?? plans.Groups : EncryptedColumnGroups.None;
+
     private sealed record Swap(EntityEntry Entry, string Property, string Plain);
+
+    /// <summary>The cipher, for stores that must seal a column themselves because they write it with raw SQL (the merge snapshot).</summary>
+    public IEnvelopeCipher Cipher => cipher;
+
+    /// <summary>False in rollback mode (<c>ColumnEncryptionWrite=false</c>): new and edited rows are stored as plaintext.</summary>
+    public bool SealWrites => sealWrites;
+
+    /// <summary>Whether new and edited rows are sealed for a group (a group can be switched to read-only on its own, for example the transaction text while its rollback runs).</summary>
+    public bool Seals(EncryptedColumnGroups group) => (_sealed & group) != EncryptedColumnGroups.None;
+
+    /// <summary>The catalog groups this interceptor seals.</summary>
+    public EncryptedColumnGroups Groups => plans.Groups;
 
     private readonly ConditionalWeakTable<DbContext, List<Swap>> _swaps = new();
 
@@ -69,7 +83,7 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
 
         // An execution-strategy retry (or a failure path that skipped the hook) re-enters here still holding swapped values: put the plaintext back first.
         Restore(context, saved: false);
-        if (!sealWrites)
+        if (_sealed == EncryptedColumnGroups.None)
         {
             return; // rollback mode (ColumnEncryptionWrite=false): reads still open envelopes, new and edited rows store plaintext
         }
@@ -82,7 +96,7 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
                 continue;
             }
 
-            foreach (var column in plan.Columns)
+            foreach (var column in plan.Columns.Where(c => (c.Group & _sealed) != EncryptedColumnGroups.None))
             {
                 var property = entry.Property(column.Property.Name);
                 if (entry.State == EntityState.Modified && !property.IsModified)
@@ -134,6 +148,11 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
         }
 
         _swaps.Remove(context);
+
+        // Assigning the plaintext back marks the property (and so the entry) Modified, because EF's original value is still the envelope. The state to
+        // judge by is the one before the first assignment: an entry that the save left Unchanged must end Unchanged again, or every saved row would
+        // sit in the tracker as Modified and be rewritten by the next save (and the sync's "detach what is committed" step would skip it).
+        var settled = saved ? swaps.Select(s => s.Entry).Where(e => e.State == EntityState.Unchanged).ToHashSet() : [];
         foreach (var swap in swaps)
         {
             if (swap.Entry.State == EntityState.Detached)
@@ -143,10 +162,18 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
 
             var property = swap.Entry.Property(swap.Property);
             property.CurrentValue = swap.Plain;
-            if (saved && swap.Entry.State == EntityState.Unchanged)
+            if (settled.Contains(swap.Entry))
             {
                 property.OriginalValue = swap.Plain;
                 property.IsModified = false;
+            }
+        }
+
+        foreach (var entry in settled)
+        {
+            if (entry.State == EntityState.Modified)
+            {
+                entry.State = EntityState.Unchanged; // every restored property equals its original again, so nothing is lost
             }
         }
     }
@@ -160,6 +187,9 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
 /// </summary>
 internal sealed class ColumnDecryptionMaterializationInterceptor(IEnvelopeCipher cipher, EncryptionPlans plans, bool allowLegacyPlaintext) : IMaterializationInterceptor
 {
+    /// <summary>Whether a value that is not an envelope is read as legacy plaintext (the backfill window).</summary>
+    public bool AllowLegacyPlaintext => allowLegacyPlaintext;
+
     public object InitializedInstance(MaterializationInterceptionData materializationData, object instance)
     {
         if (plans.For(materializationData.EntityType) is not { } plan)
@@ -172,6 +202,11 @@ internal sealed class ColumnDecryptionMaterializationInterceptor(IEnvelopeCipher
             if (PropertyAccess.Get(column.Property, instance) is not string stored)
             {
                 continue;
+            }
+
+            if (stored.Length == 0)
+            {
+                continue; // never an envelope: a blanked value (retention clears merge snapshots) or an empty text; nothing to open
             }
 
             if (allowLegacyPlaintext && !cipher.IsEnvelope(stored))
@@ -191,17 +226,15 @@ internal sealed class ColumnDecryptionMaterializationInterceptor(IEnvelopeCipher
 /// it would silently compare or return envelopes. This fails the query before translation instead. A null check (<c>x.Col == null</c>) is
 /// allowed: it does not look at the content. Reading the entity and using the value in memory is the supported route.
 /// </summary>
-internal sealed class EncryptedColumnQueryGuard : IQueryExpressionInterceptor
+internal sealed class EncryptedColumnQueryGuard(EncryptedColumnGroups groups = EncryptedColumnGroups.All) : IQueryExpressionInterceptor
 {
-#pragma warning disable CA1822 // interface implementation
     public Expression QueryCompilationStarting(Expression queryExpression, QueryExpressionEventData eventData)
     {
-        new Visitor().Visit(queryExpression);
+        new Visitor(groups).Visit(queryExpression);
         return queryExpression;
     }
-#pragma warning restore CA1822
 
-    private sealed class Visitor : ExpressionVisitor
+    private sealed class Visitor(EncryptedColumnGroups groups) : ExpressionVisitor
     {
         protected override Expression VisitBinary(BinaryExpression node)
         {
@@ -223,7 +256,7 @@ internal sealed class EncryptedColumnQueryGuard : IQueryExpressionInterceptor
 
         protected override Expression VisitMember(MemberExpression node)
         {
-            if (node.Member is PropertyInfo or FieldInfo && EncryptedColumnCatalog.Find(node.Expression?.Type, node.Member.Name) is { } column)
+            if (node.Member is PropertyInfo or FieldInfo && EncryptedColumnCatalog.Find(node.Expression?.Type, node.Member.Name, groups) is { } column)
             {
                 throw Reject(column);
             }
@@ -233,9 +266,16 @@ internal sealed class EncryptedColumnQueryGuard : IQueryExpressionInterceptor
 
         protected override Expression VisitMethodCall(MethodCallExpression node)
         {
+            // StoredText.Of(column) is the one sanctioned way to name an encrypted column in a query: it carries the stored envelope to the client
+            // (a projection), where the caller opens it with the row's own context. It cannot filter, sort or group usefully (that would compare ciphertext).
+            if (node.Method.DeclaringType == typeof(StoredText))
+            {
+                return node;
+            }
+
             // EF.Property<T>(entity, "Name")
             if (node.Method.DeclaringType == typeof(EF) && node.Method.Name == nameof(EF.Property) && node.Arguments is [var entity, ConstantExpression { Value: string name }]
-                && EncryptedColumnCatalog.Find(entity.Type, name) is { } column)
+                && EncryptedColumnCatalog.Find(entity.Type, name, groups) is { } column)
             {
                 throw Reject(column);
             }
@@ -243,11 +283,11 @@ internal sealed class EncryptedColumnQueryGuard : IQueryExpressionInterceptor
             return base.VisitMethodCall(node);
         }
 
-        private static bool IsEncryptedAccess(Expression e) => e switch
+        private bool IsEncryptedAccess(Expression e) => e switch
         {
-            MemberExpression m when m.Member is PropertyInfo or FieldInfo => EncryptedColumnCatalog.IsEncrypted(m.Expression?.Type, m.Member.Name),
+            MemberExpression m when m.Member is PropertyInfo or FieldInfo => EncryptedColumnCatalog.IsEncrypted(m.Expression?.Type, m.Member.Name, groups),
             MethodCallExpression { Method.Name: nameof(EF.Property), Arguments: [var entity, ConstantExpression { Value: string name }] } call
-                when call.Method.DeclaringType == typeof(EF) => EncryptedColumnCatalog.IsEncrypted(entity.Type, name),
+                when call.Method.DeclaringType == typeof(EF) => EncryptedColumnCatalog.IsEncrypted(entity.Type, name, groups),
             UnaryExpression { NodeType: ExpressionType.Convert } u => IsEncryptedAccess(u.Operand),
             _ => false,
         };
@@ -268,13 +308,17 @@ internal sealed class EncryptedColumnQueryGuard : IQueryExpressionInterceptor
 /// <summary>The three interceptors of column encryption, built together so they share one plan cache.</summary>
 internal sealed class ColumnEncryptionInterceptors
 {
-    public ColumnEncryptionInterceptors(IEnvelopeCipher cipher, bool allowLegacyPlaintext, bool sealWrites = true)
+    public ColumnEncryptionInterceptors(IEnvelopeCipher cipher, bool allowLegacyPlaintext, bool sealWrites = true, EncryptedColumnGroups groups = EncryptedColumnGroups.Core, EncryptedColumnGroups? sealGroups = null)
     {
-        var plans = new EncryptionPlans();
-        Save = new ColumnEncryptionSaveInterceptor(cipher, plans, sealWrites);
+        Groups = groups;
+        var plans = new EncryptionPlans(groups);
+        Save = new ColumnEncryptionSaveInterceptor(cipher, plans, sealWrites, sealGroups);
         Materialize = new ColumnDecryptionMaterializationInterceptor(cipher, plans, allowLegacyPlaintext);
-        Guard = new EncryptedColumnQueryGuard();
+        Guard = new EncryptedColumnQueryGuard(groups);
     }
+
+    /// <summary>The catalog groups these interceptors protect (a column of another group stays plaintext and stays queryable).</summary>
+    public EncryptedColumnGroups Groups { get; }
 
     public ColumnEncryptionSaveInterceptor Save { get; }
 

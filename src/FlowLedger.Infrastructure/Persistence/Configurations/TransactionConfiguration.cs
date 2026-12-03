@@ -54,7 +54,7 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
 
         builder.Property(t => t.Description)
             .HasColumnName("description")
-            .HasMaxLength(500)
+            .HasMaxLength(Encryption.Columns.EncryptedColumnCatalog.SealedLength(500))
             .IsRequired();
 
         builder.Property(t => t.Status)
@@ -104,21 +104,21 @@ internal sealed class TransactionConfiguration : IEntityTypeConfiguration<Transa
 
         builder.Property(t => t.MerchantName)
             .HasColumnName("merchant_name")
-            .HasMaxLength(300);
+            .HasMaxLength(Encryption.Columns.EncryptedColumnCatalog.SealedLength(300));
 
         builder.Property(t => t.Notes)
             .HasColumnName("notes")
-            .HasMaxLength(2000);
+            .HasMaxLength(Encryption.Columns.EncryptedColumnCatalog.SealedLength(2000));
 
         builder.Property(t => t.SuggestedName)
             .HasColumnName("suggested_name")
-            .HasMaxLength(300);
+            .HasMaxLength(Encryption.Columns.EncryptedColumnCatalog.SealedLength(300));
 
         // Comma-joined; the public Tags list is derived from this backing field.
         builder.Ignore(t => t.Tags);
         builder.Property<string?>("_tags")
             .HasColumnName("tags")
-            .HasMaxLength(500);
+            .HasMaxLength(Encryption.Columns.EncryptedColumnCatalog.SealedLength(500));
 
         // TransactionFingerprint — owned type (single string column).
         builder.OwnsOne(t => t.Fingerprint, fp =>

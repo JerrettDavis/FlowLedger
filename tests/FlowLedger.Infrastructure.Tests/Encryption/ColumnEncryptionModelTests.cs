@@ -143,13 +143,104 @@ public sealed class ColumnEncryptionModelTests
             ["sheet_bills.service"] = 300,
             ["sheet_bills.account_ref"] = 300,
             ["sheet_bills.match_text"] = 300,
+            ["transactions.description"] = 500,
+            ["transactions.merchant_name"] = 300,
+            ["transactions.notes"] = 2000,
+            ["transactions.suggested_name"] = 300,
+            ["transactions.tags"] = 500,
+            ["merged_transactions.snapshot"] = 0, // unbounded text: any envelope fits
         };
         EncryptedColumnCatalog.All.Select(c => $"{c.Table}.{c.Column}").Should().BeEquivalentTo(limits.Keys, "a new encrypted column needs its plaintext limit listed here");
         foreach (var c in EncryptedColumnCatalog.All)
         {
             var property = db.Model.FindEntityType(c.Entity)!.FindProperty(c.Property)!;
+            if (limits[$"{c.Table}.{c.Column}"] == 0)
+            {
+                property.GetMaxLength().Should().BeNull($"{c.Table}.{c.Column} is unbounded");
+                continue;
+            }
+
             property.GetMaxLength().Should().BeGreaterThanOrEqualTo(EncryptedColumnCatalog.SealedLength(limits[$"{c.Table}.{c.Column}"]));
         }
+    }
+
+    // ── transaction text group (issue #296) ───────────────────────────────────
+
+    private static readonly ColumnEncryptionRig TextRig = new(allowLegacyPlaintext: true, groups: EncryptedColumnGroups.All);
+
+    private static FlowLedgerDbContext NewTextContext() => NewContext(TextRig);
+
+    [Fact]
+    public void Transaction_text_columns_are_their_own_group_and_the_core_flag_alone_leaves_them_queryable()
+    {
+        EncryptedColumnCatalog.In(EncryptedColumnGroups.TransactionText).Select(c => $"{c.Table}.{c.Column}").Should().BeEquivalentTo(
+            "transactions.description", "transactions.merchant_name", "transactions.notes", "transactions.suggested_name", "transactions.tags", "merged_transactions.snapshot");
+        EncryptedColumnCatalog.In(EncryptedColumnGroups.Core).Should().NotContain(c => c.Table == "transactions");
+
+        using var core = NewContext(new ColumnEncryptionRig(allowLegacyPlaintext: true));
+        core.Transactions.Where(t => EF.Functions.ILike(t.Description, "%x%")).OrderBy(t => t.MerchantName).ToQueryString().Should().NotBeEmpty("the text group is off");
+
+        using var db = NewContext();
+        db.Transactions.Where(t => EF.Functions.ILike(t.Description, "%x%")).ToQueryString().Should().NotBeEmpty("no interceptor with the flags off");
+    }
+
+    [Fact]
+    public void Guard_rejects_every_sql_shape_over_the_transaction_text_columns_when_the_text_group_is_on()
+    {
+        using var db = NewTextContext();
+        var queries = new Dictionary<string, Func<string>>
+        {
+            ["description contains"] = () => db.Transactions.Where(t => t.Description.Contains('x')).ToQueryString(),
+            ["merchant ilike"] = () => db.Transactions.Where(t => EF.Functions.ILike(t.MerchantName!, "x")).ToQueryString(),
+            ["notes contains"] = () => db.Transactions.Where(t => t.Notes != null && t.Notes.Contains('x')).ToQueryString(),
+            ["merchant sort coalesce"] = () => db.Transactions.OrderBy(t => t.MerchantName ?? t.SuggestedName ?? t.Description).ToQueryString(),
+            ["description sort"] = () => db.Transactions.OrderByDescending(t => t.Description).ToQueryString(),
+            ["merchant group by"] = () => db.Transactions.GroupBy(t => t.MerchantName).Select(g => new { g.Key, N = g.Count() }).ToQueryString(),
+            ["merchant projection"] = () => db.Transactions.Select(t => new { t.Id, t.MerchantName }).ToQueryString(),
+            ["suggested name projection"] = () => db.Transactions.Select(t => t.SuggestedName).ToQueryString(),
+            ["tags ef.property"] = () => db.Transactions.Where(t => EF.Property<string?>(t, "_tags") == "a").ToQueryString(),
+            ["tags group by"] = () => db.Transactions.GroupBy(t => EF.Property<string?>(t, "_tags")).Select(g => g.Key).ToQueryString(),
+            ["merge snapshot"] = () => db.MergedTransactions.Where(m => m.Snapshot.Contains('x')).ToQueryString(),
+            ["split parts keep the merchant coalesce"] = () => db.Transactions.SelectMany(t => t.Splits, (t, s) => new { t.MerchantName, s.Notes }).ToQueryString(),
+        };
+
+        foreach (var (name, run) in queries)
+        {
+            var act = () => run();
+            act.Should().Throw<InvalidOperationException>($"{name} must be rejected").WithMessage("*is encrypted*");
+        }
+    }
+
+    [Fact]
+    public void Guard_still_allows_plaintext_transaction_columns_and_null_checks_when_the_text_group_is_on()
+    {
+        using var db = NewTextContext();
+        db.Transactions.Where(t => t.Notes != null && t.Amount.Amount > 5m).OrderByDescending(t => t.EffectiveDate).Select(t => new { t.Id, t.EffectiveDate }).ToQueryString().Should().NotBeEmpty();
+        db.Transactions.Where(t => EF.Property<string?>(t, "_tags") == null).ToQueryString().Should().NotBeEmpty();
+        db.Transactions.Where(t => t.ProviderCategory == "x").ToQueryString().Should().NotBeEmpty("provider category stays plaintext");
+    }
+
+    [Fact]
+    public void Stored_text_marker_reaches_the_ciphertext_in_a_projection_but_cannot_filter_or_sort_on_it()
+    {
+        using var db = NewTextContext();
+        db.Transactions.Select(t => new { t.Id, Stored = StoredText.Of(t.Description), Tags = StoredText.Of(EF.Property<string?>(t, "_tags")) }).ToQueryString().Should().Contain("description").And.Contain("tags");
+
+        var filter = () => db.Transactions.Where(t => StoredText.Of(t.Description) == "x").ToQueryString();
+        filter.Should().Throw<InvalidOperationException>("the marker is client side only, so a filter on it cannot be translated");
+        var sort = () => db.Transactions.OrderBy(t => StoredText.Of(t.MerchantName)).ToQueryString();
+        sort.Should().Throw<InvalidOperationException>();
+        var group = () => db.Transactions.GroupBy(t => StoredText.Of(t.MerchantName)).Select(g => g.Key).ToQueryString();
+        group.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
+    public void Text_group_columns_fit_the_widened_model_and_the_plan_covers_the_private_tags_field()
+    {
+        using var db = NewTextContext();
+        var plan = new EncryptionPlans(EncryptedColumnGroups.TransactionText).For(db.Model.FindEntityType(typeof(Transaction))!);
+        plan.Should().NotBeNull();
+        plan!.Columns.Select(c => c.Column).Should().BeEquivalentTo("description", "merchant_name", "notes", "suggested_name", "tags");
     }
 
     // ── query guard ───────────────────────────────────────────────────────────

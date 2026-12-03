@@ -54,10 +54,16 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     }
 
     /// <summary>Set <c>FLOWLEDGER_TEST_COLUMN_ENCRYPTION=1</c> to run the whole Api suite with ADR 0023 column encryption on (KEK in config, directory store as the key store).</summary>
-    public static bool ColumnEncryptionOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_COLUMN_ENCRYPTION") == "1";
+    public static bool ColumnEncryptionOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_COLUMN_ENCRYPTION") == "1" || Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_TRANSACTION_TEXT") == "1";
+
+    /// <summary>
+    /// Set <c>FLOWLEDGER_TEST_TRANSACTION_TEXT=1</c> to run the whole Api suite with transaction text encryption on (issue #296). It implies column encryption and the
+    /// blind fingerprint, which the host requires before it accepts the flag.
+    /// </summary>
+    public static bool TransactionTextOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_TRANSACTION_TEXT") == "1";
 
     /// <summary>Set <c>FLOWLEDGER_TEST_BLIND_FINGERPRINT=1</c> to run the whole Api suite with the blind (HMAC) transaction fingerprint on (same key setup as <see cref="ColumnEncryptionOn"/>).</summary>
-    public static bool BlindFingerprintOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_BLIND_FINGERPRINT") == "1";
+    public static bool BlindFingerprintOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_BLIND_FINGERPRINT") == "1" || Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_TRANSACTION_TEXT") == "1";
 
     public static readonly Guid DemoTenantId = new("00000000-0000-0000-0000-000000000001");
 
@@ -81,15 +87,12 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
             // Program reads these flags eagerly (AddInfrastructure(builder.Configuration)) before ConfigureAppConfiguration below is applied, so the
             // in-memory values alone leave the features unregistered (the cipher is then missing and the suite silently runs with the flags off).
             // Environment variables are in the builder from the start, so the same values are mirrored there.
-            // The column-encryption flag is deliberately not mirrored: with it really on, every extra host the Security tests start in this process
-            // builds its own interceptor singletons and EF's "more than twenty service providers" warning (an error under the test settings) fails
-            // 18 unrelated tests. Making that switch effective is a follow-up of #294's harness, not of the product; see the PR description.
+            // Every flag is mirrored, the column-encryption ones included. Each extra host the Security tests start in this process builds its own
+            // interceptor singletons, and EF's "more than twenty service providers" error used to fail 18 unrelated tests; ConfigureWebHost below
+            // silences that one warning for the test hosts only, which is what makes the suite-wide switch effective.
             foreach (var (key, value) in ProtectionSettings(new NpgsqlConnectionStringBuilder(_postgres.GetConnectionString()) { Database = "flowledger_directory" }.ConnectionString))
             {
-                if (key != "TenantProtection:ColumnEncryption")
-                {
-                    Environment.SetEnvironmentVariable(key.Replace(":", "__", StringComparison.Ordinal), value);
-                }
+                Environment.SetEnvironmentVariable(key.Replace(":", "__", StringComparison.Ordinal), value);
             }
         }
 
@@ -146,6 +149,10 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     {
         builder.UseEnvironment("Development");
 
+        // One interceptor singleton per host means one EF service provider per host; a test process starts dozens of hosts. Not a product concern (one host).
+        builder.ConfigureServices(services => services.ConfigureDbContext<FlowLedger.Infrastructure.Persistence.FlowLedgerDbContext>(
+            options => options.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.ManyServiceProvidersCreatedWarning))));
+
         builder.ConfigureAppConfiguration((_, config) =>
         {
             // Supply the connection string early so AddInfrastructure's
@@ -178,6 +185,7 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         ["ConnectionStrings:directory"] = directoryConnectionString,
         ["TenantProtection:ColumnEncryption"] = ColumnEncryptionOn ? "true" : "false",
         ["TenantProtection:BlindFingerprint"] = BlindFingerprintOn ? "true" : "false",
+        ["TenantProtection:TransactionTextEncryption"] = TransactionTextOn ? "true" : "false",
     };
 
     private FlowLedgerDbContext CreateMigrationDbContext()

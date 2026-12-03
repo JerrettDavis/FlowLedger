@@ -230,7 +230,7 @@ internal sealed partial class ShardMover
         foreach (var c in EncryptedColumnCatalog.All)
         {
             await using var cmd = new NpgsqlCommand(
-                $"SELECT count(*), COALESCE(md5(string_agg(\"{c.Column}\", '|' ORDER BY id)), '') FROM \"{c.Table}\" WHERE tenant_id = '{ledger:D}'::uuid AND \"{c.Column}\" ~ '{ColumnEncryptionBackfill.EnvelopeRegex}'", conn, tx);
+                $"SELECT count(*), COALESCE(md5(string_agg(\"{c.Column}\", '|' ORDER BY \"{c.KeyColumn}\")), '') FROM \"{c.Table}\" WHERE tenant_id = '{ledger:D}'::uuid AND \"{c.Column}\" ~ '{ColumnEncryptionBackfill.EnvelopeRegex}'", conn, tx);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             await r.ReadAsync(ct);
             result.Add($"{c.Table}.{c.Column}:{r.GetInt64(0)}:{r.GetString(1)}");

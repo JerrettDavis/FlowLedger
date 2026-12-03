@@ -63,7 +63,7 @@ public sealed class SyncIdempotencyModelTests : IAsyncLifetime
             result.TransactionsAdded.Should().Be(expectedNew, "step {0} of seed {1}: only transactions not seen before are added", step, seed);
 
             await using var v = _fixture.CreateDbContext(tenant);
-            var stored = await v.Transactions.Select(t => t.Description).ToListAsync();
+            var stored = (await v.Transactions.AsNoTracking().ToListAsync()).Select(t => t.Description).ToList(); // text columns cannot be projected in SQL when they are encrypted
             stored.Should().OnlyHaveUniqueItems("a replay never stores a transaction twice (seed {0}, step {1})", seed, step);
             stored.Should().BeEquivalentTo(
                 history.Where(t => seen.Contains(t.ProviderId!)).Select(t => t.MerchantName!),

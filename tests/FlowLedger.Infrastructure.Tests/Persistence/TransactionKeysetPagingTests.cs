@@ -108,11 +108,11 @@ public sealed class TransactionKeysetPagingTests : IAsyncLifetime
     {
         var tenant = await SeedAsync(300);
         var log = new CommandLog();
-        var options = new DbContextOptionsBuilder<FlowLedgerDbContext>()
+        var builder = new DbContextOptionsBuilder<FlowLedgerDbContext>()
             .UseNpgsql(_fixture.ConnectionString, n => n.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name))
-            .AddInterceptors(log)
-            .Options;
-        await using var db = new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), tenant);
+            .AddInterceptors(log);
+        ColumnEncryptionRig.FromEnvironment()?.Apply(builder); // the rows were seeded through a rig-enabled context when the suite switch is on
+        await using var db = new FlowLedgerDbContext(builder.Options, new NoOpDomainEventDispatcher(), tenant);
         var repo = new TransactionRepository(db);
 
         var expected = await repo.ListAsync(null, null, null, 0, int.MaxValue, default, everydayOnly: true, search: "coffee", sort: TransactionSortKey.Date, descending: true);
@@ -121,8 +121,8 @@ public sealed class TransactionKeysetPagingTests : IAsyncLifetime
 
         walked.Select(t => t.Id).Should().Equal(expected.Select(t => t.Id));
         walked.Should().OnlyContain(t => t.Description.StartsWith("Coffee", StringComparison.Ordinal));
-        log.Sql.Where(s => s.Contains("FROM transactions", StringComparison.OrdinalIgnoreCase)).Should().NotBeEmpty()
+        log.Sql.Where(s => s.Contains("FROM transactions", StringComparison.OrdinalIgnoreCase) && !s.Contains("= ANY (@chunk)", StringComparison.Ordinal)).Should().NotBeEmpty()
             .And.OnlyContain(s => !s.Contains("OFFSET", StringComparison.OrdinalIgnoreCase) && s.Contains("LIMIT", StringComparison.OrdinalIgnoreCase),
-                "each page is an index range with a LIMIT, never an OFFSET that rescans the rows before it");
+                "each page is an index range with a LIMIT, never an OFFSET that rescans the rows before it (the by-id load of the matching page under encrypted text is a primary key lookup)");
     }
 }

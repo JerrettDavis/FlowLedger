@@ -1,5 +1,6 @@
 using FlowLedger.Application.Features.Duplicates;
 using FlowLedger.Domain.Aggregates;
+using FlowLedger.Infrastructure.Encryption.Columns;
 using FlowLedger.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 
@@ -11,6 +12,8 @@ namespace FlowLedger.Infrastructure.Persistence.Repositories;
 /// </summary>
 internal sealed class DuplicateStore(FlowLedgerDbContext db, ITenantContext tenant) : IDuplicateStore
 {
+    private readonly TransactionTextOptions _text = TransactionTextOptions.Of(db);
+
     public async Task<IReadOnlyList<Transaction>> LoadTrackedAsync(int max, CancellationToken ct = default)
         => await db.Transactions
             .Where(TransactionStatusExtensions.RealTransaction)
@@ -35,6 +38,16 @@ internal sealed class DuplicateStore(FlowLedgerDbContext db, ITenantContext tena
     {
         var tenantId = tenant.TenantId;
         var fingerprint = duplicate.Fingerprint?.Value;
+
+        // The snapshot is the dropped row's text as JSON and the insert below bypasses EF (no interceptor sees it), so with encrypted transaction
+        // text it is sealed here under the same context the materializer opens it with (tenant, table, column, duplicate id). DataRetention later
+        // blanks it to '' without reading it, which a reader treats as "nothing to open".
+        if (_text.Enabled && _text.WriteCiphertext)
+        {
+            snapshotJson = _text.Cipher!
+                .Encrypt(snapshotJson, new FlowLedger.SharedKernel.Encryption.EncryptionContext(tenantId, "merged_transactions", "snapshot", duplicate.Id.ToString("D")));
+        }
+
         // A retrying execution strategy (AddInfrastructure enables one) rejects user transactions that
         // are not wrapped in it, so the whole unit is retried together (#143).
         var strategy = db.Database.CreateExecutionStrategy();
