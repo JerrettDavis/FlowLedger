@@ -152,6 +152,15 @@ public static partial class MultiUserSettings
             ValidateSignUp(cfg, env, logger);
         }
 
+        // ADR 0022: with FlowLedger's own sign-up on, several issuers feed one account table, and social providers (Facebook, Microsoft, X) hand out
+        // emails nobody verified. Trusting an unverified email would let any of them join another person's tenant by claiming their address.
+        if (PublicSignup.Enabled(cfg) && Flag(cfg, "Tenancy:TrustUnverifiedEmail"))
+        {
+            throw new InvalidOperationException(
+                "Tenancy:TrustUnverifiedEmail=true cannot be combined with Signup:Mode=Invite/Open: social providers return emails they did not verify, " +
+                "so an unverified email must never decide which tenant a login joins. Remove Tenancy:TrustUnverifiedEmail (it is only safe with one identity provider you administer).");
+        }
+
         ValidateHouseholdTenant(cfg, env, logger);
     }
 

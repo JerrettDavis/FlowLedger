@@ -21,7 +21,6 @@ internal enum RegisterOutcome
     /// <summary>Always returned for a syntactically valid request with an acceptable password, whether or not the address already has an account (no enumeration).</summary>
     Accepted,
     InvalidEmail,
-    InvalidPassword,
 }
 
 internal sealed record RegisterResult(RegisterOutcome Outcome, IReadOnlyList<string> Errors);
@@ -45,6 +44,9 @@ internal enum ResetOutcome
 
 internal sealed record ResetResult(ResetOutcome Outcome, IReadOnlyList<string> Errors);
 
+/// <summary>Outcome of choosing the first password via the confirmation link. <see cref="Identity"/> is set on success so the Web app can sign the user straight in.</summary>
+internal sealed record CompleteResult(ResetOutcome Outcome, IReadOnlyList<string> Errors, LocalIdentity? Identity);
+
 /// <summary>
 /// Local email + password accounts: register, confirm email, login with lockout, forgot / reset. It never issues a cookie: the Web app turns a
 /// successful <see cref="LocalIdentity"/> into a principal on the shared cookie scheme after resolving the ledger tenant.
@@ -57,34 +59,17 @@ internal sealed class LocalAccountService(
     public const int MaxEmailLength = 254;
     public const int MaxDisplayNameLength = 200;
 
-    public async Task<RegisterResult> RegisterAsync(string? emailAddress, string? password, string? displayName, Uri publicBase, CancellationToken ct = default)
+    /// <summary>
+    /// Starts a registration: records the address (no password, ever) and emails a confirmation link. The password is chosen only AFTER the link is
+    /// redeemed (<see cref="CompleteRegistrationAsync"/>), so whoever typed the address into this form can never hold a credential for it; an
+    /// unconfirmed account has no usable password and cannot sign in. Re-registering an unconfirmed address only resends a link.
+    /// </summary>
+    public async Task<RegisterResult> RegisterAsync(string? emailAddress, string? displayName, Uri publicBase, CancellationToken ct = default)
     {
         var address = NormalizeEmail(emailAddress);
         if (address is null)
         {
             return new RegisterResult(RegisterOutcome.InvalidEmail, ["Enter a valid email address."]);
-        }
-
-        var user = new ApplicationUser
-        {
-            UserName = address,
-            Email = address,
-            DisplayName = Clean(displayName, MaxDisplayNameLength),
-        };
-
-        // Validate the password first so a weak password is reported the same way for new and existing addresses.
-        foreach (var validator in users.PasswordValidators)
-        {
-            var verdict = await validator.ValidateAsync(users, user, password);
-            if (!verdict.Succeeded)
-            {
-                return new RegisterResult(RegisterOutcome.InvalidPassword, verdict.Errors.Select(e => e.Description).ToList());
-            }
-        }
-
-        if (string.IsNullOrEmpty(password))
-        {
-            return new RegisterResult(RegisterOutcome.InvalidPassword, ["Enter a password."]);
         }
 
         // Invite mode: an address that is not invited gets the same "check your email" answer but nothing is created or sent.
@@ -96,49 +81,92 @@ internal sealed class LocalAccountService(
         var existing = await users.FindByEmailAsync(address);
         if (existing is not null)
         {
-            // Same answer as a new account. An unconfirmed address gets a fresh link; a confirmed one gets nothing (the owner can use "forgot password").
+            // Same answer as a new account. An unconfirmed address gets a link again and nothing else changes; a confirmed one gets nothing
+            // (its owner can use "forgot password").
             if (!existing.EmailConfirmed)
             {
-                // Pre-registration takeover: whoever registered the address first must not keep a password the real owner never chose. The newest
-                // attempt wins, and the new security stamp invalidates every earlier confirmation link.
-                existing.PasswordHash = users.PasswordHasher.HashPassword(existing, password);
-                existing.DisplayName = user.DisplayName ?? existing.DisplayName;
-                await users.UpdateSecurityStampAsync(existing);
                 await SendConfirmationAsync(existing, publicBase, ct);
             }
 
             return new RegisterResult(RegisterOutcome.Accepted, []);
         }
 
-        var created = await users.CreateAsync(user, password);
+        var user = new ApplicationUser
+        {
+            UserName = address,
+            Email = address,
+            DisplayName = Clean(displayName, MaxDisplayNameLength),
+        };
+        var created = await users.CreateAsync(user);
         if (!created.Succeeded)
         {
             // A concurrent registration of the same address loses the unique-email race: still the generic answer.
-            if (created.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName"))
-            {
-                return new RegisterResult(RegisterOutcome.Accepted, []);
-            }
-
-            return new RegisterResult(RegisterOutcome.InvalidPassword, created.Errors.Select(e => e.Description).ToList());
+            return created.Errors.Any(e => e.Code is "DuplicateEmail" or "DuplicateUserName")
+                ? new RegisterResult(RegisterOutcome.Accepted, [])
+                : new RegisterResult(RegisterOutcome.InvalidEmail, created.Errors.Select(e => e.Description).ToList());
         }
 
         await SendConfirmationAsync(user, publicBase, ct);
         return new RegisterResult(RegisterOutcome.Accepted, []);
     }
 
-    public async Task<bool> ConfirmEmailAsync(Guid userId, string? token, CancellationToken ct = default)
+    /// <summary>Checks a confirmation link without using it (the page that asks for the password is shown only for a live link).</summary>
+    public async Task<bool> IsConfirmationLinkValidAsync(Guid userId, string? token)
     {
         var user = await users.FindByIdAsync(userId.ToString());
         var raw = DecodeToken(token);
-        if (user is null || raw is null)
+        return user is not null && raw is not null && !user.EmailConfirmed && user.PasswordHash is null
+            && await users.VerifyUserTokenAsync(user, users.Options.Tokens.EmailConfirmationTokenProvider, UserManager<ApplicationUser>.ConfirmEmailTokenPurpose, raw);
+    }
+
+    /// <summary>
+    /// Redeems the confirmation link (proof of mailbox control) and sets the password in one step. The password is validated first, so a weak or breached
+    /// one does not burn the link. Only an unconfirmed account with no password can be completed this way.
+    /// </summary>
+    public async Task<CompleteResult> CompleteRegistrationAsync(Guid userId, string? token, string? password, CancellationToken ct = default)
+    {
+        var invalid = new CompleteResult(ResetOutcome.InvalidToken, ["This confirmation link is invalid or has expired."], null);
+        var user = await users.FindByIdAsync(userId.ToString());
+        var raw = DecodeToken(token);
+        if (user is null || raw is null || user.EmailConfirmed || user.PasswordHash is not null)
         {
-            return false;
+            return invalid;
+        }
+
+        if (!await users.VerifyUserTokenAsync(user, users.Options.Tokens.EmailConfirmationTokenProvider, UserManager<ApplicationUser>.ConfirmEmailTokenPurpose, raw))
+        {
+            return invalid;
+        }
+
+        foreach (var validator in users.PasswordValidators)
+        {
+            var verdict = await validator.ValidateAsync(users, user, password);
+            if (!verdict.Succeeded)
+            {
+                return new CompleteResult(ResetOutcome.InvalidPassword, verdict.Errors.Select(e => e.Description).ToList(), null);
+            }
+        }
+
+        if (string.IsNullOrEmpty(password))
+        {
+            return new CompleteResult(ResetOutcome.InvalidPassword, ["Enter a password."], null);
         }
 
         ct.ThrowIfCancellationRequested();
-        return (await users.ConfirmEmailAsync(user, raw)).Succeeded;
-    }
+        if (!(await users.ConfirmEmailAsync(user, raw)).Succeeded)
+        {
+            return invalid;
+        }
 
+        var added = await users.AddPasswordAsync(user, password);
+        if (!added.Succeeded)
+        {
+            return new CompleteResult(ResetOutcome.InvalidPassword, added.Errors.Select(e => e.Description).ToList(), null);
+        }
+
+        return new CompleteResult(ResetOutcome.Succeeded, [],
+            new LocalIdentity(user.Id, user.Email!, EmailVerified: true, user.DisplayName, await users.GetSecurityStampAsync(user)));
+    }
     public async Task<LoginResult> LoginAsync(string? emailAddress, string? password)
     {
         var address = NormalizeEmail(emailAddress);
@@ -173,7 +201,7 @@ internal sealed class LocalAccountService(
     }
 
     /// <summary>
-    /// True while a signed-in local session is still valid: the account exists, is not locked out, and its security stamp is unchanged since sign-in. A password
+    /// True while a signed-in local session is still valid: the account exists and its security stamp is unchanged since sign-in. A password
     /// reset or change rotates the stamp, which ends every session issued before it.
     /// </summary>
     public async Task<bool> IsSessionCurrentAsync(Guid userId, string? stamp)
@@ -183,7 +211,8 @@ internal sealed class LocalAccountService(
             return false;
         }
 
-        return string.Equals(stamp, user.SecurityStamp, StringComparison.Ordinal) && !await users.IsLockedOutAsync(user);
+        // Lockout deliberately does not end a live session: anyone who knows an address could otherwise sign its owner out by failing five logins.
+        return string.Equals(stamp, user.SecurityStamp, StringComparison.Ordinal);
     }
 
     /// <summary>Sends a reset link when the address has a confirmed account. Returns nothing, so the response cannot reveal whether it does.</summary>

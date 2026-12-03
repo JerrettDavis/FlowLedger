@@ -74,8 +74,7 @@ internal static class SignupEndpoints
         g.MapPost("/register", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IOptions<SignupOptions> signup) =>
         {
             var target = AuthSetup.SafeLocal(form["returnUrl"].ToString());
-            var result = await accounts.RegisterAsync(form["email"].ToString(), form["password"].ToString(), form["displayName"].ToString(),
-                PublicBase(ctx, signup.Value), ctx.RequestAborted);
+            var result = await accounts.RegisterAsync(form["email"].ToString(), form["displayName"].ToString(), PublicBase(ctx, signup.Value), ctx.RequestAborted);
             if (result.Outcome != RegisterOutcome.Accepted)
             {
                 return Page(ctx, AccountPages.Register(Model(ctx, af), target, form["email"].ToString(), form["displayName"].ToString(), result.Errors),
@@ -84,19 +83,49 @@ internal static class SignupEndpoints
 
             // Identical for a new address, an existing one, and (in Invite mode) one that is not invited: no account enumeration.
             return Page(ctx, AccountPages.Message("Check your email",
-                "If that address can be registered, we have sent a confirmation link. Open it to finish creating your account.", true,
+                "If that address can be registered, we have sent a link. Open it to confirm the address and choose your password.", true,
                 "Back to sign in", $"/auth/login?returnUrl={Uri.EscapeDataString(target)}"));
         });
 
-        g.MapGet("/confirm-email", async (HttpContext ctx, LocalAccountService accounts, Guid? uid, string? token) =>
-        {
-            var ok = uid is not null && await accounts.ConfirmEmailAsync(uid.Value, token, ctx.RequestAborted);
-            return ok
-                ? Page(ctx, AccountPages.Message("Email confirmed", "Your email address is confirmed. You can sign in now.", true, "Sign in", "/auth/login"))
-                : Page(ctx, AccountPages.Message("Link not valid", "This confirmation link is invalid or has expired. Register again to get a new one.", false, "Back to sign in", "/auth/login"),
-                    StatusCodes.Status400BadRequest);
-        });
+        // The emailed link only SHOWS the choose-a-password step (it is not used up by a mail scanner's GET); the POST redeems it and signs in.
+        g.MapGet("/confirm-email", async (HttpContext ctx, IAntiforgery af, LocalAccountService accounts, Guid? uid, string? token) =>
+            uid is not null && !string.IsNullOrWhiteSpace(token) && await accounts.IsConfirmationLinkValidAsync(uid.Value, token)
+                ? Page(ctx, AccountPages.ChoosePassword(Model(ctx, af), uid.Value, token, null))
+                : LinkNotValid(ctx));
 
+        g.MapPost("/confirm-email", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IUserResolver resolver,
+            IOptions<SignupOptions> signup) =>
+        {
+            if (!Guid.TryParse(form["uid"].ToString(), out var uid))
+            {
+                return LinkNotValid(ctx);
+            }
+
+            var token = form["token"].ToString();
+            var result = await accounts.CompleteRegistrationAsync(uid, token, form["password"].ToString(), ctx.RequestAborted);
+            if (result.Outcome == ResetOutcome.InvalidToken)
+            {
+                return LinkNotValid(ctx);
+            }
+
+            if (result.Identity is not { } local)
+            {
+                return Page(ctx, AccountPages.ChoosePassword(Model(ctx, af), uid, token, result.Errors), StatusCodes.Status400BadRequest);
+            }
+
+            var user = await resolver.ResolveAsync(
+                new ResolveRequest(LocalIdentityConstants.Issuer, local.Subject.ToString("D"), local.Email, local.EmailVerified, local.DisplayName,
+                    signup.Value.AllowsNewTenant(local.Email, local.EmailVerified)),
+                ctx.RequestAborted);
+            if (user is null)
+            {
+                return Page(ctx, AccountPages.Message("Account created", "Your account is ready, but this FlowLedger is invitation-only and that address is not on the invite list.", false, "Back to sign in", "/auth/login"),
+                    StatusCodes.Status403Forbidden);
+            }
+
+            await SignInAsync(ctx, local, user, "/");
+            return Results.Redirect("/");
+        });
         g.MapGet("/forgot-password", (HttpContext ctx, IAntiforgery af) => Page(ctx, AccountPages.ForgotPassword(Model(ctx, af), null)));
 
         g.MapPost("/forgot-password", async (HttpContext ctx, IFormCollection form, LocalAccountService accounts, IOptions<SignupOptions> signup) =>
@@ -170,6 +199,10 @@ internal static class SignupEndpoints
         ctx.Response.Headers.CacheControl = "no-store";
         return Results.Content(html, Html, Encoding.UTF8, status);
     }
+
+    private static IResult LinkNotValid(HttpContext ctx) =>
+        Page(ctx, AccountPages.Message("Link not valid", "This confirmation link is invalid, already used, or has expired. Register again to get a new one.", false, "Back to sign in", "/auth/login"),
+            StatusCodes.Status400BadRequest);
 
     private static string? NoticeText(string? notice) => notice switch
     {

@@ -35,9 +35,11 @@ local accounts) is a permanent mapping key.
 
 ## Behaviour worth knowing
 
-* Local accounts: email + password, email confirmation required, lockout after 5 failures for 15 minutes, 10 character minimum, breached passwords refused.
-  Register, forgot-password and login answer identically whether or not the address exists. Re-registering an unconfirmed address replaces its password
-  and invalidates earlier links.
+* Local accounts: email + password, lockout after 5 failures for 15 minutes (it blocks new sign-ins only, never ends a live session), 10 character
+  minimum, breached passwords refused. Registration collects only the email: the password is chosen after opening the emailed link, so whoever typed an
+  address into the form never holds a credential for it, and an unconfirmed account cannot sign in. Register, forgot-password and login answer
+  identically whether or not the address exists; re-registering an unconfirmed address only resends a link.
+* `Tenancy:TrustUnverifiedEmail=true` is refused while `Signup:Mode` is on (social providers return emails they did not verify).
 * A password reset or change ends every earlier local session (the cookie carries the account's security stamp).
 * Not built yet: CAPTCHA (Turnstile hook), TOTP/passkeys, a real email sender, per-account rate limiting beyond lockout (there is a per-IP limit of 20
   requests a minute on the account endpoints).

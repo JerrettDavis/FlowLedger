@@ -78,34 +78,31 @@ public sealed class SignupFlowTests
     }
 
     [Fact]
-    public async Task Register_confirm_login_issues_the_shared_cookie_with_tenant_claims_and_a_guid_subject()
+    public async Task Register_then_choose_a_password_via_the_link_signs_in_with_the_shared_cookie_and_a_guid_subject()
     {
         await using var host = await SignupTestHost.StartAsync(SignupTestHost.Config("Open"));
         var browser = host.Browser();
 
         var (register, registerBody) = await browser.PostFormAsync("/auth/register", "/auth/register",
-            new() { ["email"] = "Sam@Example.com", ["password"] = Password, ["displayName"] = "Sam", ["returnUrl"] = "/" });
+            new() { ["email"] = "Sam@Example.com", ["displayName"] = "Sam", ["returnUrl"] = "/" });
         register.StatusCode.Should().Be(HttpStatusCode.OK);
-        registerBody.Should().Contain("Check your email");
-        host.Email.Confirmations.Should().ContainSingle().Which.To.Should().Be("Sam@Example.com");
+        registerBody.Should().Contain("Check your email").And.NotContain("name=\"password\"");
+        var link = host.Email.Confirmations.Should().ContainSingle().Subject.Link;
+        link.Host.Should().Be("localhost");
 
-        // Not confirmed yet: the right password still does not sign in.
-        var (early, earlyBody) = await browser.PostFormAsync("/auth/login", "/auth/local/login",
-            new() { ["email"] = "Sam@Example.com", ["password"] = Password, ["returnUrl"] = "/probe" });
+        // Nothing can sign in yet: the account has no password until the link is redeemed.
+        var (early, _) = await browser.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "Sam@Example.com", ["password"] = Password });
         early.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        earlyBody.Should().Contain("Confirm your email");
         host.Resolver.Requests.Should().BeEmpty();
 
-        var link = host.Email.Confirmations[0].Link;
-        link.Host.Should().Be("localhost");
-        var (confirm, confirmBody) = await browser.GetAsync(link.PathAndQuery);
-        confirm.StatusCode.Should().Be(HttpStatusCode.OK);
-        confirmBody.Should().Contain("Email confirmed");
+        // Opening the link only shows the step; a scanner's GET does not use the link up.
+        var (page, pageBody) = await browser.GetAsync(link.PathAndQuery);
+        page.StatusCode.Should().Be(HttpStatusCode.OK);
+        pageBody.Should().Contain("Choose a password");
+        (await browser.GetAsync(link.PathAndQuery)).Response.StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var (login, _) = await browser.PostFormAsync("/auth/login", "/auth/local/login",
-            new() { ["email"] = "Sam@Example.com", ["password"] = Password, ["returnUrl"] = "/probe" });
-        login.StatusCode.Should().Be(HttpStatusCode.Redirect);
-        login.Headers.Location!.OriginalString.Should().Be("/probe");
+        var (confirm, _) = await ConfirmAsync(browser, link, Password);
+        confirm.StatusCode.Should().Be(HttpStatusCode.Redirect);
         browser.Cookies.Should().ContainKey("flowledger.auth");
 
         var resolved = host.Resolver.Requests.Should().ContainSingle().Subject;
@@ -116,15 +113,21 @@ public sealed class SignupFlowTests
         resolved.AllowProvisioning.Should().BeTrue("Open mode");
 
         var (_, claims) = await browser.GetAsync("/probe");
-        claims.Should().Contain("fl_tenant=").And.Contain("fl_user=").And.Contain("fl_session_start=").And.Contain("fl_login_source=local");
-    }
+        claims.Should().Contain("fl_tenant=").And.Contain("fl_user=").And.Contain("fl_session_start=").And.Contain("fl_login_source=local").And.Contain("fl_stamp=");
 
+        // Later sign-ins use the normal login form.
+        var again = host.Browser();
+        var (login, _) = await again.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "sam@example.com", ["password"] = Password, ["returnUrl"] = "/probe" });
+        login.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        login.Headers.Location!.OriginalString.Should().Be("/probe");
+    }
     [Fact]
     public async Task Login_failures_are_uniform_and_lock_the_account_after_repeated_wrong_passwords()
     {
         await using var host = await SignupTestHost.StartAsync(SignupTestHost.Config("Open"));
-        var browser = host.Browser();
-        await RegisterAndConfirmAsync(host, browser, "lock@example.com");
+        await RegisterAndConfirmAsync(host, host.Browser(), "lock@example.com");
+        var browser = host.Browser(); // a signed-out visitor: the login page redirects a signed-in one
+        var resolvedBefore = host.Resolver.Requests.Count;
 
         var (unknown, unknownBody) = await browser.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "nobody@example.com", ["password"] = "whatever-123456" });
         var (wrong, wrongBody) = await browser.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "lock@example.com", ["password"] = "wrong-password-1" });
@@ -141,7 +144,7 @@ public sealed class SignupFlowTests
         var (locked, lockedBody) = await browser.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "lock@example.com", ["password"] = Password });
         locked.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         lockedBody.Should().Contain("Too many failed attempts");
-        host.Resolver.Requests.Should().BeEmpty();
+        host.Resolver.Requests.Count.Should().Be(resolvedBefore, "a refused login never reaches the tenant mapping");
     }
 
     [Fact]
@@ -152,30 +155,31 @@ public sealed class SignupFlowTests
         await RegisterAndConfirmAsync(host, browser, "dup@example.com");
         var sentBefore = host.Email.Confirmations.Count;
 
-        var (again, againBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "dup@example.com", ["password"] = Password });
-        var (fresh, freshBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "new@example.com", ["password"] = Password });
+        var (again, againBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "dup@example.com" });
+        var (fresh, freshBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "new@example.com" });
 
         again.StatusCode.Should().Be(fresh.StatusCode);
         againBody.Should().Be(freshBody);
         host.Email.Confirmations.Count.Should().Be(sentBefore + 1, "only the genuinely new address is mailed");
     }
-
     [Fact]
-    public async Task Breached_and_short_passwords_are_rejected_at_registration()
+    public async Task Breached_and_short_passwords_are_rejected_when_choosing_one_without_using_up_the_link()
     {
         await using var host = await SignupTestHost.StartAsync(SignupTestHost.Config("Open"), "password12345");
         var browser = host.Browser();
+        await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "b@example.com" });
+        var link = host.Email.Confirmations.Should().ContainSingle().Subject.Link;
 
-        var (breached, breachedBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "b@example.com", ["password"] = "password12345" });
+        var (breached, breachedBody) = await ConfirmAsync(browser, link, "password12345");
         breached.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         breachedBody.Should().Contain("known data breach");
 
-        var (shortPw, shortBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "b@example.com", ["password"] = "short" });
+        var (shortPw, shortBody) = await ConfirmAsync(browser, link, "short");
         shortPw.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         shortBody.Should().Contain("at least 10");
-        host.Email.Confirmations.Should().BeEmpty();
-    }
 
+        (await ConfirmAsync(browser, link, Password)).Response.StatusCode.Should().Be(HttpStatusCode.Redirect);
+    }
     [Fact]
     public async Task Invite_mode_only_creates_accounts_for_invited_addresses_without_telling_the_difference()
     {
@@ -183,14 +187,13 @@ public sealed class SignupFlowTests
         await using var host = await SignupTestHost.StartAsync(cfg);
         var browser = host.Browser();
 
-        var (invited, invitedBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "friend@example.com", ["password"] = Password });
-        var (stranger, strangerBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "stranger@example.com", ["password"] = Password });
+        var (invited, invitedBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "friend@example.com" });
+        var (stranger, strangerBody) = await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "stranger@example.com" });
 
         invited.StatusCode.Should().Be(stranger.StatusCode);
         invitedBody.Should().Be(strangerBody);
         host.Email.Confirmations.Should().ContainSingle().Which.To.Should().Be("friend@example.com");
     }
-
     [Fact]
     public async Task Forgot_and_reset_password_changes_the_password_and_never_reveals_whether_the_address_exists()
     {
@@ -237,27 +240,56 @@ public sealed class SignupFlowTests
     }
 
     [Fact]
-    public async Task Re_registering_an_unconfirmed_address_replaces_the_password_so_a_squatter_cannot_keep_access()
+    public async Task Attacker_registers_the_victims_address_first_and_never_obtains_a_credential()
     {
         await using var host = await SignupTestHost.StartAsync(SignupTestHost.Config("Open"));
-        var browser = host.Browser();
+        var attacker = host.Browser();
+        var victim = host.Browser();
 
-        // An attacker pre-registers the victim's address with their own password, then the real owner registers it for real.
-        await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "victim@example.com", ["password"] = "attacker chosen secret" });
-        var attackerLink = host.Email.Confirmations[0].Link;
-        await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "victim@example.com", ["password"] = Password });
-        var ownerLink = host.Email.Confirmations[1].Link;
+        // The attacker even sends a password field: the form has no such input, and the server must ignore it.
+        await attacker.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "victim@example.com", ["password"] = "attacker chosen secret" });
+        (await attacker.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "victim@example.com", ["password"] = "attacker chosen secret" }))
+            .Response.StatusCode.Should().Be(HttpStatusCode.BadRequest, "an unconfirmed account has no usable password");
 
-        // The first link died with the old security stamp; the second confirms.
-        (await browser.GetAsync(attackerLink.PathAndQuery)).Response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        (await browser.GetAsync(ownerLink.PathAndQuery)).Response.StatusCode.Should().Be(HttpStatusCode.OK);
+        // The real owner registers (or just opens the mail the attacker triggered) and chooses their own password.
+        await victim.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "victim@example.com" });
+        var link = host.Email.Confirmations.Last().Link;
+        (await ConfirmAsync(victim, link, Password)).Response.StatusCode.Should().Be(HttpStatusCode.Redirect);
 
-        var (withAttackerPassword, _) = await browser.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "victim@example.com", ["password"] = "attacker chosen secret" });
-        withAttackerPassword.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        var (owner, _) = await browser.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "victim@example.com", ["password"] = Password });
-        owner.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        (await attacker.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "victim@example.com", ["password"] = "attacker chosen secret" }))
+            .Response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await host.Browser().PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "victim@example.com", ["password"] = Password }))
+            .Response.StatusCode.Should().Be(HttpStatusCode.Redirect);
     }
 
+    [Fact]
+    public async Task Victim_registers_first_and_a_later_attacker_attempt_changes_nothing()
+    {
+        await using var host = await SignupTestHost.StartAsync(SignupTestHost.Config("Open"));
+        var victim = host.Browser();
+        var attacker = host.Browser();
+
+        await victim.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "victim@example.com" });
+        var victimLink = host.Email.Confirmations[0].Link;
+
+        // The attacker re-registers the same address: that only mails another link to the address owner.
+        await attacker.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = "victim@example.com", ["password"] = "attacker chosen secret" });
+        var laterLink = host.Email.Confirmations[1].Link;
+        host.Email.Confirmations.Should().OnlyContain(c => c.To == "victim@example.com");
+
+        (await ConfirmAsync(victim, victimLink, Password)).Response.StatusCode.Should().Be(HttpStatusCode.Redirect);
+
+        // Even holding the newer link, nobody can set another password afterwards.
+        var later = System.Web.HttpUtility.ParseQueryString(laterLink.Query);
+        var (redeemed, redeemedBody) = await attacker.PostFormAsync("/auth/register", "/auth/confirm-email",
+            new() { ["uid"] = later["uid"]!, ["token"] = later["token"]!, ["password"] = "attacker chosen secret" });
+        redeemed.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        redeemedBody.Should().Contain("invalid, already used, or has expired", "the request got past antiforgery and was refused on its merits");
+        (await attacker.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "victim@example.com", ["password"] = "attacker chosen secret" }))
+            .Response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await host.Browser().PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "victim@example.com", ["password"] = Password }))
+            .Response.StatusCode.Should().Be(HttpStatusCode.Redirect);
+    }
     [Fact]
     public async Task A_password_reset_ends_sessions_that_were_signed_in_before_it()
     {
@@ -282,6 +314,24 @@ public sealed class SignupFlowTests
         var (fresh, _) = await other.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "revoke@example.com", ["password"] = "a brand new passphrase", ["returnUrl"] = "/probe" });
         fresh.StatusCode.Should().Be(HttpStatusCode.Redirect);
         (await other.GetAsync("/probe")).Response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+    [Fact]
+    public async Task Failing_logins_from_elsewhere_lock_new_sign_ins_but_do_not_sign_the_owner_out()
+    {
+        await using var host = await SignupTestHost.StartAsync(SignupTestHost.Config("Open"));
+        var owner = host.Browser();
+        await RegisterAndConfirmAsync(host, owner, "owner@example.com");
+        await owner.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "owner@example.com", ["password"] = Password, ["returnUrl"] = "/probe" });
+
+        var attacker = host.Browser();
+        for (var i = 0; i < 5; i++)
+        {
+            await attacker.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "owner@example.com", ["password"] = "guess-number-" + i });
+        }
+
+        var (blocked, _) = await attacker.PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "owner@example.com", ["password"] = Password });
+        blocked.StatusCode.Should().Be(HttpStatusCode.BadRequest, "the account is locked for new sign-ins");
+        (await owner.GetAsync("/probe")).Response.StatusCode.Should().Be(HttpStatusCode.OK, "an existing session must survive someone else's failed attempts");
     }
     [Fact]
     public async Task Oidc_button_and_route_follow_ShowOnHosts()
@@ -338,8 +388,15 @@ public sealed class SignupFlowTests
 
     private static async Task RegisterAndConfirmAsync(SignupTestHost host, TestBrowser browser, string email)
     {
-        await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = email, ["password"] = Password });
+        await browser.PostFormAsync("/auth/register", "/auth/register", new() { ["email"] = email });
         var link = host.Email.Confirmations.Last(c => c.To == email).Link;
-        await browser.GetAsync(link.PathAndQuery);
+        (await ConfirmAsync(browser, link, Password)).Response.StatusCode.Should().Be(HttpStatusCode.Redirect);
+    }
+
+    /// <summary>Redeems the emailed link the way the browser does: show the form for the link, then post the chosen password with its antiforgery token.</summary>
+    private static Task<(HttpResponseMessage Response, string Body)> ConfirmAsync(TestBrowser browser, Uri link, string password)
+    {
+        var query = System.Web.HttpUtility.ParseQueryString(link.Query);
+        return browser.PostFormAsync(link.PathAndQuery, "/auth/confirm-email", new() { ["uid"] = query["uid"]!, ["token"] = query["token"]!, ["password"] = password });
     }
 }

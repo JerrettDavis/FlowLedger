@@ -80,7 +80,7 @@ internal static class SessionClaims
     }
 
     /// <summary>
-    /// False only for a local-account session whose security stamp no longer matches its account (password reset or change, deletion, lockout), or when the
+    /// False only for a local-account session whose security stamp no longer matches its account (password reset or change, or deletion), or when the
     /// identity store is not available at all (sign-up was switched off). Sessions from other sources are not judged here.
     /// </summary>
     public static async Task<bool> IsLocalSessionCurrentAsync(ClaimsPrincipal? principal, IServiceProvider services)

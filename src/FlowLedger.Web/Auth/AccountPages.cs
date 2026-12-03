@@ -92,10 +92,21 @@ internal static class AccountPages
         sb.Append("<label for=\"displayName\">Name (optional)</label><input id=\"displayName\" name=\"displayName\" type=\"text\" autocomplete=\"name\" maxlength=\"")
             .Append(LocalAccountService.MaxDisplayNameLength).Append("\" value=\"").Append(E(displayName)).Append("\">");
         sb.Append("<label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required maxlength=\"254\" value=\"").Append(E(email)).Append("\">");
-        sb.Append("<label for=\"password\">Password (at least 10 characters)</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"10\" maxlength=\"256\">");
-        sb.Append("<button type=\"submit\">Create account</button></form>");
+        sb.Append("<p>We will email you a link to confirm the address. You choose your password after opening it.</p>");
+        sb.Append("<button type=\"submit\">Send confirmation link</button></form>");
         sb.Append("<p class=\"links\"><a href=\"/auth/login?returnUrl=").Append(Uri.EscapeDataString(returnUrl)).Append("\">Already have an account?</a></p>");
         return Page("Create your account", sb.ToString());
+    }
+
+    /// <summary>The page the confirmation link opens: proof of mailbox control has been given, now the password is chosen.</summary>
+    public static string ChoosePassword(PageModel m, Guid userId, string token, IEnumerable<string>? errors)
+    {
+        var sb = new StringBuilder(Messages(errors, null));
+        sb.Append("<form method=\"post\" action=\"/auth/confirm-email\">").Append(Hidden(m));
+        sb.Append("<input type=\"hidden\" name=\"uid\" value=\"").Append(userId.ToString("D")).Append("\"><input type=\"hidden\" name=\"token\" value=\"").Append(E(token)).Append("\">");
+        sb.Append("<label for=\"password\">Choose a password (at least 10 characters)</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"10\" maxlength=\"256\">");
+        sb.Append("<button type=\"submit\">Confirm email and create account</button></form>");
+        return Page("Almost done", sb.ToString());
     }
 
     public static string ForgotPassword(PageModel m, string? notice)

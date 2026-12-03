@@ -235,6 +235,25 @@ public sealed class SignupUnitTests
     }
 
     [Theory]
+    [InlineData("Open")]
+    [InlineData("Invite")]
+    public void Trusting_unverified_email_is_refused_when_signup_is_on_even_without_oidc(string mode)
+    {
+        var cfg = Cfg(("Signup:Mode", mode), ("Tenancy:TrustUnverifiedEmail", "true"));
+
+        var act = () => MultiUserSettings.Validate(cfg, new Env("Development"), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*TrustUnverifiedEmail*");
+    }
+
+    [Fact]
+    public void Trusting_unverified_email_is_untouched_when_signup_is_closed()
+    {
+        var cfg = Cfg(("Tenancy:TrustUnverifiedEmail", "true"));
+
+        MultiUserSettings.Validate(cfg, new Env("Development"), Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+    }
+    [Theory]
     [InlineData(new string[0], "anything.example.com", true)]
     [InlineData(new[] { "auth.lan" }, "auth.lan", true)]
     [InlineData(new[] { "auth.lan" }, "AUTH.LAN", true)]
