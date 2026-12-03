@@ -3,6 +3,7 @@ using FlowLedger.Application;
 using FlowLedger.Infrastructure;
 using FlowLedger.Infrastructure.DataSafety;
 using FlowLedger.Infrastructure.Persistence;
+using FlowLedger.Infrastructure.Setup;
 using FlowLedger.ServiceDefaults;
 
 // One-shot schema migration (`dotnet FlowLedger.Api.dll --migrate`): the compose `migrate` service runs this and exits, so the
@@ -35,6 +36,10 @@ if (args.Contains(BlindFingerprintCommand.BackfillFlag) || args.Contains(BlindFi
 }
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Operator setup wizard (#297): values the operator saved in /setup that the API applies (Apply=Api fields), below environment variables so the
+// environment always wins. Read once now; reloaded after Build() for hosts that supply the connection string late (tests). Setup:IgnorePersisted=true skips it.
+builder.Configuration.AddPersistedSetup(builder.Environment.EnvironmentName);
 
 // Local override file (gitignored, optional): an appsettings.{env}.local.json escape hatch for secrets
 // (e.g. Api:Key, Mx:WebhookSecret) that must never be committed.
@@ -69,6 +74,7 @@ builder.Services.AddFlowLedgerBilling(builder.Configuration);                   
 var trustForwardedHeaders = builder.AddFlowLedgerForwardedHeaders();
 
 var app = builder.Build();
+app.Configuration.RefreshPersistedSetup();
 
 app.ValidateStartupSecrets();
 app.UseFlowLedgerPipeline(trustForwardedHeaders);

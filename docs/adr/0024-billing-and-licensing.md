@@ -31,3 +31,7 @@ Status: Proposed. All prices and limits are configuration, never code constants.
 ## Phasing
 B1 entitlement domain + config + `[RequiresFeature]` + tests (disabled by default). B2 Stripe adapter, checkout, portal,
 webhooks. B3 connectivity metering, sync gating, cost-plan/margin report. B4 fallback-version licence logic + admin UI.
+
+## Operator setup
+
+Stripe keys, price ids, the webhook signing secret and the Billing mode are configured and verified (read-only) from the operator setup wizard, which keeps test mode the default and requires an explicit confirmation for live keys: see [setup-wizard.md](../self-hosting/setup-wizard.md). The wizard stores the values and applies them to the API at startup.

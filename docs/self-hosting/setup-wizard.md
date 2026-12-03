@@ -1,0 +1,101 @@
+# Operator setup wizard (`/setup`)
+
+A guided, resumable way to configure the things a public or paid installation needs: Stripe, SMTP, social sign-in, Turnstile, Quiltt / SimpleFIN / MX
+credentials, the encryption and directory keys, the public address, and the Sign-up and Billing modes (issue #297). It shows exactly what to register at
+each provider (redirect URIs, webhook URL, dashboard links), checks what you entered with read-only calls, and refuses to switch a mode on until the
+steps it depends on are verified.
+
+It is for the **household owner (the operator) only**. There is no new admin role: every `/api/setup` route uses the same household policy as
+`/api/data` (any other tenant gets 403 before anything runs), the page and its Settings link are hidden from everyone else, and the whole feature can be
+switched off with `Setup__Enabled=false` (the routes then answer 404).
+
+## Steps
+
+| Step | What it does | Verification (read-only) |
+|---|---|---|
+| Public address | `Signup:PublicBaseUrl`; every redirect URI and the webhook URL below are built from it | origin only, https outside Development |
+| Encryption and directory keys | generate `Secrets:EncryptionKey`, `Api:TenantSigningKey`, `TenantProtection:DirectoryKey`, `TenantEncryption:Kek`; backup confirmation | keys present and well formed, host key matches the generated fingerprint, directory database distinct from the ledger, database role report |
+| Email (SMTP) | `Email:Smtp:*` | connect, TLS, authenticate; **no mail is sent** |
+| Turnstile | `Signup:Captcha:*` | asks Cloudflare whether the secret is real, with a dummy token |
+| Google, Facebook, Microsoft, Apple, X | client id and secret; shows the redirect URI to register and a link to each console | credentials present (Apple: secret or team/key/private key); no provider call |
+| Stripe | secret key, webhook signing secret, checkout and portal return URLs, price ids (base, connectivity, add-ons), the webhook URL to register ({PublicBaseUrl}/api/billing/stripe/webhook), dashboard deep links | retrieves the account and every price (GET only); checks mode, archived, one-time prices |
+| Quiltt, SimpleFIN, MX | credentials | presence only; test the connector itself on the Connectors page |
+| Go live | `Signup:Mode` (Closed, Invite, Open) and `Billing:Mode` (Disabled, Enabled) | readiness gate, below |
+
+**Stripe test mode first.** Test keys (`sk_test_`, `rk_test_`) work as they are. A live key is refused (on save and on verify, before any call to Stripe)
+until you type `USE LIVE KEYS` on the Stripe step; you can withdraw that at any time. The step shows Test mode or Live mode from the key's prefix.
+
+**Keys are shown once.** *Generate* returns the key in that one response (`Cache-Control: no-store`) with a download link and a copy button. FlowLedger
+stores only a short fingerprint (the first four bytes of its SHA-256), never the key: a key that protects the database must not live in it. You confirm
+you saved it ("I saved this key somewhere safe"), set it in the environment, restart, and the keys check compares the fingerprint with what the host
+holds. A key that already exists on the host, or that was generated and confirmed, is never regenerated from the wizard (that would strand what it
+protects); rotation follows the existing procedure (`Secrets:EncryptionKeyPrevious`, then `POST /api/data/reencrypt-secrets`; the wizard's own sealed
+values are re-sealed by the same job).
+
+## Readiness gate
+
+| To switch on | Needs verified |
+|---|---|
+| Sign-up `Invite` | Public address, Keys, SMTP |
+| Sign-up `Open` | the above plus Turnstile |
+| Billing `Enabled` | Public address, Keys, Stripe, and the billing configuration (including the values you saved since the API started) must pass `BillingOptionsValidator` plus the B2 requirement `TenantProtection:Directory=true` (billing tables live in the directory store); an invalid Enabled configuration stops the API from starting, so the wizard checks first |
+
+`Closed` and `Disabled` are always accepted: they are the way back. Changing any value on a step returns that step to "in progress" (it is unverified
+again) until you verify it.
+
+## Where values live, and what applies when
+
+Persisted state is host-wide (not tenant data): table `setup_steps` (status, last verified, last error, no secrets) and `setup_values` (one row per
+configuration key). A secret is sealed with SecretBox v2 under `Secrets:EncryptionKey` (or the legacy Integrations/Home Assistant key, like every other
+stored secret), bound to its key name; with no key configured the wizard **refuses to store secrets** and tells you to generate one first. Secrets are
+never returned by any API (a field comes back as "set" or not), never logged, never in audit rows (audit records the action and the route, not the
+body), and the verify messages are masked before they are stored or returned. The tables are part of every snapshot and backup, like the integration
+secrets; they are listed as host-wide in `HostWideEntities`.
+
+**Precedence, lowest to highest:** `appsettings.json`, `appsettings.{env}.json`, **wizard values**, user secrets, environment variables, command line,
+`appsettings.{env}.local.json`. So an environment variable or secret always wins, and the wizard shows that field as **locked by environment**
+(and refuses to save it). An appsettings default does not lock a field.
+
+**Apply once, at startup.** The API reads the saved values when it starts (an `IConfigurationProvider` inserted above the appsettings files, reading
+the table with a 3 second timeout; a database that is down or not migrated yet gives an empty source, never an exception). There is no hot reload:
+a field saved after the API started shows "restart needed". Only fields whose consumer is the API alone are applied this way:
+
+| Applied by the API on restart (`Apply = api`) | Stored for verification and hand-off only (`Apply = environment`) |
+|---|---|
+| `Billing:Stripe:*`, `Billing:BasePlan/Connectivity:PriceId`, add-on prices (written to `Billing:AddOns:{n}:PriceId` by add-on id), `Billing:Mode` | everything else: `Signup:*`, `Email:Smtp:*`, `Auth:External:*`, `Signup:Captcha:*`, Quiltt / SimpleFIN / MX, keys |
+
+The second column is read by the **web** host (which has no ledger database connection) or by several hosts at once (api + worker + web). Feeding
+them to only one host would leave the hosts disagreeing (for example the API requiring signed tenant assertions while the web host does not sign), so
+the wizard does not do that: it stores them, verifies them, and shows an "environment variables" block to paste into your compose file or secret store.
+Treat the sign-up mode the same way: the gate protects the wizard's own switch; the environment is still authoritative.
+
+**Recovery.** If a saved value ever keeps the API from starting: set `Setup__IgnorePersisted=true` (the source is skipped), or override the one value
+in the environment (for billing, `Billing__Mode=Disabled`).
+
+## Endpoints
+
+All under `/api/setup`, all household-only, rate limited; mutations are audited (`setup.save`, `setup.verify`, `setup.confirm_live`,
+`setup.generate_key`, `setup.confirm_key_backup`, `setup.set_mode`).
+
+| Route | Purpose |
+|---|---|
+| `GET /api/setup` | every step, field state, gates |
+| `GET /api/setup/steps/{id}` | one step |
+| `PUT /api/setup/steps/{id}` | save `{ "values": { "field": "value" } }` (null keeps, empty string clears) |
+| `POST /api/setup/steps/{id}/verify` | run the step's read-only check |
+| `POST /api/setup/stripe/live-confirmation` | `{ "confirmed": true, "phrase": "USE LIVE KEYS" }` |
+| `POST /api/setup/keys/{purpose}/generate`, `.../confirm-backup` | generate (once) and confirm the backup by key id |
+| `PUT /api/setup/mode` | `{ "signupMode": "Invite", "billingMode": "Enabled" }` behind the gate |
+
+## Adding a step
+
+Add one `SetupStepDefinition` to `SetupRegistry` (fields with their configuration key, help text, links, an optional display such as a redirect URI, a
+verifier id) and, if it needs a check that is not a presence test, an `ISetupVerifier` registered in `AddApplication`. The store, API and page are
+generic over the registry. Probes (Stripe, SMTP, Turnstile, database role) sit behind ports so tests use fakes: nothing in the test suite can reach a
+provider, and no test contains a real key.
+
+## Limits today
+
+* The wizard does not create Stripe products, prices, webhooks or the portal configuration: those are made in the Stripe dashboard (deep links are shown). Verification only reads.
+* The web host does not read wizard values (see above). A future change could let it fetch them over the existing signed API channel.
+* Verification of Quiltt, SimpleFIN, MX and the social providers is presence only; the provider consoles are where the redirect URI is proven.

@@ -43,6 +43,8 @@ public static partial class DependencyInjection
         services.AddSingleton<IJobRunStore>(sp => new EfJobRunStore(sp.GetRequiredService<HostDb>()));
         // Fire-time claims so a missed or duplicated cron slot is detected across replicas and restarts (#187).
         services.AddSingleton<IJobFireMarks>(sp => new EfJobFireMarks(sp.GetRequiredService<HostDb>(), sp.GetService<TimeProvider>()));
+        // Operator setup wizard (#297): host-wide persisted state, host facts and read-only probes.
+        FlowLedger.Infrastructure.Setup.SetupRegistration.AddSetupWizard(services, configuration);
     }
 
     /// <summary>Per-tenant stores (EF: tenant filter + guard).</summary>

@@ -46,4 +46,5 @@ static class FlowLedger.Infrastructure.DependencyInjection
 static class FlowLedger.Infrastructure.Health.ReadinessHealthExtensions
 static class FlowLedger.Infrastructure.Observability.FlowLedgerTelemetry
 static class FlowLedger.Infrastructure.Persistence.DatabaseMigrationExtensions
+static class FlowLedger.Infrastructure.Setup.SetupConfigurationExtensions
 static class FlowLedger.Infrastructure.TenancySettings
