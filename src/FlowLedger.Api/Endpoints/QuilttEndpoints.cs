@@ -1,6 +1,8 @@
 using FlowLedger.Application.Abstractions;
+using FlowLedger.Application.Features.Billing;
 using FlowLedger.Integrations.Abstractions;
 using FlowLedger.Integrations.Quiltt;
+using FlowLedger.SharedKernel;
 
 namespace FlowLedger.Api.Endpoints;
 
@@ -33,8 +35,16 @@ internal static class QuilttEndpoints
                 IProviderConnectionStore connections,
                 FlowLedger.Api.Auth.SignUpPolicy signUp,
                 IHouseholdTenantAccess household,
+                IProviderSyncGate syncGate,
+                ITenantContext tenant,
                 CancellationToken ct) =>
             {
+                // ADR 0024 B3: linking a bank is a billable provider call; it needs an active connectivity subscription.
+                if (ProviderLinkGating.Blocked(syncGate, tenant.TenantId))
+                {
+                    return ProviderLinkGating.SubscriptionRequired();
+                }
+
                 if (!connectors.IsEnabled(QuilttFinancialDataProvider.Name)
                     || connectors.Resolve(QuilttFinancialDataProvider.Name) is not QuilttFinancialDataProvider quiltt)
                 {

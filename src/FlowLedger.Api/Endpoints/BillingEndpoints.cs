@@ -1,6 +1,8 @@
+using FlowLedger.Api.Auth;
 using FlowLedger.Application.Abstractions;
 using FlowLedger.Application.Features.Billing;
 using FlowLedger.SharedKernel;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 
 namespace FlowLedger.Api.Endpoints;
@@ -15,6 +17,7 @@ internal static class BillingEndpoints
 {
     internal const string CheckoutRoute = "/api/billing/checkout";
     internal const string PortalRoute = "/api/billing/portal";
+    internal const string MarginRoute = "/api/billing/margin";
     internal const string WebhookRoute = "/api/billing/stripe/webhook";
     internal const string ProviderKey = "stripe";
     internal const string SignatureHeader = "Stripe-Signature";
@@ -41,6 +44,12 @@ internal static class BillingEndpoints
             .WithSummary("Open the Stripe Customer Portal for the signed-in tenant; returns the URL to redirect to")
             .RequireAuthorization()
             .RequireRateLimiting("write");
+
+        group.MapGet("/margin", MarginAsync)
+            .WithName("BillingMarginReport")
+            .WithSummary("Operator-only: per-month revenue, provider cost, margin and break-even active users from stored usage and configured prices")
+            .RequireAuthorization(HouseholdPolicy.Name) // host-wide figures about every tenant: the household operator only
+            .RequireRateLimiting("api");
 
         group.MapPost("/stripe/webhook", WebhookAsync)
             .WithName("BillingStripeWebhook")
@@ -103,6 +112,36 @@ internal static class BillingEndpoints
     {
         ProviderFailed(logs.CreateLogger("FlowLedger.Billing"), ex.InnerException?.GetType().Name ?? ex.GetType().Name, null);
         return Results.Problem(title: "Payment processor unavailable", statusCode: StatusCodes.Status502BadGateway);
+    }
+
+    /// <summary><c>GET /api/billing/margin?from=2026-01&amp;to=2026-12</c>: months are <c>yyyy-MM</c>; both default to the trailing 12 months.</summary>
+    private static async Task<IResult> MarginAsync(string? from, string? to, [FromServices] ConnectivityMarginService margin, CancellationToken ct)
+    {
+        if (!TryParseMonth(from, out var first) || !TryParseMonth(to, out var last))
+        {
+            return Results.Problem(title: "Invalid month", detail: "Months are written yyyy-MM, for example 2026-03.", statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        return margin.Validate(first, last) is { } problem
+            ? Results.Problem(title: "Invalid range", detail: problem, statusCode: StatusCodes.Status400BadRequest)
+            : Results.Ok(await margin.BuildAsync(first, last, ct));
+    }
+
+    private static bool TryParseMonth(string? text, out DateOnly? month)
+    {
+        month = null;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return true;
+        }
+
+        if (!DateOnly.TryParseExact(text + "-01", "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var parsed))
+        {
+            return false;
+        }
+
+        month = parsed;
+        return true;
     }
 
     private static async Task<IResult> PortalAsync(ITenantContext tenant, IBillingStore store, IBillingProvider provider, ILoggerFactory logs, CancellationToken ct)

@@ -95,3 +95,19 @@ internal sealed class DirectoryBillingEventRecord
     public string Outcome { get; set; } = string.Empty;
     public DateTimeOffset ReceivedUtc { get; set; }
 }
+
+/// <summary>
+/// One tenant being an active user of one provider in one month (ADR 0024 B3): at least one provider sync succeeded in it. Keyed by
+/// (tenant_ref, provider, month) so recording is idempotent. Carries no personal data: tenant_ref is the opaque directory reference.
+/// </summary>
+internal sealed class DirectoryUsageSnapshotRecord
+{
+    public Guid TenantRef { get; set; }
+    public string Provider { get; set; } = string.Empty;
+
+    /// <summary>The first day of the UTC month.</summary>
+    public DateOnly Month { get; set; }
+
+    public DateTimeOffset FirstActiveUtc { get; set; }
+}
+

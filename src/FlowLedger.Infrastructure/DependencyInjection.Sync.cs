@@ -54,6 +54,21 @@ public static partial class DependencyInjection
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<FlowLedger.Application.Features.Duplicates.DuplicateOptions>>().Value);
         services.AddScoped<FlowLedger.Application.Features.Categories.ICategorizationStore, FlowLedger.Infrastructure.Persistence.Repositories.CategorizationStore>();
         services.AddScoped<MultiConnectorSyncService>();
+
+        // ADR 0024 B3: provider sync is gated on the connectivity subscription only when billing is Enabled. Otherwise the open gate answers
+        // yes for everyone and the decorator below is never added, so behaviour is exactly what it was before billing existed.
+        var billing = configuration.GetSection(FlowLedger.Application.Features.Billing.BillingOptions.SectionName)
+            .Get<FlowLedger.Application.Features.Billing.BillingOptions>();
+        if (billing is { Mode: FlowLedger.Application.Features.Billing.BillingMode.Enabled })
+        {
+            services.AddSingleton<FlowLedger.Application.Features.Billing.IProviderSyncGate>(sp => new FlowLedger.Application.Features.Billing.EntitlementProviderSyncGate(
+                billing, sp.GetRequiredService<FlowLedger.Application.Features.Billing.ILicenceStore>(), sp.GetRequiredService<TimeProvider>()));
+        }
+        else
+        {
+            services.AddSingleton<FlowLedger.Application.Features.Billing.IProviderSyncGate, FlowLedger.Application.Features.Billing.OpenProviderSyncGate>();
+        }
+
         services.AddScoped<IFinancialSyncService>(sp => BuildSyncService(sp, configuration));
     }
 
@@ -111,6 +126,13 @@ public static partial class DependencyInjection
             !bool.TryParse(cfg["RecurringFlows:AutoAdd"], out var autoAdd) || autoAdd,
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RecurringFlowSyncService>>());
 
-        return new OutboxPublishingSyncService(recurring, sp.GetRequiredService<IOutbox>(), sp.GetRequiredService<FlowLedger.SharedKernel.ITenantContext>(), sp.GetRequiredService<TimeProvider>());
+        IFinancialSyncService pipeline = new OutboxPublishingSyncService(recurring, sp.GetRequiredService<IOutbox>(), sp.GetRequiredService<FlowLedger.SharedKernel.ITenantContext>(), sp.GetRequiredService<TimeProvider>());
+
+        // Outermost (ADR 0024 B3): a tenant without an active connectivity subscription is refused before the cost guard, the provider call
+        // budget or any write. Only tenants with a billable connector are gated; the free Simulated provider has nothing to pause.
+        var gate = sp.GetRequiredService<FlowLedger.Application.Features.Billing.IProviderSyncGate>();
+        return gate.Enabled && usable.Any(c => !c.Traits.HasFlag(ConnectorTraits.SeedsDemoData))
+            ? new EntitlementGatedSyncService(pipeline, gate, tenant)
+            : pipeline;
     }
 }

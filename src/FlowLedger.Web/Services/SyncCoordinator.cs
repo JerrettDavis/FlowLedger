@@ -220,6 +220,11 @@ public sealed partial class SyncCoordinator(
             }
 
             LastSyncedAt = status.LastSyncedAt ?? LastSyncedAt;
+            if (status.Paused)
+            {
+                return; // ADR 0024 B3: connectivity subscription inactive; the server would only skip it
+            }
+
             var wait = (status.LastSyncedAt is { } last ? last + AutoSyncInterval : DateTimeOffset.MinValue) - DateTimeOffset.UtcNow;
             if (wait > TimeSpan.Zero || status.Provider == "Simulated")
             {
@@ -241,6 +246,18 @@ public sealed partial class SyncCoordinator(
         try
         {
             var result = await api.SyncAsync();
+            if (result is { Paused: true })
+            {
+                // Skipped, not failed: nothing was called. Say why, never as an error, and do not claim a fresh sync.
+                Announcement = result.PausedReason ?? "Sync paused";
+                if (!auto)
+                {
+                    snackbar.Add($"Sync {Announcement}", Severity.Info);
+                }
+
+                return;
+            }
+
             LastSyncedAt = DateTimeOffset.UtcNow;
             if (auto)
             {
