@@ -33,8 +33,19 @@ public sealed class MigrateCommandTests(FlowLedgerApiFactory factory)
 
         var target = new NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = "migrate_cmd_test" }.ConnectionString;
 
-        (await MigrateCommand.RunAsync(Args(target, dir))).Should().Be(0);
-        (await MigrateCommand.RunAsync(Args(target, dir))).Should().Be(0, "a second run finds nothing pending");
+        // The command reports why it failed on stderr only; surface that text in the assertion so a CI failure is diagnosable (#317).
+        var stderr = new StringWriter();
+        var original = Console.Error;
+        Console.SetError(stderr);
+        try
+        {
+            (await MigrateCommand.RunAsync(Args(target, dir))).Should().Be(0, stderr.ToString());
+            (await MigrateCommand.RunAsync(Args(target, dir))).Should().Be(0, "a second run finds nothing pending: " + stderr);
+        }
+        finally
+        {
+            Console.SetError(original);
+        }
 
         await using var check = new NpgsqlConnection(target);
         await check.OpenAsync();
