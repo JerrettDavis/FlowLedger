@@ -56,11 +56,23 @@ jobs:
       - name: Run unit tests
         run: >
           dotnet test --no-build --configuration Release
-          --filter "Category!=E2E&Category!=A11y&Category!=Screenshots&Category!=Perf&FullyQualifiedName!~ForecastPerformanceTests"
+          --filter "Category!=E2E&Category!=A11y&Category!=Screenshots&Category!=Perf&FullyQualifiedName!~ForecastPerformanceTests&FullyQualifiedName!~ShardMoveTests"
           --logger "trx"
           --collect:"XPlat Code Coverage"
           --settings coverlet.runsettings
           --results-directory ./artifacts/tests
+          -- xunit.parallelizeAssembly=true
+
+      - name: Run shard-move tests
+        run: >
+          dotnet test tests/FlowLedger.Infrastructure.Tests
+          --no-build
+          --configuration Release
+          --filter "FullyQualifiedName~ShardMoveTests"
+          --logger "trx"
+          --collect:"XPlat Code Coverage"
+          --settings coverlet.runsettings
+          --results-directory ./artifacts/tests/shard-move
           -- xunit.parallelizeAssembly=true
 
       - name: Publish test results
