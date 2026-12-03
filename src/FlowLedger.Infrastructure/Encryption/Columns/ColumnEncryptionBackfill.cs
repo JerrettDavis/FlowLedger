@@ -17,6 +17,16 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 /// <param name="Failed">Sampled envelopes that did not authenticate.</param>
 internal sealed record ColumnProgress(string Table, string Column, long Found, long Encrypted, long Skipped, long Envelopes, long Sampled, long Failed);
 
+/// <summary>Per column result of a decrypt-all pass (the rollback of the backfill).</summary>
+/// <param name="Table">Database table.</param>
+/// <param name="Column">Database column.</param>
+/// <param name="Found">Rows seen holding an envelope.</param>
+/// <param name="Decrypted">Rows rewritten as plaintext (zero in a dry run).</param>
+/// <param name="Skipped">Rows whose value changed under the run (a concurrent edit); the next run picks them up.</param>
+/// <param name="Failed">Envelopes that did not authenticate (tampered, moved, or the tenant key is gone). They are left untouched and reported.</param>
+/// <param name="Remaining">Envelopes still in the column when the pass ended (the number that must be zero before the flag goes off).</param>
+internal sealed record ColumnDecryptProgress(string Table, string Column, long Found, long Decrypted, long Skipped, long Failed, long Remaining);
+
 /// <summary>
 /// ADR 0023 P4 online backfill and verify. Both talk to Postgres directly in the explicit unscoped mode (RLS-safe), never through the
 /// application model. The backfill encrypts one catalog column at a time, per tenant under that tenant's DEK, in keyset-paged batches
@@ -121,6 +131,108 @@ internal sealed class ColumnEncryptionBackfill(NpgsqlDataSource dataSource, IEnv
         }
 
         return new ColumnProgress(c.Table, c.Column, found, written, skipped, 0, 0, 0);
+    }
+
+    /// <summary>
+    /// The inverse of <see cref="RunAsync"/>: rewrites every envelope of the catalog columns as the plaintext it holds. Same shape as the
+    /// backfill (online, keyset pages by (tenant, id), compare-and-swap on the envelope, idempotent because a plaintext row is never
+    /// selected, resumable, one audit event per batch, RLS unscoped). It only ever calls <c>Decrypt</c>, which never creates a key, and an
+    /// envelope that does not authenticate is left in place and counted, never overwritten. A dry run reads and counts only.
+    /// </summary>
+    public async Task<IReadOnlyList<ColumnDecryptProgress>> DecryptAllAsync(bool dryRun, int batchSize = DefaultBatchSize, Guid? onlyTenant = null, CancellationToken ct = default)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
+        var results = new List<ColumnDecryptProgress>();
+        foreach (var column in EncryptedColumnCatalog.All)
+        {
+            results.Add(await DecryptColumnAsync(column, dryRun, batchSize, onlyTenant, ct));
+        }
+
+        return results;
+    }
+
+    private async Task<ColumnDecryptProgress> DecryptColumnAsync(EncryptedColumn c, bool dryRun, int batchSize, Guid? onlyTenant, CancellationToken ct)
+    {
+        long found = 0, written = 0, skipped = 0, failed = 0;
+        var (lastTenant, lastKey) = (Guid.Empty, Guid.Empty);
+        await using var conn = await OpenAsync(ct);
+        while (true)
+        {
+            var page = new List<(Guid Tenant, Guid Key, string Value)>();
+            await using (var read = new NpgsqlCommand(
+                $"SELECT tenant_id, id, \"{c.Column}\" FROM \"{c.Table}\" " +
+                $"WHERE \"{c.Column}\" LIKE 'e1:%' AND (tenant_id, id) > (@t, @k) " +
+                $"AND (@only IS NULL OR tenant_id = @only) ORDER BY tenant_id, id LIMIT @n", conn))
+            {
+                read.Parameters.AddWithValue("t", lastTenant);
+                read.Parameters.AddWithValue("k", lastKey);
+                read.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
+                read.Parameters.AddWithValue("n", batchSize);
+                await using var reader = await read.ExecuteReaderAsync(ct);
+                while (await reader.ReadAsync(ct))
+                {
+                    page.Add((reader.GetGuid(0), reader.GetGuid(1), reader.GetString(2)));
+                }
+            }
+
+            if (page.Count == 0)
+            {
+                break;
+            }
+
+            found += page.Count;
+            long batchWritten = 0, batchFailed = 0;
+            if (!dryRun)
+            {
+                foreach (var (tenant, key, envelope) in page)
+                {
+                    string plain;
+                    try
+                    {
+                        plain = cipher.Decrypt(envelope, new EncryptionContext(tenant, c.Table, c.Column, key.ToString("D")));
+                    }
+                    catch (EnvelopeDecryptionException)
+                    {
+                        batchFailed++;
+                        continue;
+                    }
+
+                    await using var update = new NpgsqlCommand(
+                        $"UPDATE \"{c.Table}\" SET \"{c.Column}\" = @new WHERE tenant_id = @t AND id = @k AND \"{c.Column}\" = @old", conn);
+                    update.Parameters.AddWithValue("new", plain);
+                    update.Parameters.AddWithValue("t", tenant);
+                    update.Parameters.AddWithValue("k", key);
+                    update.Parameters.AddWithValue("old", envelope);
+                    if (await update.ExecuteNonQueryAsync(ct) == 1)
+                    {
+                        batchWritten++;
+                    }
+                    else
+                    {
+                        skipped++;
+                    }
+                }
+
+                written += batchWritten;
+                failed += batchFailed;
+            }
+
+            (lastTenant, lastKey) = (page[^1].Tenant, page[^1].Key);
+            if (!dryRun)
+            {
+                await RecordAsync("column-encryption.decrypt-all", $"{c.Table}.{c.Column} batch={page.Count} decrypted={batchWritten} failed={batchFailed} last={lastTenant:D}/{lastKey:D}", lastTenant, ct);
+            }
+        }
+
+        long remaining;
+        await using (var count = new NpgsqlCommand(
+            $"SELECT count(*) FROM \"{c.Table}\" WHERE \"{c.Column}\" LIKE 'e1:%' AND (@only IS NULL OR tenant_id = @only)", conn))
+        {
+            count.Parameters.Add(new NpgsqlParameter("only", NpgsqlTypes.NpgsqlDbType.Uuid) { Value = (object?)onlyTenant ?? DBNull.Value });
+            remaining = Convert.ToInt64(await count.ExecuteScalarAsync(ct), System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return new ColumnDecryptProgress(c.Table, c.Column, found, written, skipped, failed, remaining);
     }
 
     private async Task<ColumnProgress> VerifyColumnAsync(EncryptedColumn c, int sampleSize, Guid? onlyTenant, CancellationToken ct)

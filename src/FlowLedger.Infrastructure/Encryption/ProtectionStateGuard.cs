@@ -1,0 +1,175 @@
+using FlowLedger.Infrastructure.Encryption.Columns;
+using FlowLedger.Infrastructure.Persistence.Rls;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+
+namespace FlowLedger.Infrastructure.Encryption;
+
+/// <summary>What the startup guard does when a protection flag is off but protected data exists.</summary>
+internal enum CiphertextGuardMode
+{
+    /// <summary>Default. The host refuses to start: serving ciphertext as names and writing plaintext next to it is worse than being down.</summary>
+    FailClosed = 0,
+
+    /// <summary>The host starts, logs at Error, and reports <c>protection-state</c> Degraded on <c>/ready</c>. Use it only to run diagnostics or the rollback command.</summary>
+    Warn = 1,
+
+    /// <summary>No check.</summary>
+    Off = 2,
+}
+
+/// <summary>Outcome of the guard, read by the readiness check.</summary>
+internal sealed class ProtectionState
+{
+    private volatile string[] _findings = [];
+
+    public IReadOnlyList<string> Findings => _findings;
+
+    public void Set(IEnumerable<string> findings) => _findings = [.. findings];
+}
+
+/// <summary>
+/// ADR 0023 P4 safety net for the rollback. Switching <c>TenantProtection:ColumnEncryption</c> or <c>BlindFingerprint</c> off while the database still
+/// holds ciphertext (<c>e1:</c> envelopes in a catalog column) or blind fingerprints (<c>b1:</c>, <c>b1p:</c>) makes the application read envelopes as text
+/// and write plaintext next to them, and makes dedupe miss every blind row. The check is one <c>EXISTS</c> per column over an RLS-unscoped
+/// connection; it runs only for the flags that are off, so a deployment that never enabled protection pays nothing but a handful of cheap indexless scans
+/// at start (each stops at the first hit, and a clean table is read once). It cannot be turned into a startup failure by an unreachable database: an
+/// inconclusive check logs a warning and lets the host start (the readiness check still gates traffic).
+/// </summary>
+internal static class ProtectionStateGuard
+{
+    public const string ModeKey = "TenantProtection:CiphertextGuard";
+
+    public static CiphertextGuardMode ModeOf(IConfiguration configuration) =>
+        Enum.TryParse<CiphertextGuardMode>(configuration[ModeKey], ignoreCase: true, out var mode) ? mode : CiphertextGuardMode.FailClosed;
+
+    /// <summary>One line per column that holds protected data although its feature flag is off. Empty when everything is consistent.</summary>
+    public static async Task<IReadOnlyList<string>> FindAsync(NpgsqlDataSource dataSource, bool columnEncryptionOn, BlindFingerprintMode fingerprint, CancellationToken ct)
+    {
+        var findings = new List<string>();
+        if (columnEncryptionOn && fingerprint != BlindFingerprintMode.Off)
+        {
+            return findings;
+        }
+
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        await RlsSession.UnscopeAsync(conn, "protection-state-guard", ct);
+
+        if (!columnEncryptionOn)
+        {
+            foreach (var c in EncryptedColumnCatalog.All)
+            {
+                if (await ExistsAsync(conn, c.Table, c.Column, "e1:%", null, ct))
+                {
+                    findings.Add($"{c.Table}.{c.Column} holds encrypted values but {ColumnEncryptionSettings.FlagKey} is off. Run --column-encryption-decrypt-all until it reports 0 remaining, or set the flag back on.");
+                }
+            }
+        }
+
+        if (fingerprint == BlindFingerprintMode.Off)
+        {
+            foreach (var table in new[] { "transactions", "merged_transactions" })
+            {
+                if (await ExistsAsync(conn, table, "fingerprint", "b1:%", "b1p:%", ct))
+                {
+                    findings.Add($"{table}.fingerprint holds blind (hashed) fingerprints but {BlindFingerprintSettings.ReadKey} and {BlindFingerprintSettings.FlagKey} are off, so dedupe would miss them. Set {BlindFingerprintSettings.ReadKey} (or {BlindFingerprintSettings.FlagKey}) back on.");
+                }
+            }
+        }
+
+        return findings;
+    }
+
+    private static async Task<bool> ExistsAsync(NpgsqlConnection conn, string table, string column, string like, string? alsoLike, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(
+            $"SELECT EXISTS (SELECT 1 FROM \"{table}\" WHERE \"{column}\" LIKE @a" + (alsoLike is null ? string.Empty : $" OR \"{column}\" LIKE @b") + ")", conn)
+        {
+            CommandTimeout = 30,
+        };
+        cmd.Parameters.AddWithValue("a", like);
+        if (alsoLike is not null)
+        {
+            cmd.Parameters.AddWithValue("b", alsoLike);
+        }
+
+        return (bool)(await cmd.ExecuteScalarAsync(ct) ?? false);
+    }
+}
+
+/// <summary>Runs <see cref="ProtectionStateGuard"/> at startup (registered after the migration service, so the schema exists).</summary>
+internal sealed partial class ProtectionStateGuardService(IServiceProvider services, IConfiguration configuration, ProtectionState state, ILogger<ProtectionStateGuardService> logger) : IHostedService
+{
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        var mode = ProtectionStateGuard.ModeOf(configuration);
+        if (mode == CiphertextGuardMode.Off)
+        {
+            return;
+        }
+
+        var dataSource = services.GetService<NpgsqlDataSource>();
+        if (dataSource is null)
+        {
+            return;
+        }
+
+        IReadOnlyList<string> findings;
+        try
+        {
+            findings = await ProtectionStateGuard.FindAsync(
+                dataSource, ColumnEncryptionSettings.From(configuration).Enabled, BlindFingerprintSettings.From(configuration).Mode, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogInconclusive(logger, ex.Message);
+            return;
+        }
+
+        state.Set(findings);
+        foreach (var finding in findings)
+        {
+            LogFinding(logger, finding);
+        }
+
+        if (findings.Count > 0 && mode == CiphertextGuardMode.FailClosed)
+        {
+            throw new InvalidOperationException(
+                "Protected data exists while its feature flag is off, so the host refuses to start (" + string.Join(" ", findings) + ") "
+                + $"Fix the flags, or set {ProtectionStateGuard.ModeKey}=Warn to start anyway while you run the rollback command.");
+        }
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Protection state inconsistent: {Finding}")]
+    private static partial void LogFinding(ILogger logger, string finding);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The protection-state startup check could not run ({Reason}); continuing.")]
+    private static partial void LogInconclusive(ILogger logger, string reason);
+}
+
+/// <summary>Readiness: Degraded while the startup guard (in Warn mode) found protected data behind a switched-off flag.</summary>
+internal sealed class ProtectionStateHealthCheck(ProtectionState state) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default) =>
+        Task.FromResult(state.Findings.Count == 0
+            ? HealthCheckResult.Healthy("No protected data behind a disabled flag.")
+            : HealthCheckResult.Degraded(string.Join(" ", state.Findings)));
+}
+
+internal static class ProtectionStateRegistration
+{
+    /// <summary>Registers the guard hosted service and readiness check. Call after the migration service so the schema exists first.</summary>
+    public static IServiceCollection AddProtectionStateGuard(this IServiceCollection services)
+    {
+        services.AddSingleton<ProtectionState>();
+        services.AddHostedService<ProtectionStateGuardService>();
+        services.AddHealthChecks().AddCheck<ProtectionStateHealthCheck>("protection-state", failureStatus: null, tags: ["ready"]);
+        return services;
+    }
+}

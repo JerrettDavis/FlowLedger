@@ -11,16 +11,22 @@ namespace FlowLedger.Api;
 /// resumable, compare-and-swap per row. <c>--dry-run</c> only counts and creates no key. <c>--column-encryption-verify [--sample N]
 /// [--tenant GUID] [--require-complete]</c> decrypts a sample and counts the plaintext still left; it exits 1 when a sample fails to
 /// decrypt, and (with <c>--require-complete</c>) 3 when plaintext remains. Both need <c>TenantProtection:ColumnEncryption=true</c> (exit 2
-/// otherwise). Prod is a user action: nothing here runs by itself.
+/// otherwise). <c>--column-encryption-decrypt-all [--dry-run] [--batch N] [--tenant GUID]</c> is the rollback: it rewrites every envelope as
+/// plaintext with the same online, keyset, compare-and-swap, resumable mechanics, never creates a key, and exits 3 while ciphertext remains
+/// (or any envelope failed to authenticate). It needs only <c>TenantEncryption:Enabled</c> (the key store and KEK), so it also works on a
+/// host whose column flag was already switched off. <c>--column-encryption-verify --require-decrypted</c> exits 3 while any envelope remains.
+/// Prod is a user action: nothing here runs by itself.
 /// </summary>
 internal static class ColumnEncryptionCommand
 {
     public const string BackfillFlag = "--column-encryption-backfill";
     public const string VerifyFlag = "--column-encryption-verify";
+    public const string DecryptAllFlag = "--column-encryption-decrypt-all";
 
     public static async Task<int> RunAsync(string[] args)
     {
         var backfill = args.Contains(BackfillFlag);
+        var decryptAll = args.Contains(DecryptAllFlag);
         var builder = Host.CreateApplicationBuilder(args);
         builder.Services.AddScoped<ITenantContext>(_ => UnscopedTenantContext.Instance);
 
@@ -35,9 +41,40 @@ internal static class ColumnEncryptionCommand
                 return 2;
             }
 
+            if (!decryptAll && !FlowLedger.Infrastructure.Encryption.Columns.ColumnEncryptionRegistration.IsEnabled(builder.Configuration))
+            {
+                Console.Error.WriteLine("Column encryption is not enabled: set TenantProtection:ColumnEncryption=true for the backfill and verify commands.");
+                return 2;
+            }
+
             var tenant = Guid.TryParse(ValueOf(args, "--tenant"), out var t) ? t : (Guid?)null;
             var dryRun = args.Contains("--dry-run");
 #pragma warning disable RS0030 // CLI command: its stdout is the result the operator reads, not a log
+            if (decryptAll)
+            {
+                var size = int.TryParse(ValueOf(args, "--batch"), System.Globalization.CultureInfo.InvariantCulture, out var db) && db > 0 ? db : ColumnEncryptionBackfill.DefaultBatchSize;
+                var back = await service.DecryptAllAsync(dryRun, size, tenant);
+                Console.WriteLine(dryRun ? "DRY RUN (nothing was written, no key was created)" : "Decrypt-all finished.");
+                foreach (var r in back)
+                {
+                    Console.WriteLine($"{r.Table}.{r.Column}: encrypted rows {r.Found}, {(dryRun ? "would decrypt" : "decrypted")} {(dryRun ? r.Found : r.Decrypted)}, changed meanwhile {r.Skipped}, failed to authenticate {r.Failed}, ciphertext remaining {r.Remaining}.");
+                }
+
+                if (dryRun)
+                {
+                    return 0;
+                }
+
+                if (back.Any(r => r.Failed > 0 || r.Remaining > 0))
+                {
+                    Console.WriteLine("Ciphertext remains: run decrypt-all again (rows changed meanwhile are picked up) and do not switch TenantProtection:ColumnEncryption off until it reports 0 remaining.");
+                    return 3;
+                }
+
+                Console.WriteLine("No ciphertext remains in the catalog columns.");
+                return 0;
+            }
+
             if (backfill)
             {
                 var batch = int.TryParse(ValueOf(args, "--batch"), System.Globalization.CultureInfo.InvariantCulture, out var b) && b > 0 ? b : ColumnEncryptionBackfill.DefaultBatchSize;
@@ -61,6 +98,11 @@ internal static class ColumnEncryptionCommand
             if (report.Any(r => r.Failed > 0))
             {
                 return 1;
+            }
+
+            if (args.Contains("--require-decrypted") && report.Any(r => r.Envelopes > 0))
+            {
+                return 3;
             }
 
             return args.Contains("--require-complete") && report.Any(r => r.Found > 0) ? 3 : 0;

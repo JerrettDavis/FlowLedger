@@ -76,9 +76,21 @@ internal sealed class BlindIndexer(TenantKeyManager keys) : IBlindIndexer
     {
         ArgumentNullException.ThrowIfNull(column);
         ArgumentNullException.ThrowIfNull(value);
+        var normalized = value.Normalize(NormalizationForm.FormKC).Trim().ToUpperInvariant();
+        return Hash(tenantId, column, normalized);
+    }
+
+    public string ComputeExact(Guid tenantId, string column, string value)
+    {
+        ArgumentNullException.ThrowIfNull(column);
+        ArgumentNullException.ThrowIfNull(value);
+        return Hash(tenantId, column, value);
+    }
+
+    private string Hash(Guid tenantId, string column, string text)
+    {
         var root = keys.IndexRoot(tenantId);
         var indexKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, root, 32, salt: tenantId.ToByteArray(), info: Encoding.UTF8.GetBytes("flowledger.blindindex.v1|" + column));
-        var normalized = value.Normalize(NormalizationForm.FormKC).Trim().ToUpperInvariant();
-        return Convert.ToHexString(HMACSHA256.HashData(indexKey, Encoding.UTF8.GetBytes(normalized))).ToLowerInvariant();
+        return Convert.ToHexString(HMACSHA256.HashData(indexKey, Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     }
 }

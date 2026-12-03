@@ -109,6 +109,12 @@ public interface IBlindIndexer
 {
     /// <summary>Lower-case hex HMAC of the normalized value. Stable across DEK rotation; differs per tenant and per column.</summary>
     string Compute(Guid tenantId, string column, string value);
+
+    /// <summary>
+    /// Same keyed hash over the value exactly as given: no Unicode normalization, trimming or case folding. For values whose identity is
+    /// case sensitive (provider transaction ids) or already normalized by the caller (the transaction fingerprint). Not interchangeable with <see cref="Compute"/>.
+    /// </summary>
+    string ComputeExact(Guid tenantId, string column, string value);
 }
 
 /// <summary>A tenant DEK was unwrapped by the KEK (cache miss). One event per KEK touch, never per row.</summary>
