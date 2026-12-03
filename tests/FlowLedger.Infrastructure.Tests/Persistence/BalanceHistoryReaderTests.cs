@@ -122,11 +122,15 @@ public sealed class BalanceHistoryReaderTests : IAsyncLifetime
             }
 
             await seed.SaveChangesAsync();
+
+            // 20,000 fresh rows have no planner statistics until autovacuum gets to them; on a loaded runner the join over the grouped subquery was then
+            // planned as a nested loop and hit the 30 s command timeout (#317). Analyze so the plan does not depend on autovacuum's timing.
+            await seed.Database.ExecuteSqlRawAsync("ANALYZE");
         }
 
         var log = new CommandLog();
         var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<FlowLedgerDbContext>()
-            .UseNpgsql(_fixture.ConnectionString, n => n.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name))
+            .UseNpgsql(_fixture.ConnectionString, n => n.MigrationsAssembly(typeof(FlowLedgerDbContext).Assembly.GetName().Name).CommandTimeout(120))
             .AddInterceptors(log).Options;
         await using var db = new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), tenant);
 
