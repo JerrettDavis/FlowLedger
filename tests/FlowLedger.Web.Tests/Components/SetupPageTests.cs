@@ -118,6 +118,15 @@ public sealed class SetupPageTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public void The_status_text_inside_a_step_button_does_not_use_the_muted_colour()
+    {
+        var cut = RenderPage();
+        cut.WaitForAssertion(() => cut.Find("nav[aria-label='Setup steps']"));
+
+        cut.FindAll("nav button .fl-setup-status").Should().NotBeEmpty().And.OnlyContain(e => !e.ClassList.Contains("fl-muted"));
+    }
+
+    [Fact]
     public void A_social_step_shows_the_exact_redirect_uri_a_copy_button_and_the_console_link()
     {
         var cut = RenderPage();

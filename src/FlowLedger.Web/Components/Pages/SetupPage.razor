@@ -59,7 +59,7 @@ else
                                            Class="justify-start mb-1" OnClick="@(() => Select(step.Id))" aria-current="@(selected ? "step" : null)">
                                     <MudIcon Icon="@StatusIcon(step)" Size="Size.Small" Class="mr-2" />
                                     <span>@step.Title</span>
-                                    <span class="ml-2 fl-muted fl-setup-status">@StatusText(step)@(step.Optional ? ", optional" : "")</span>
+                                    <span class="ml-2 fl-setup-status">@StatusText(step)@(step.Optional ? ", optional" : "")</span>
                                 </MudButton>
                             </li>
                         }
