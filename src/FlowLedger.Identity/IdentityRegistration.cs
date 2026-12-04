@@ -125,6 +125,23 @@ internal static class IdentityRegistration
             .AddDefaultTokenProviders()
             .AddPasswordValidator<BreachedPasswordValidator>();
 
+        services.Configure<IdentityPasskeyOptions>(o =>
+        {
+            if (signup.PublicBase is { } origin)
+            {
+                // The relying party is the configured public origin, never the Host header (attacker-controlled when AllowedHosts is "*").
+                o.ServerDomain = origin.Host;
+                o.ValidateOrigin = ctx =>
+                {
+                    var ok = !ctx.CrossOrigin && Uri.TryCreate(ctx.Origin, UriKind.Absolute, out var seen)
+                        && string.Equals(seen.GetLeftPart(UriPartial.Authority), origin.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase);
+                    return ValueTask.FromResult(ok);
+                };
+            }
+
+            o.UserVerificationRequirement = "required"; // a passkey sign-in proves possession AND the user, so it stands in for password + second factor
+        });
+
         services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(2));
 
         if (signup.BreachCheck)
@@ -142,6 +159,8 @@ internal static class IdentityRegistration
 
         services.AddSingleton<MfaTicketProtector>();
         services.AddScoped<LocalAccountService>();
+        services.TryAddScoped<IPasskeyHandler<ApplicationUser>, PasskeyHandler<ApplicationUser>>(); // AddIdentityCore does not register it (SignInManager does, which needs cookie schemes we do not use)
+        services.AddScoped<LocalPasskeyService>();
         services.AddHostedService<IdentityStartupGuard>();
         services.AddHostedService<IdentityStoreMigrationService>();
         return services;

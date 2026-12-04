@@ -109,6 +109,23 @@ Off by default. `Signup:Mfa:Totp=true` lets a signed-in local account enrol an a
   like the rest of that store: protect the identity database accordingly (ADR 0023). A code is not marked used inside its 30 second window, so a code
   observed in transit could be replayed once within that window; it still needs the password.
 
+## Passkeys (WebAuthn)
+
+Off by default. `Signup:Mfa:Passkeys=true` lets a signed-in local account register passkeys at `/auth/security` and adds a "Sign in with a passkey" button to
+the login page. It needs `Signup:PublicBaseUrl`: the passkey's relying party ID is that origin's host and a sign-in is accepted only from exactly that
+origin, never from the request `Host` header. Changing the public host later orphans every registered passkey.
+
+* A passkey is created with **user verification required** (PIN, biometric or device lock), so signing in with one counts as password **and** second factor:
+  it does not ask for the authenticator-app code. (Decision for the owner: if you would rather make passkeys a first factor only, say so and the
+  sign-in will ask for the TOTP code as well.)
+* Adding or removing a passkey needs the current password (a stolen session cannot plant a credential that outlives it); a wrong one counts towards lockout.
+  A locked-out or unconfirmed account cannot sign in with a passkey. Up to 20 passkeys per account.
+* The browser half is one same-origin file, `/auth/passkey.js` (the content security policy still forbids inline script). It uses the browser's own WebAuthn
+  JSON helpers, so it needs a current browser (Chrome 129+, Safari 18.4+, Firefox 119+); the button hides itself otherwise and passwords keep working.
+* The server verifies registrations and sign-ins with ASP.NET Core Identity's passkey handler; the challenge state travels in a 5 minute, encrypted,
+  HttpOnly cookie. Credentials live in the new `identity.user_passkeys` table (migration `AddPasskeys`, applied with the identity store at startup).
+* Passkey routes exist only with the switch on; turning it off later leaves registered passkeys in the table, unused, and password sign-in unchanged.
+
 ## Behaviour worth knowing
 
 * Local accounts: email + password, lockout after 5 failures for 15 minutes (it blocks new sign-ins only, never ends a live session), 10 character
@@ -117,7 +134,7 @@ Off by default. `Signup:Mfa:Totp=true` lets a signed-in local account enrol an a
   identically whether or not the address exists; re-registering an unconfirmed address only resends a link.
 * `Tenancy:TrustUnverifiedEmail=true` is refused while `Signup:Mode` is on (social providers return emails they did not verify).
 * A password reset or change ends every earlier local session (the cookie carries the account's security stamp).
-* Not built yet: passkeys, a shared (multi-instance) throttle store. Besides lockout and the email throttle there is a per-IP limit of 20 requests a
+* Not built yet: a shared (multi-instance) throttle store. Besides lockout and the email throttle there is a per-IP limit of 20 requests a
   minute on the account endpoints.
 
 * Privacy Policy and Terms of Service pages, their links and the self-service data export are covered in [legal pages, data export and retention](legal-and-data-lifecycle.md).

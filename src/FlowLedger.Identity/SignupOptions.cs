@@ -79,6 +79,12 @@ internal sealed class MfaOptions
     /// <summary>Let signed-in local accounts enrol an authenticator app (TOTP, RFC 6238).</summary>
     public bool Totp { get; set; }
 
+    /// <summary>
+    /// Let local accounts register WebAuthn passkeys and sign in with them. Needs <c>Signup:PublicBaseUrl</c> (the passkey's relying party is that origin).
+    /// A passkey is created with user verification required, so a passkey sign-in counts as password + second factor.
+    /// </summary>
+    public bool Passkeys { get; set; }
+
     /// <summary>Name shown in the authenticator app next to the account email.</summary>
     public string Issuer { get; set; } = "FlowLedger";
 }
