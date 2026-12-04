@@ -98,6 +98,24 @@ public sealed class SetupVerifyOutcomeDto
     public string Message { get; init; } = "";
 }
 
+public sealed class SetupProvisionActionDto
+{
+    public string Target { get; init; } = "";
+    public string Operation { get; init; } = "";
+    public string Detail { get; init; } = "";
+}
+
+public sealed class SetupProvisionOutcomeDto
+{
+    public bool DryRun { get; init; }
+    public bool Ok { get; init; }
+    public string Mode { get; init; } = "";
+    public string Summary { get; init; } = "";
+    public IReadOnlyList<SetupProvisionActionDto> Actions { get; init; } = [];
+    public IReadOnlyList<string> SavedFields { get; init; } = [];
+    public SetupVerifyOutcomeDto? Verification { get; init; }
+}
+
 /// <summary>A generated key, returned exactly once by the API. Hold it only as long as the operator needs to save it.</summary>
 public sealed class SetupGeneratedKeyDto
 {

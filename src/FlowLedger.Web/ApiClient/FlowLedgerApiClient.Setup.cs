@@ -24,6 +24,10 @@ public sealed partial class FlowLedgerApiClient
     public Task<SetupStepDto> ConfirmSetupLiveAsync(bool confirmed, string? phrase, CancellationToken ct = default) =>
         SetupCallAsync<SetupStepDto>("confirm live mode", HttpMethod.Post, "/api/setup/stripe/live-confirmation", new { confirmed, phrase }, ct);
 
+    /// <summary>Creates the Stripe products, prices, webhook and portal configuration from the billing catalogue. A dry run (the default) only reads.</summary>
+    public Task<SetupProvisionOutcomeDto> ProvisionSetupStripeAsync(bool dryRun, bool replaceWebhook, CancellationToken ct = default) =>
+        SetupCallAsync<SetupProvisionOutcomeDto>("provision Stripe", HttpMethod.Post, "/api/setup/stripe/provision", new { dryRun, replaceWebhook }, ct);
+
     /// <summary>Generates a key. The value in the result is the only time it is ever shown.</summary>
     public Task<SetupGeneratedKeyDto> GenerateSetupKeyAsync(string purpose, CancellationToken ct = default) =>
         SetupCallAsync<SetupGeneratedKeyDto>("generate the key", HttpMethod.Post, $"/api/setup/keys/{Uri.EscapeDataString(purpose)}/generate", null, ct);

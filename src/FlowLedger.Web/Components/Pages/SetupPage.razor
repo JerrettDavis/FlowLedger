@@ -195,6 +195,7 @@ else
         @if (step.Id == "stripe")
         {
             @LivePanel(step)
+            @ProvisionPanel(step)
         }
 
         @if (step.Fields.Any(f => f.Applies == "environment"))
@@ -221,6 +222,31 @@ else
             <MudText Typo="Typo.body2" Class="mt-1">Test-mode keys work as they are. To use live keys, confirm that you mean to take real money.</MudText>
             <MudTextField T="string" Label="Type USE LIVE KEYS to confirm" @bind-Value="_livePhrase" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" autocomplete="off" />
             <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="mt-2" Disabled="@(_busy || _livePhrase != "USE LIVE KEYS")" OnClick="ConfirmLiveAsync">Allow live keys</MudButton>
+        }
+    };
+
+    private RenderFragment ProvisionPanel(FlowLedger.Web.ApiClient.SetupStepDto step) => __builder =>
+    {
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3">Create it in Stripe for me</MudText>
+        <MudText Typo="Typo.body2" Class="mt-1">
+            Save the secret key first. FlowLedger reads your billing catalogue and creates the products, monthly prices, webhook endpoint and customer portal configuration,
+            saves the price ids and the webhook signing secret (encrypted), then verifies. It is safe to repeat: what already exists is reused. Preview first: a preview changes nothing.
+        </MudText>
+        <MudCheckBox T="bool" @bind-Value="_replaceWebhook" Label="Replace the webhook endpoint if it exists without a saved signing secret" Class="mt-1" />
+        <div class="d-flex flex-wrap fl-setup-row mt-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_busy" OnClick="@(() => ProvisionAsync(true))">Preview (dry run)</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="@(() => ProvisionAsync(false))">Create in Stripe</MudButton>
+        </div>
+        @if (_provision is { } plan)
+        {
+            <MudAlert Severity="@(plan.Ok ? Severity.Success : Severity.Warning)" Class="mt-3" aria-live="polite">@plan.Summary</MudAlert>
+            <ul class="mt-2">
+                @foreach (var a in plan.Actions)
+                {
+                    <li><strong>@a.Target</strong> (@a.Operation): @a.Detail</li>
+                }
+            </ul>
         }
     };
 
@@ -340,6 +366,8 @@ else
     private readonly Dictionary<string, string?> _inputs = [];
     private readonly List<string> _modeLines = [];
     private ResultNote? _result;
+    private FlowLedger.Web.ApiClient.SetupProvisionOutcomeDto? _provision;
+    private bool _replaceWebhook;
     private string? _selectedId;
     private string? _signupMode;
     private string? _billingMode;
@@ -513,6 +541,17 @@ else
             await RefreshGatesAsync();
         });
     }
+
+    private async Task ProvisionAsync(bool dryRun) => await RunAsync(async () =>
+    {
+        _provision = await ApiClient.ProvisionSetupStripeAsync(dryRun, _replaceWebhook);
+        if (_provision.Verification is { } verification)
+        {
+            Apply(verification.Step);
+        }
+
+        await RefreshGatesAsync();
+    });
 
     private async Task RefreshGatesAsync()
     {

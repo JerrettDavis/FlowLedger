@@ -62,6 +62,7 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         ["GenerateSetupKey"] = "setup.generate_key",
         ["ConfirmSetupKeyBackup"] = "setup.confirm_key_backup",
         ["SetSetupMode"] = "setup.set_mode",
+        ["ProvisionSetupStripe"] = "setup.provision_stripe",
     };
 
     /// <summary>Audit action of the tenant-less operator record written next to <c>tenant.self_export</c> (#316/#337).</summary>

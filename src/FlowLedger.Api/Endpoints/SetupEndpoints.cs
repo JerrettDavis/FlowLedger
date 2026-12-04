@@ -17,6 +17,8 @@ internal static class SetupEndpoints
 
     internal sealed record KeyBackupRequest(string? KeyId);
 
+    internal sealed record ProvisionStripeRequest(bool? DryRun, bool? ReplaceWebhook);
+
     internal sealed record SetModeRequest(string? SignupMode, string? BillingMode);
 
     internal static IEndpointRouteBuilder MapSetupEndpoints(this IEndpointRouteBuilder app)
@@ -49,6 +51,12 @@ internal static class SetupEndpoints
                 Map(await setup.SetLiveConfirmationAsync(request.Confirmed, request.Phrase, ct)))
             .WithName("ConfirmSetupLive")
             .WithSummary("Confirm (typed phrase) or withdraw that live-mode Stripe keys are intended")
+            .RequireRateLimiting("write");
+
+        group.MapPost("/stripe/provision", async (ProvisionStripeRequest? request, StripeProvisioningService provisioning, CancellationToken ct) =>
+                Map(await provisioning.RunAsync(request?.DryRun ?? true, request?.ReplaceWebhook ?? false, ct)))
+            .WithName("ProvisionSetupStripe")
+            .WithSummary("Create the Stripe products, prices, webhook endpoint and portal configuration from the billing catalogue (idempotent; dry run by default)")
             .RequireRateLimiting("write");
 
         group.MapPost("/keys/{purpose}/generate", async (string purpose, HttpContext http, SetupService setup, CancellationToken ct) =>

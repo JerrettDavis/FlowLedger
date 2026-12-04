@@ -61,6 +61,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     [InlineData("POST", "/api/setup/keys/directory-key/generate")]
     [InlineData("POST", "/api/setup/keys/directory-key/confirm-backup")]
     [InlineData("PUT", "/api/setup/mode")]
+    [InlineData("POST", "/api/setup/stripe/provision")]
     public async Task Another_tenant_is_forbidden_on_every_setup_route(string method, string path)
     {
         var other = factory.CreateAuthenticatedClient(Guid.NewGuid());

@@ -212,6 +212,8 @@ sealed class FlowLedger.Web.ApiClient.SetupKeyDto
 sealed class FlowLedger.Web.ApiClient.SetupLinkDto
 sealed class FlowLedger.Web.ApiClient.SetupModeOutcomeDto
 sealed class FlowLedger.Web.ApiClient.SetupOverviewDto
+sealed class FlowLedger.Web.ApiClient.SetupProvisionActionDto
+sealed class FlowLedger.Web.ApiClient.SetupProvisionOutcomeDto
 sealed class FlowLedger.Web.ApiClient.SetupStepDto
 sealed class FlowLedger.Web.ApiClient.SetupVerifyOutcomeDto
 sealed class FlowLedger.Web.ApiClient.SoapInvokeDto
