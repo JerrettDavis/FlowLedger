@@ -164,7 +164,7 @@ off nothing below changes.
 | The tenant directory database (`ConnectionStrings:directory`) | logins, the `tenant_ref` mapping, the **tenant to shard map**, billing state and the **wrapped data keys (DEKs)** | the scheduled backup (ADR 0023 P6), whenever `TenantProtection:Directory` is on: a verified snapshot of the whole `directory` schema in `directory/backup-*`, a restore drill into a scratch database migrated with the directory's own migrations, restic copy and the same retention. The drill role needs `CREATEDB` on that server |
 | The key-encryption key (KEK; `TenantEncryption:*`, the key provider) and `TenantProtection:DirectoryKey` | unwraps the DEKs; derives the pseudonymous ledger ids | **outside both databases, by design.** Escrow it separately (password manager, KMS or HSM export, sealed offsite copy) |
 
-**Key escrow requirement.** Once column encryption is on, ledger rows hold ciphertext that only a tenant's DEK opens, DEKs are stored
+**Key escrow requirement** (the full escrow, rotation and recovery runbook is [key-management.md](key-management.md)). Once column encryption is on, ledger rows hold ciphertext that only a tenant's DEK opens, DEKs are stored
 wrapped in the directory database, and only the KEK unwraps them. **Losing the KEK means losing all encrypted data, in every backup, for
 every tenant**: there is no recovery and no back door. Losing the directory database loses the DEKs (and the tenant to shard map) the same
 way. Keep at least two independent copies of the KEK and the directory key, somewhere that survives the loss of the host and of the backup
