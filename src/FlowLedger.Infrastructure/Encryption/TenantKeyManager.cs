@@ -123,6 +123,37 @@ internal sealed class TenantKeyManager : ITenantKeyManager
         return rewritten;
     }
 
+    /// <summary>How many DEK versions the tenant has.</summary>
+    public int VersionCount(Guid tenantId) => _store.GetKeys(tenantId).Count;
+
+    /// <summary>
+    /// Copies every DEK version of <paramref name="from"/> to <paramref name="to"/>, re-wrapped for the new tenant id (the wrap binds the id), same bytes and same
+    /// version numbers, so ciphertext sealed under either id opens with the same key and the blind index root (the oldest DEK) is unchanged (issue #315). A version
+    /// <paramref name="to"/> already has is left alone. The source keys are kept: they are what a rollback copies back. Returns how many versions were copied.
+    /// </summary>
+    public int CopyKeys(Guid from, Guid to)
+    {
+        var copied = 0;
+        lock (_gate)
+        {
+            var have = _store.GetKeys(to).Select(r => r.Version).ToHashSet();
+            foreach (var record in _store.GetKeys(from).OrderBy(r => r.Version))
+            {
+                if (have.Contains(record.Version))
+                {
+                    continue;
+                }
+
+                var dek = Unwrap(record);
+                _store.Save(new TenantKeyRecord(to, record.Version, _provider.Wrap(dek, WrapAad(to, record.Version)), record.CreatedUtc));
+                copied++;
+            }
+        }
+
+        Forget(to);
+        return copied;
+    }
+
     /// <summary>Drops this process's cached DEKs of one tenant (after a crypto-shred or a DEK rotation). Other processes keep theirs until the TTL lapses.</summary>
     public void Forget(Guid tenantId)
     {

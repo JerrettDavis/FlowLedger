@@ -11,7 +11,7 @@ internal sealed partial class ShardMover
 {
     // ── discovery ───────────────────────────────────────────────────────────
 
-    private sealed class Plan(
+    internal sealed class Plan(
         IReadOnlyList<string> scoped, IReadOnlyDictionary<string, string> childFroms, IReadOnlyList<string> copyOrder, Guid tenant,
         IReadOnlyDictionary<string, List<string>> columns, IReadOnlyDictionary<string, (string Column, string Sequence)> serials)
     {
@@ -40,7 +40,7 @@ internal sealed partial class ShardMover
                 : Select(table);
     }
 
-    private static async Task<Plan> PlanAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid ledger, CancellationToken ct)
+    internal static async Task<Plan> PlanAsync(NpgsqlConnection conn, NpgsqlTransaction tx, Guid ledger, CancellationToken ct)
     {
         var all = new List<string>();
         await using (var cmd = new NpgsqlCommand("SELECT table_name FROM information_schema.tables WHERE table_schema='public' AND table_type='BASE TABLE' ORDER BY 1", conn, tx))
@@ -298,7 +298,7 @@ internal sealed partial class ShardMover
         }
     }
 
-    private static string Q(string identifier) => TenantDataCatalog.Quote(identifier);
+    internal static string Q(string identifier) => TenantDataCatalog.Quote(identifier);
 
     private async Task RecordAsync(string action, string detail, CancellationToken ct)
     {

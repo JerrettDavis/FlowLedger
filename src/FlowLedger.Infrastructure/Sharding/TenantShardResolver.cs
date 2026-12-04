@@ -30,7 +30,12 @@ internal sealed class TenantMovingException(Guid tenant)
 
     public static string Marker(string source, string target) => Prefix + source + ":" + target;
 
-    public static bool IsMarker(string shard) => shard.StartsWith(Prefix, StringComparison.Ordinal);
+    /// <summary>Directory marker while a ledger id re-key (or its rollback) of the tenant is in flight (issue #315): <c>rekey:&lt;shard&gt;</c>. Fences the tenant exactly like a move.</summary>
+    public const string RekeyPrefix = "rekey:";
+
+    public static string RekeyMarker(string shard) => RekeyPrefix + shard;
+
+    public static bool IsMarker(string shard) => shard.StartsWith(Prefix, StringComparison.Ordinal) || shard.StartsWith(RekeyPrefix, StringComparison.Ordinal);
 }
 
 /// <summary>Sharding off: one database, so every tenant is on <c>primary</c> and nothing is looked up.</summary>

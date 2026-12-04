@@ -35,6 +35,33 @@ Rotation without re-entering anything:
 
 Covered by `SecretBoxTests` (AAD binding, v1 compatibility, rotation, idempotent re-encryption).
 
+## Ledger tenant id re-key (`--tenant-rekey`, flag-off)
+
+Moves a tenant's ledger id from its legacy random id to `HMAC(directory key, tenant_ref)`, or back. Design, what the id is bound into and the evidence:
+[ADR 0023 P7 addendum](../adr/0023-p7-ledger-rekey-addendum.md). It is **not** a way to rotate `TenantProtection:DirectoryKey` (never change that after populating). Prod is a user action; nothing runs by itself.
+
+Before you start
+
+1. A verified backup you have actually restored once (see [restore.md](restore.md)); the command takes its own verified snapshot too, but your restore drill is the proof.
+2. Escrowed: the KEK, the directory key, and `Secrets__EncryptionKey` (the tool re-seals Home Assistant and integration secrets and refuses if they do not open with the configured key).
+3. Run the drill on a copy first: `FLOWLEDGER_REKEY_DRILL_BACKUP=<backup folder> dotnet test tests/FlowLedger.Infrastructure.Tests --filter RestoredBackupRekeyDrill` restores the folder into a throwaway container and exercises re-key, reads and rollback. It never touches a running database.
+4. `--directory-populate` has run, and `--column-encryption-verify` is clean when column encryption is on.
+
+Run (per tenant; the household tenant is refused by design)
+
+```
+dotnet FlowLedger.Api.dll --tenant-rekey <tenant_ref> --dry-run                 # counts only, writes nothing
+TenantProtection__LedgerRekey=true dotnet FlowLedger.Api.dll --tenant-rekey <tenant_ref> [--offline] --artifact-dir /secure/rekey-artifacts
+```
+
+* Sharding **on**: the tenant is fenced through the shard directory (waits the shard cache TTL, at least 30 s); api and worker keep serving everyone else.
+* Sharding **off**: stop the api and worker, pass `--offline`, start them after. There is no directory fence in that mode.
+* Exit 3 means the verification failed and the shard transaction rolled back; the tenant is unfenced and unchanged. Exit 1 after the fence: re-run the same command.
+* Afterwards the old id is refused with a 401 (stale sessions sign in again and land on the new id). Raw archive objects stay under the old id folder (see the ADR; erase them by hand if you erase the tenant).
+
+Rollback: the same command with `--rollback`. It needs `legacy_tenant_id` and the old DEK rows, so keep both until you are sure. If the command itself is the problem, the snapshots it
+printed (`prerekey-host-*`, `prerekey-shard-*`, `prerekey-directory-*`) restore the three databases together (same cycle, see [restore.md](restore.md)).
+
 ## Restic password
 
 Changing the repository password uses restic's own tooling (`restic key add` then `restic key remove`) against the repository,
