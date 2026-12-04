@@ -39,6 +39,7 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         ["OffboardTenant"] = "tenant.offboard",
         ["DeleteMyData"] = "tenant.self_delete",
         ["ExportMyData"] = "tenant.self_export",
+        ["CancelAccountDeletion"] = "tenant.self_delete_cancel",
         ["DeactivateAccount"] = "account.deactivate",
         ["DeactivateAsset"] = "asset.deactivate",
         ["DeactivateRecurringFlow"] = "recurring.deactivate",

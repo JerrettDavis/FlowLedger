@@ -70,6 +70,11 @@ internal static class ApplicationPipeline
         app.UseRateLimiter(); // after authentication: partitions trust the tenant header only for valid API-key callers
         app.UseAuthorization();
         app.UseMiddleware<AuditMiddleware>(); // append-only audit_events row for sensitive endpoints
+        if (app.Services.GetService<FlowLedger.Application.Features.Users.AccountLifecycleOptions>() is { Enabled: true })
+        {
+            app.UseMiddleware<AccountLockMiddleware>(); // #316: 423 for a tenant pending deletion, except /api/account
+        }
+
         return app;
     }
 

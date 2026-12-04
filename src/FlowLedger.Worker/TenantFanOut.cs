@@ -16,6 +16,13 @@ internal static partial class TenantFanOut
             tenants = dir is null
                 ? [listScope.ServiceProvider.GetService<ConfiguredTenantContext>()?.TenantId ?? Guid.Empty]
                 : await dir.ListTenantIdsAsync(ct);
+
+            // #316: a tenant pending deletion is read-only until restored or purged, so no job may touch it.
+            if (listScope.ServiceProvider.GetService<IAccountDeletionStore>() is { } deletions)
+            {
+                var locked = await deletions.ListLockedAsync(ct);
+                tenants = [.. tenants.Where(t => !locked.Contains(t))];
+            }
         }
 
         // Worker:MaxParallelTenants (default 1 = strictly serial, the historical behaviour). Raise it to sync many tenants within one

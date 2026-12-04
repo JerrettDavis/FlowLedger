@@ -34,6 +34,8 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
             b.Property(r => r.LegacyTenantId).HasColumnName("legacy_tenant_id");
             b.Property(r => r.Status).HasColumnName("status").HasDefaultValue("active");
             b.Property(r => r.CreatedUtc).HasColumnName("created_utc");
+            b.Property(r => r.DeletionRequestedUtc).HasColumnName("deletion_requested_utc");
+            b.Property(r => r.PurgeAfterUtc).HasColumnName("purge_after_utc");
             b.HasIndex(r => r.LegacyTenantId).IsUnique().HasDatabaseName("ux_directory_tenants_legacy");
         });
 

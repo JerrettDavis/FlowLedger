@@ -303,9 +303,17 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_utc");
 
+                    b.Property<DateTimeOffset?>("DeletionRequestedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deletion_requested_utc");
+
                     b.Property<Guid?>("LegacyTenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("legacy_tenant_id");
+
+                    b.Property<DateTimeOffset?>("PurgeAfterUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("purge_after_utc");
 
                     b.Property<string>("Status")
                         .IsRequired()

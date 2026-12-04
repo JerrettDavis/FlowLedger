@@ -11,6 +11,14 @@ internal sealed class DirectoryTenantRecord
     public Guid? LegacyTenantId { get; set; }
     public string Status { get; set; } = "active";
     public DateTimeOffset CreatedUtc { get; set; }
+
+    /// <summary>Account deletion (#316). <see cref="DeletionRequestedUtc"/> and <see cref="PurgeAfterUtc"/> are set only while <see cref="Status"/> is <see cref="StatusPendingDeletion"/> (the soft-delete grace period).</summary>
+    public DateTimeOffset? DeletionRequestedUtc { get; set; }
+    public DateTimeOffset? PurgeAfterUtc { get; set; }
+
+    public const string StatusActive = "active";
+    public const string StatusPendingDeletion = "pending_deletion";
+    public const string StatusDeleted = "deleted";
 }
 
 /// <summary>login (issuer + subject) to tenant_ref. Holds the identity data (email, name) that the ledger must never carry.</summary>

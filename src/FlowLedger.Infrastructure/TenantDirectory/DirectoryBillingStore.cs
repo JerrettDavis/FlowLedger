@@ -63,6 +63,20 @@ internal sealed class DirectoryBillingStore(
         return await db.Subscriptions.AsNoTracking().AnyAsync(s => s.TenantRef == tenantRef && s.EndedUtc == null && ActiveStatuses.Contains(s.Status), ct);
     }
 
+    /// <summary>Ids of the tenant's subscriptions the processor is still billing (account deletion cancels these).</summary>
+    public async Task<IReadOnlyList<string>> BillingSubscriptionIdsAsync(Guid tenant, CancellationToken ct)
+    {
+        if (await tenants.ResolveAsync(tenant, ct) is not { } tenantRef)
+        {
+            return [];
+        }
+
+        await using var db = directory.Create();
+        return await db.Subscriptions.AsNoTracking()
+            .Where(s => s.TenantRef == tenantRef && s.EndedUtc == null && ActiveStatuses.Contains(s.Status))
+            .Select(s => s.StripeSubscriptionId).ToListAsync(ct);
+    }
+
     public LicenceRecord? Load(Guid tenant)
     {
         if (tenants.Resolve(tenant) is not { } tenantRef)

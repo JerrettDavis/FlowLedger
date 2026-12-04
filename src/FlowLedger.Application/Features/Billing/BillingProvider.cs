@@ -71,3 +71,13 @@ internal interface IBillingProvider
     /// <exception cref="BillingWebhookPayloadException">Authentic but unreadable.</exception>
     BillingWebhookEvent VerifyWebhook(ReadOnlySpan<byte> body, string? signatureHeader);
 }
+
+/// <summary>
+/// Optional processor capability used by account deletion (#316): cancel a subscription immediately. A separate interface (not a member of
+/// <see cref="IBillingProvider"/>) so the checkout/portal/webhook surface and its fakes are untouched.
+/// </summary>
+internal interface ISubscriptionCanceller
+{
+    /// <exception cref="BillingProviderException">The processor refused or failed the call.</exception>
+    Task CancelSubscriptionAsync(string subscriptionId, CancellationToken ct);
+}

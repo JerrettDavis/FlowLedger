@@ -71,7 +71,18 @@ else
         <MudText Typo="Typo.subtitle1" Class="mb-1">Delete my data</MudText>
         @if (_deleted is not null)
         {
-            <MudAlert Severity="Severity.Success" Class="mb-2">Your data was deleted (@_deleted.TotalRows rows). Sign out to finish.</MudAlert>
+            @if (_deleted.Scheduled)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-2">
+                    Your account is scheduled for deletion on @_deleted.PurgeAfterUtc?.ToString("yyyy-MM-dd"). Until then it is read-only: download your data at
+                    <a href="/account/data">Settings, Your data</a>, or restore the account below. Your subscription and bank links were cancelled. After that date everything is permanently erased.
+                </MudAlert>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mb-2" OnClick="RestoreAccount">Restore my account</MudButton>
+            }
+            else
+            {
+                <MudAlert Severity="Severity.Success" Class="mb-2">Your data was deleted (@_deleted.TotalRows rows). Sign out to finish.</MudAlert>
+            }
             <form method="post" action="/auth/logout">
                 <AntiforgeryToken />
                 <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary">Sign out</MudButton>
@@ -101,6 +112,24 @@ else
     private string? _confirmDelete;
     private bool _deleting;
     private FlowLedger.Web.ApiClient.FlowLedgerApiClient.DeleteMyDataResult? _deleted;
+
+    private async Task RestoreAccount()
+    {
+        try
+        {
+            if (await ApiClient.CancelAccountDeletionAsync())
+            {
+                _deleted = null;
+                _confirmDelete = null;
+                Snackbar.Add("Your account was restored. Subscribe and link your banks again if you need them.", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("The account could not be restored (the grace period may have ended).", Severity.Warning);
+            }
+        }
+        catch (Exception ex) { Snackbar.AddFailure(ex); }
+    }
 
     private async Task DeleteMyData()
     {

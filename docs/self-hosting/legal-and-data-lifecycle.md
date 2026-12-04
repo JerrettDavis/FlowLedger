@@ -56,11 +56,24 @@ Every signed-in tenant can download their own data at **Settings, Your data** (`
 - **Audited** as `tenant.self_export` in the `audit_events` log (see [observability](observability.md#audit-log)); the temporary zip is deleted from the server as soon as it has been sent.
 - **Not portable back in:** a single-tenant bundle is for portability and review; it cannot be imported with `POST /api/data/import` (that restores a whole-database dump).
 - **Sharded installs (#337):** with `TenantProtection:Sharding` on, the export reads the tenant's own shard plus its host-wide rows on primary (login, link codes) and merges them into one bundle; the manifest is recomputed and re-verified. Only the whole-database dump (`/api/data/export?scope=all`) stays refused on sharded installs.
-- **Owner decision (#337):** the export may carry decrypted values of app-encrypted columns, and only the authenticated tenant owner can request it (the route is behind the default authenticated-user fallback policy and acts on the session's tenant only). Every export is audit-logged (`tenant.self_export`, with status code, caller and IP).
+- **Owner decision (#337):** the export may carry decrypted values of app-encrypted columns, and only a signed-in login of that tenant can request it (the route is behind the default authenticated-user fallback policy and acts on the session's tenant only). There is no per-login role yet, so a login linked to a shared household can export too; an owner/admin role is still an open item of #316. Every export is audit-logged (`tenant.self_export`, with status code, caller and IP).
 
-## Deleting an account
+## Deleting an account (#316, off by default)
 
-Today a tenant owner can erase their own data from **Linked logins, Delete my data** (`POST /api/account/delete-my-data`), and an operator can
-offboard a tenant. Cancelling the Stripe subscription, crypto-shredding and removing the identity-store login as one user-facing action are
-not part of this slice; until they are, process account-closure requests with the operator tooling described in
-[data inventory and retention](../privacy/data-inventory-and-retention.md) and cancel any subscription in Stripe yourself.
+Set `AccountLifecycle:SelfDelete:Enabled=true` (needs `TenantProtection:Directory=true`; the host refuses to start without it) to replace the immediate
+hard erase of `POST /api/account/delete-my-data` with a soft delete. With the flag off nothing below exists and the old immediate erase is unchanged.
+
+1. **Request.** The signed-in user types `DELETE MY DATA`. FlowLedger cancels the Stripe subscription(s) immediately (a processor failure aborts the request
+   before anything changes, so it can be repeated), revokes bank-provider consent (best effort) and marks the tenant `pending_deletion` with a purge date
+   `AccountLifecycle:SelfDelete:GraceDays` (default 30) ahead. The household tenant is refused. The response carries `purgeAfterUtc` and `exportUrl`.
+2. **Grace period (read-only).** Every `/api` request for the tenant answers `423 Locked`, except `/api/account/*`: `GET /api/account/export` (the final export,
+   still decrypted and audited), `GET /api/account/deletion` (status) and `POST /api/account/deletion/cancel` (restore; audited as `tenant.self_delete_cancel`).
+   Background jobs (sync, valuation, Home Assistant) skip the tenant. Restoring does **not** bring back the subscription or the bank links: the person re-subscribes and re-links.
+3. **Purge.** The worker job `ScheduledAccountPurgeJob` (hourly, `AccountLifecycle:SelfDelete:PurgeCronExpression`) purges tenants past their date: with `TenantEncryption`
+   on it crypto-shreds (destroys every data key, so ciphertext in backups can never be opened) and erases the rows and files on the tenant's own shard; with encryption off
+   it erases live rows only (backups stay readable until retention expires them). Then the directory logins and the Stripe customer mapping are removed and the tenant row
+   is kept as a `deleted` tombstone. A failed purge stays pending and is retried. Audited as `tenant.account-purge` (no tenant id on the row, so it outlives the erasure).
+4. **What is lost.** Erasure removes the tenant's own `audit_events` rows, including its `tenant.self_export` trail; the purge row above is the surviving record.
+   The first sign-in after a purge with the same identity creates a brand new tenant.
+
+Not covered: a UI banner for locked sessions beyond the Linked logins page, an owner/admin role, and per-processor retention of invoices at Stripe (their policy applies).
