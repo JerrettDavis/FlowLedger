@@ -61,6 +61,8 @@ Set `Billing:Stripe:AutomaticTax=true` once Stripe Tax is ready. Because Checkou
 
 ## Stripe dashboard setup (owner)
 
+> **Skip the clicking:** on the Setup page's Stripe step, **Create in Stripe for me** does steps 2 to 6 below from your catalogue (products, monthly prices, the webhook endpoint with its signing secret captured, the portal configuration), dry run first and safe to repeat. See [setup-wizard.md](setup-wizard.md). Stripe Tax and account activation remain yours.
+
 Use **test mode** until you have run through this end to end.
 
 1. Create a Product for the base plan with a recurring monthly Price; copy its `price_...` id into `Billing:BasePlan:PriceId`.

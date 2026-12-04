@@ -98,6 +98,7 @@ public static class DependencyInjection
 
         // Operator setup wizard (#297): the verifiers are read-only checks behind ports that Infrastructure implements.
         services.AddScoped<FlowLedger.Application.Features.Setup.SetupService>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.StripeProvisioningService>();
         services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.PublicBaseUrlVerifier>();
         services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.KeysSetupVerifier>();
         services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.SmtpSetupVerifier>();

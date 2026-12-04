@@ -18,11 +18,29 @@ switched off with `Setup__Enabled=false` (the routes then answer 404).
 | Email (SMTP) | `Email:Smtp:*` | connect, TLS, authenticate; **no mail is sent** |
 | Turnstile | `Signup:Captcha:*` | asks Cloudflare whether the secret is real, with a dummy token |
 | Google, Facebook, Microsoft, Apple, X | client id and secret; shows the redirect URI to register and a link to each console | credentials present (Apple: secret or team/key/private key); no provider call |
-| Stripe | secret key, webhook signing secret, checkout and portal return URLs, price ids (base, connectivity, add-ons), the webhook URL to register ({PublicBaseUrl}/api/billing/stripe/webhook), dashboard deep links | retrieves the account and every price (GET only); checks mode, archived, one-time prices |
+| Stripe | secret key, webhook signing secret (or let the wizard create the endpoint and capture it), checkout and portal return URLs, price ids (base, connectivity, add-ons), the webhook URL to register ({PublicBaseUrl}/api/billing/stripe/webhook), dashboard deep links | retrieves the account and every price (GET only); checks mode, archived, one-time prices |
 | Quiltt | `Quiltt:*` credentials | presence only: Quiltt has no read-only credential check (minting a session creates a profile); test the connector on the Connectors page |
 | SimpleFIN | `SimpleFin:AccessUrl` | https access URL with credentials, then one read-only `GET /accounts?balances-only=1` (the Bridge limits daily requests, so do not verify repeatedly) |
 | MX | `Mx:*` credentials | one read-only `GET /users?records_per_page=1` against the sandbox or production host chosen on the step; nothing is created |
 | Go live | `Signup:Mode` (Closed, Invite, Open) and `Billing:Mode` (Disabled, Enabled) | readiness gate, below |
+
+**Create it in Stripe for me.** The Stripe step can build the Stripe side from your billing catalogue (`Billing:BasePlan`, `Billing:AddOns`, `Billing:Packages`,
+`Billing:Connectivity`) instead of you clicking through the dashboard (#338). Save the secret key, then press **Preview (dry run)**: it reads Stripe and lists
+what it would create, and changes nothing. **Create in Stripe** then:
+
+* creates one product and one monthly price per sellable item (currency `usd`, or `Setup:Stripe:Currency`), found again next time by the price lookup key
+  `flowledger_{item}_monthly` (products and the portal configuration by metadata), so running it twice creates nothing twice;
+* creates the webhook endpoint `{PublicBaseUrl}/api/billing/stripe/webhook` for the six events the billing code handles, and stores its signing secret
+  straight into the wizard's sealed store (Stripe shows it only at creation; it is never returned by any API);
+* creates or updates the customer portal configuration (invoice history, payment method, cancel at period end, return to `Billing:Stripe:PortalReturnUrl`
+  or `{PublicBaseUrl}/settings`);
+* saves the price ids into the step's fields, then runs the normal verify.
+
+Rules: a live key still needs the `USE LIVE KEYS` confirmation; applying needs `Secrets:EncryptionKey` (a dry run does not); a price that exists but differs
+from the catalogue is reused with a warning (Stripe prices are immutable and subscribers keep theirs: archive it in the dashboard and run again to create the
+replacement); an endpoint that already exists but whose secret is not saved here is reported, and "replace the webhook" deletes and recreates it; a value
+set by the environment is never overwritten (the result says which one to update). A restricted key needs write access to Products, Prices, Webhook
+Endpoints and Customer portal configuration. Tax registration and going live in Stripe stay with you.
 
 **Stripe test mode first.** Test keys (`sk_test_`, `rk_test_`) work as they are. A live key is refused (on save and on verify, before any call to Stripe)
 until you type `USE LIVE KEYS` on the Stripe step; you can withdraw that at any time. The step shows Test mode or Live mode from the key's prefix.
@@ -76,7 +94,7 @@ in the environment (for billing, `Billing__Mode=Disabled`).
 
 ## Endpoints
 
-All under `/api/setup`, all household-only, rate limited; mutations are audited (`setup.save`, `setup.verify`, `setup.confirm_live`,
+All under `/api/setup`, all household-only, rate limited; mutations are audited (`setup.save`, `setup.verify`, `setup.confirm_live`, `setup.provision_stripe`,
 `setup.generate_key`, `setup.confirm_key_backup`, `setup.set_mode`).
 
 | Route | Purpose |
@@ -85,6 +103,7 @@ All under `/api/setup`, all household-only, rate limited; mutations are audited 
 | `GET /api/setup/steps/{id}` | one step |
 | `PUT /api/setup/steps/{id}` | save `{ "values": { "field": "value" } }` (null keeps, empty string clears) |
 | `POST /api/setup/steps/{id}/verify` | run the step's read-only check |
+| `POST /api/setup/stripe/provision` | `{ "dryRun": true, "replaceWebhook": false }` (dry run is the default): create products, prices, webhook endpoint and portal configuration from the billing catalogue |
 | `POST /api/setup/stripe/live-confirmation` | `{ "confirmed": true, "phrase": "USE LIVE KEYS" }` |
 | `POST /api/setup/keys/{purpose}/generate`, `.../confirm-backup` | generate (once) and confirm the backup by key id |
 | `PUT /api/setup/mode` | `{ "signupMode": "Invite", "billingMode": "Enabled" }` behind the gate |
@@ -98,7 +117,7 @@ provider, and no test contains a real key.
 
 ## Limits today
 
-* The wizard does not create Stripe products, prices, webhooks or the portal configuration: those are made in the Stripe dashboard (deep links are shown). Verification only reads.
+* Stripe: *Verify* only reads. Creating products, prices, the webhook and the portal configuration is the separate, dry-run-first "Create in Stripe for me" action above; Stripe Tax registration, account activation and the live-mode switch remain in the Stripe dashboard.
 * The web host does not read wizard values (see above). A future change could let it fetch them over the existing signed API channel.
 * Verification of Quiltt and the social providers is presence only; the provider consoles are where the redirect URI is proven. SimpleFIN and MX are probed with one read-only call each (10 to 15 second timeout, credentials only in the Authorization header, never in a log or response).
 * The dashboard shows household owners a short onboarding prompt linking to /setup while required steps remain unverified.

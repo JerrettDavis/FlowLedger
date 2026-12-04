@@ -60,6 +60,7 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         ["GenerateSetupKey"] = "setup.generate_key",
         ["ConfirmSetupKeyBackup"] = "setup.confirm_key_backup",
         ["SetSetupMode"] = "setup.set_mode",
+        ["ProvisionSetupStripe"] = "setup.provision_stripe",
     };
 
     public async Task InvokeAsync(HttpContext context, IAuditLog audit, TimeProvider clock)
