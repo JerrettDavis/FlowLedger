@@ -76,6 +76,21 @@ Only Google and Apple verify email; Facebook, Microsoft and X emails are always 
 account and never satisfy an invite list. Each provider's issuer string (`google`, `facebook`, `microsoft`, `apple`, `x`, and `flowledger-local` for
 local accounts) is a permanent mapping key.
 
+## Second factor: authenticator app (TOTP)
+
+Off by default. `Signup:Mfa:Totp=true` lets a signed-in local account enrol an authenticator app at `/auth/security` (secret shown as a setup key and an
+`otpauth://` link; there is no QR code, so nothing extra is shipped to the page). `Signup:Mfa:Issuer` (default `FlowLedger`) is the name the app shows.
+
+* Enrolment needs the current password plus a valid code, and returns 10 single-use recovery codes, shown once. Turning it off needs the password and a
+  code (or a recovery code). Both rotate the account's security stamp; the current session is re-issued, every other session ends.
+* The switch gates **enrolment only**. An account that has a second factor is challenged at every local sign-in even if the switch is later turned off,
+  so flipping it can never silently downgrade an enrolled account. Social and OIDC logins are not affected (their provider owns that factor).
+* A wrong code (or recovery code) counts towards the same lockout as a wrong password (5 failures, 15 minutes). The step between password and code is an
+  encrypted, 5 minute ticket bound to the account's security stamp; it is not a session.
+* The authenticator secret and the recovery codes live in the identity store's `user_tokens` table, unencrypted at rest,
+  like the rest of that store: protect the identity database accordingly (ADR 0023). A code is not marked used inside its 30 second window, so a code
+  observed in transit could be replayed once within that window; it still needs the password.
+
 ## Behaviour worth knowing
 
 * Local accounts: email + password, lockout after 5 failures for 15 minutes (it blocks new sign-ins only, never ends a live session), 10 character
@@ -84,7 +99,7 @@ local accounts) is a permanent mapping key.
   identically whether or not the address exists; re-registering an unconfirmed address only resends a link.
 * `Tenancy:TrustUnverifiedEmail=true` is refused while `Signup:Mode` is on (social providers return emails they did not verify).
 * A password reset or change ends every earlier local session (the cookie carries the account's security stamp).
-* Not built yet: TOTP/passkeys, a shared (multi-instance) throttle store. Besides lockout and the email throttle there is a per-IP limit of 20 requests a
+* Not built yet: passkeys, a shared (multi-instance) throttle store. Besides lockout and the email throttle there is a per-IP limit of 20 requests a
   minute on the account endpoints.
 
 * Privacy Policy and Terms of Service pages, their links and the self-service data export are covered in [legal pages, data export and retention](legal-and-data-lifecycle.md).

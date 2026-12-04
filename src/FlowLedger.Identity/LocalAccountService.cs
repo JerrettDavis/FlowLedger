@@ -31,9 +31,13 @@ internal enum LoginOutcome
     InvalidCredentials,
     LockedOut,
     EmailNotConfirmed,
+
+    /// <summary>The password was right and the account has a second factor: <see cref="LoginResult.MfaTicket"/> must be redeemed with a code (<see cref="LocalAccountService.CompleteMfaAsync"/>).</summary>
+    MfaRequired,
 }
 
-internal sealed record LoginResult(LoginOutcome Outcome, LocalIdentity? Identity);
+/// <param name="MfaTicket">Set only with <see cref="LoginOutcome.MfaRequired"/>: a short-lived, tamper-proof pointer to the half-signed-in account. It is not a session.</param>
+internal sealed record LoginResult(LoginOutcome Outcome, LocalIdentity? Identity, string? MfaTicket = null);
 
 internal enum ResetOutcome
 {
@@ -51,11 +55,12 @@ internal sealed record CompleteResult(ResetOutcome Outcome, IReadOnlyList<string
 /// Local email + password accounts: register, confirm email, login with lockout, forgot / reset. It never issues a cookie: the Web app turns a
 /// successful <see cref="LocalIdentity"/> into a principal on the shared cookie scheme after resolving the ledger tenant.
 /// </summary>
-internal sealed class LocalAccountService(
+internal sealed partial class LocalAccountService(
     UserManager<ApplicationUser> users,
     IAccountEmailSender email,
     IOptions<SignupOptions> options,
-    AccountEmailThrottle throttle)
+    AccountEmailThrottle throttle,
+    MfaTicketProtector tickets)
 {
     public const int MaxEmailLength = 254;
     public const int MaxDisplayNameLength = 200;
@@ -202,10 +207,53 @@ internal sealed class LocalAccountService(
             return new LoginResult(LoginOutcome.EmailNotConfirmed, null);
         }
 
+        // Enforced from the account's data, not from the Signup:Mfa switches: turning enrolment off must never downgrade an enrolled account.
+        // The failure counter is NOT reset here, so a wrong code (counted in CompleteMfaAsync) and a wrong password share one lockout budget.
+        if (await users.GetTwoFactorEnabledAsync(user))
+        {
+            return new LoginResult(LoginOutcome.MfaRequired, null, tickets.Issue(user.Id, await users.GetSecurityStampAsync(user)));
+        }
+
         await users.ResetAccessFailedCountAsync(user);
-        return new LoginResult(LoginOutcome.Succeeded,
-            new LocalIdentity(user.Id, user.Email!, EmailVerified: true, user.DisplayName, await users.GetSecurityStampAsync(user)));
+        return new LoginResult(LoginOutcome.Succeeded, Identify(user, await users.GetSecurityStampAsync(user)));
     }
+
+    /// <summary>
+    /// Second step of a sign-in: redeems the ticket from <see cref="LoginAsync"/> with an authenticator code or a one-time recovery code. A wrong code counts
+    /// towards the account lockout exactly like a wrong password (a 6 digit code must not be guessable by spreading attempts over many addresses).
+    /// </summary>
+    public async Task<LoginResult> CompleteMfaAsync(string? ticket, string? code)
+    {
+        // A dead ticket (expired, tampered, stamp moved on) answers with no ticket: the caller sends the user back to the password step.
+        var dead = new LoginResult(LoginOutcome.InvalidCredentials, null);
+        if (tickets.Redeem(ticket) is not { } pending
+            || await users.FindByIdAsync(pending.UserId.ToString()) is not { } user
+            || !string.Equals(pending.Stamp, user.SecurityStamp, StringComparison.Ordinal)
+            || !await users.GetTwoFactorEnabledAsync(user))
+        {
+            return dead;
+        }
+
+        // A wrong code hands the same (still valid) ticket back so the user can try again without re-entering the password.
+        var failed = new LoginResult(LoginOutcome.InvalidCredentials, null, ticket);
+        if (await users.IsLockedOutAsync(user))
+        {
+            return new LoginResult(LoginOutcome.LockedOut, null);
+        }
+
+        if (!await VerifySecondFactorAsync(user, code))
+        {
+            await users.AccessFailedAsync(user);
+            return await users.IsLockedOutAsync(user) ? new LoginResult(LoginOutcome.LockedOut, null) : failed;
+        }
+
+        await users.ResetAccessFailedCountAsync(user);
+        // A recovery code is consumed (and the stamp may rotate), so the identity carries the stamp as it is NOW.
+        return new LoginResult(LoginOutcome.Succeeded, Identify(user, await users.GetSecurityStampAsync(user)));
+    }
+
+    private static LocalIdentity Identify(ApplicationUser user, string stamp) =>
+        new(user.Id, user.Email!, EmailVerified: true, user.DisplayName, stamp);
 
     /// <summary>
     /// True while a signed-in local session is still valid: the account exists and its security stamp is unchanged since sign-in. A password

@@ -130,6 +130,7 @@ internal static class IdentityRegistration
             services.TryAddSingleton<IBreachedPasswordChecker, NoBreachedPasswordChecker>();
         }
 
+        services.AddSingleton<MfaTicketProtector>();
         services.AddScoped<LocalAccountService>();
         services.AddHostedService<IdentityStartupGuard>();
         services.AddHostedService<IdentityStoreMigrationService>();
