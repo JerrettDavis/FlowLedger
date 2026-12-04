@@ -76,7 +76,12 @@ internal static class ProtectionStateGuard
             {
                 if (await ExistsAsync(conn, c.Table, c.Column, ColumnEncryptionBackfill.EnvelopeRegex, ct))
                 {
-                    var flag = c.Group == EncryptedColumnGroups.TransactionText ? ColumnEncryptionSettings.TransactionTextKey : ColumnEncryptionSettings.FlagKey;
+                    var flag = c.Group switch
+                    {
+                        EncryptedColumnGroups.TransactionText => ColumnEncryptionSettings.TransactionTextKey,
+                        EncryptedColumnGroups.OwnedText => ColumnEncryptionSettings.OwnedTextKey,
+                        _ => ColumnEncryptionSettings.FlagKey,
+                    };
                     findings.Add($"{c.Table}.{c.Column} holds encrypted values but {flag} is off. Run --column-encryption-decrypt-all until it reports 0 remaining, or set the flag back on.");
                 }
             }

@@ -219,7 +219,7 @@ suggested_name|tags` and `merged_transactions.snapshot`. The per-column decision
   immediate crypto-shred), and keeps sealing under the previous version for up to the TTL after a rotation elsewhere (run `--resume` after the window).
 * **Plaintext limits.** The old `varchar(500|300|2000|300|500)` limits were the only length check on these columns (the domain bounds the notes only). The columns are now
   wide enough for an envelope, so a value somewhat over the old limit is stored instead of rejected, flag on or off; an absurdly long value still fails at the column.
-* **Not covered here.** `transaction_splits.notes` (owned row, needs owner plumbing) stays plaintext; see the inventory.
+* **Owned rows (issue #310).** `transaction_splits.notes` and `asset_valuations.note` are the `OwnedText` group (`TenantProtection:OwnedTextEncryption`, write switch `OwnedTextEncryptionWrite`, CLI `--group owned`): the tenant is the owner's, found by the interceptors; see "Owned row text" in the inventory. Other plaintext rows keep the decisions of the inventory.
 
 ## Test gates
 
@@ -244,5 +244,6 @@ suggested_name|tags` and `merged_transactions.snapshot`. The per-column decision
   sensitivity, idempotence, stage behaviour, registration rules. `BlindFingerprintIntegrationTests`: backfill dry run (no key), conversion with
   tombstones, idempotence, per-tenant keys, tenant limit, resume, unique collision, dual-form lookup and tombstones, the guard.
 * `PendingSettlementTests` and `ImportBlindFingerprintTests`: dedupe, settlement and stale-hold retirement across clear and blind rows in both directions.
+* `FLOWLEDGER_TEST_OWNED_TEXT=1` adds the owned row text group on top of the column flag for the Infrastructure and Api suites; `OwnedTextEncryptionTests` (Postgres): envelopes at rest for split and valuation notes, tracking and no-tracking and `SelectMany` reads, edits, replacement and additions, binding to transaction and tenant, unscoped contexts (owner loaded versus fail closed), flag off identity, backfill (dry run, per tenant, idempotence), verify, decrypt-all (dry run, tamper, idempotence, flag-off read), write-off mode, reencrypt after a DEK rotation, startup guard, tenant export versus whole snapshot; `ShardMoveTests` moves a tenant whose split ids are renumbered and opens the notes on the target.
 * `FLOWLEDGER_TEST_BLIND_FINGERPRINT=1` runs the existing Application, Infrastructure and Api suites with the blind fingerprint on (combine with
   `FLOWLEDGER_TEST_COLUMN_ENCRYPTION=1`).

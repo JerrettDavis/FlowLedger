@@ -54,13 +54,16 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     }
 
     /// <summary>Set <c>FLOWLEDGER_TEST_COLUMN_ENCRYPTION=1</c> to run the whole Api suite with ADR 0023 column encryption on (KEK in config, directory store as the key store).</summary>
-    public static bool ColumnEncryptionOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_COLUMN_ENCRYPTION") == "1" || Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_TRANSACTION_TEXT") == "1";
+    public static bool ColumnEncryptionOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_COLUMN_ENCRYPTION") == "1" || Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_TRANSACTION_TEXT") == "1" || OwnedTextOn;
 
     /// <summary>
     /// Set <c>FLOWLEDGER_TEST_TRANSACTION_TEXT=1</c> to run the whole Api suite with transaction text encryption on (issue #296). It implies column encryption and the
     /// blind fingerprint, which the host requires before it accepts the flag.
     /// </summary>
     public static bool TransactionTextOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_TRANSACTION_TEXT") == "1";
+
+    /// <summary>Set <c>FLOWLEDGER_TEST_OWNED_TEXT=1</c> to run the whole Api suite with owned row text encryption on (issue #310: split notes and valuation notes). It implies column encryption.</summary>
+    public static bool OwnedTextOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_OWNED_TEXT") == "1";
 
     /// <summary>Set <c>FLOWLEDGER_TEST_BLIND_FINGERPRINT=1</c> to run the whole Api suite with the blind (HMAC) transaction fingerprint on (same key setup as <see cref="ColumnEncryptionOn"/>).</summary>
     public static bool BlindFingerprintOn { get; } = Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_BLIND_FINGERPRINT") == "1" || Environment.GetEnvironmentVariable("FLOWLEDGER_TEST_TRANSACTION_TEXT") == "1";
@@ -186,6 +189,7 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
         ["TenantProtection:ColumnEncryption"] = ColumnEncryptionOn ? "true" : "false",
         ["TenantProtection:BlindFingerprint"] = BlindFingerprintOn ? "true" : "false",
         ["TenantProtection:TransactionTextEncryption"] = TransactionTextOn ? "true" : "false",
+        ["TenantProtection:OwnedTextEncryption"] = OwnedTextOn ? "true" : "false",
     };
 
     private FlowLedgerDbContext CreateMigrationDbContext()

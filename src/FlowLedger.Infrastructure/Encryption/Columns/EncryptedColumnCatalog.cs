@@ -13,11 +13,34 @@ namespace FlowLedger.Infrastructure.Encryption.Columns;
 /// One column that ADR 0023 P4 stores as an envelope (<c>e1:{dekVersion}:base64</c>) when <c>TenantProtection:ColumnEncryption</c> is on.
 /// <see cref="Table"/> and <see cref="Column"/> are the database names; they are the AAD table/column, so renaming either re-keys the data.
 /// </summary>
-internal sealed record EncryptedColumn(Type Entity, string Property, string Table, string Column, EncryptedColumnGroups Group = EncryptedColumnGroups.Core, string KeyColumn = "id");
+internal sealed record EncryptedColumn(Type Entity, string Property, string Table, string Column, EncryptedColumnGroups Group = EncryptedColumnGroups.Core, string KeyColumn = "id", OwnerLink? Owner = null)
+{
+    /// <summary>The FROM clause that yields this column's rows with their tenant: the table itself, or the owned table joined to its owner. Aliases: <c>c</c> = the table, <c>o</c> = the owner.</summary>
+    public string FromSql => Owner is { } o
+        ? $"\"{Table}\" c JOIN \"{o.OwnerTable}\" o ON o.\"{o.OwnerKeyColumn}\" = c.\"{o.ForeignKey}\""
+        : $"\"{Table}\" c";
+
+    /// <summary>SQL for the owning tenant of a row (an owned table has no tenant column of its own).</summary>
+    public string TenantSql => Owner is null ? "c.tenant_id" : "o.tenant_id";
+
+    /// <summary>SQL for the row id the AAD binds (<see cref="KeyColumn"/>).</summary>
+    public string KeySql => $"c.\"{KeyColumn}\"";
+
+    /// <summary>SQL for the encrypted column itself.</summary>
+    public string ColumnSql => $"c.\"{Column}\"";
+}
+
+/// <summary>
+/// How an owned (child) table reaches its tenant: it has no tenant column, so the tenant is the owner's. <see cref="ForeignKey"/> is the child column
+/// that holds the owner key, <see cref="OwnerKeyColumn"/> the owner's key column, and <see cref="ChildKeyColumn"/> the child's own unique key (the paging and compare-and-swap key
+/// of the backfill; the AAD row id is <see cref="EncryptedColumn.KeyColumn"/>, which is not unique for a split because its identity is temporary at insert and renumbered on a shard move).
+/// </summary>
+internal sealed record OwnerLink(Type OwnerEntity, string OwnerTable, string ForeignKey, string ChildKeyColumn, bool ChildKeyIsGuid, string OwnerKeyColumn = "id");
 
 /// <summary>
 /// Which feature flag switches a catalog column on. <see cref="Core"/> is <c>TenantProtection:ColumnEncryption</c>; <see cref="TransactionText"/> is
-/// <c>TenantProtection:TransactionTextEncryption</c> (ADR 0023 P4, issue #296), which needs the core flag and the blind fingerprint on top.
+/// <c>TenantProtection:TransactionTextEncryption</c> (ADR 0023 P4, issue #296), which needs the core flag and the blind fingerprint on top. <see cref="OwnedText"/> is
+/// <c>TenantProtection:OwnedTextEncryption</c> (issue #310): the text of owned rows that have no tenant column (split notes, valuation notes); it needs the core flag.
 /// A group that is not active leaves its columns plaintext: no interceptor touches them and the query guard lets SQL use them.
 /// </summary>
 [Flags]
@@ -26,7 +49,8 @@ internal enum EncryptedColumnGroups
     None = 0,
     Core = 1,
     TransactionText = 2,
-    All = Core | TransactionText,
+    OwnedText = 4,
+    All = Core | TransactionText | OwnedText,
 }
 
 /// <summary>
@@ -54,6 +78,12 @@ internal static class EncryptedColumnCatalog
         new(typeof(Transaction), nameof(Transaction.SuggestedName), "transactions", "suggested_name", EncryptedColumnGroups.TransactionText),
         new(typeof(Transaction), TransactionTagsProperty, "transactions", "tags", EncryptedColumnGroups.TransactionText),
         new(typeof(MergedTransactionRecord), nameof(MergedTransactionRecord.Snapshot), "merged_transactions", "snapshot", EncryptedColumnGroups.TransactionText, "duplicate_id"),
+
+        // Owned rows (issue #310): no tenant column, the tenant is the owner's. A split is keyed by its transaction (its own id is temporary at insert), a valuation by its own Guid.
+        new(typeof(TransactionSplit), nameof(TransactionSplit.Notes), "transaction_splits", "notes", EncryptedColumnGroups.OwnedText, "transaction_id",
+            new OwnerLink(typeof(Transaction), "transactions", "transaction_id", "id", ChildKeyIsGuid: false)),
+        new(typeof(AssetValuation), nameof(AssetValuation.Note), "asset_valuations", "note", EncryptedColumnGroups.OwnedText, "id",
+            new OwnerLink(typeof(Asset), "assets", "asset_id", "id", ChildKeyIsGuid: true)),
     ];
 
     /// <summary>The comma-joined tags live in the private backing field <c>_tags</c> (the public <c>Tags</c> list is derived and not mapped).</summary>
@@ -82,24 +112,43 @@ internal static class EncryptedColumnCatalog
 /// <summary>One encrypted property of an entity type, resolved against the EF model.</summary>
 internal sealed record ColumnPlan(IProperty Property, string Column, EncryptedColumnGroups Group = EncryptedColumnGroups.Core);
 
-/// <summary>How to build the <see cref="EncryptionContext"/> of one entity type's rows: owning tenant, table, and the row id (its primary key minus the tenant).</summary>
-internal sealed class EntityEncryptionPlan(string table, IReadOnlyList<ColumnPlan> columns, IProperty tenant, IReadOnlyList<IProperty> keys)
+/// <summary>The owner side of an owned encrypted table: the owner entity type, its key (the target of the foreign key) and tenant properties, and the child's foreign key property.</summary>
+internal sealed record OwnerPlan(IEntityType OwnerType, IProperty OwnerKey, IProperty OwnerTenant, IProperty ForeignKey);
+
+/// <summary>
+/// How to build the <see cref="EncryptionContext"/> of one entity type's rows: owning tenant, table, and the row id (its primary key minus the tenant).
+/// An owned type (<see cref="Owner"/> set) has no tenant column: its tenant is the owner's (the interceptors resolve it), and its row id is the
+/// column named by the catalog entry (a split is keyed by its transaction id).
+/// </summary>
+internal sealed class EntityEncryptionPlan(string table, IReadOnlyList<ColumnPlan> columns, IProperty? tenant, IReadOnlyList<IProperty> keys, OwnerPlan? owner = null)
 {
     public string Table { get; } = table;
 
     public IReadOnlyList<ColumnPlan> Columns { get; } = columns;
 
-    public IProperty Tenant { get; } = tenant;
+    /// <summary>The tenant property of an own-tenant entity; null for an owned type.</summary>
+    public IProperty? Tenant { get; } = tenant;
 
     public IReadOnlyList<IProperty> Keys { get; } = keys;
 
+    /// <summary>How an owned type reaches its owner (and so its tenant); null when the entity carries its own tenant.</summary>
+    public OwnerPlan? Owner { get; } = owner;
+
     /// <summary>Context for a materialized instance (read from the object, not from the change tracker).</summary>
     public EncryptionContext ContextOf(object instance, string column) =>
-        new(TenantOf(PropertyAccess.Get(Tenant, instance)), Table, column, RowId(Keys.Select(k => PropertyAccess.Get(k, instance))));
+        new(TenantOf(PropertyAccess.Get(Tenant ?? throw OwnedNeedsTenant(), instance)), Table, column, RowId(Keys.Select(k => PropertyAccess.Get(k, instance))));
 
     /// <summary>Context for a tracked entry.</summary>
     public EncryptionContext ContextOf(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, string column) =>
-        new(TenantOf(entry.Property(Tenant.Name).CurrentValue), Table, column, RowId(Keys.Select(k => RequirePermanent(entry, k))));
+        new(TenantOf(entry.Property((Tenant ?? throw OwnedNeedsTenant()).Name).CurrentValue), Table, column, RowId(Keys.Select(k => RequirePermanent(entry, k))));
+
+    /// <summary>Context of an owned row whose <paramref name="tenant"/> the caller resolved from the owner; <paramref name="keyValues"/> are the values of <see cref="Keys"/>.</summary>
+    public EncryptionContext ContextOf(Guid tenant, string column, IEnumerable<object?> keyValues) => new(tenant, Table, column, RowId(keyValues));
+
+    /// <summary>The key value of an owned tracked row (the shadow foreign key or its own client assigned id).</summary>
+    public static object? KeyValueOf(Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry entry, IProperty key) => RequirePermanent(entry, key);
+
+    private InvalidOperationException OwnedNeedsTenant() => new($"{Table} is an owned table: its tenant comes from the owner, not from the row.");
 
     /// <summary>Row id text: key values in key order, Guids in "D" format, joined with '|'. The backfill uses the same form.</summary>
     public static string RowId(IEnumerable<object?> keyValues) => string.Join('|', keyValues.Select(Format));
@@ -120,7 +169,7 @@ internal sealed class EntityEncryptionPlan(string table, IReadOnlyList<ColumnPla
         _ => value.ToString() ?? string.Empty,
     };
 
-    private static Guid TenantOf(object? value) => value switch
+    internal static Guid TenantOf(object? value) => value switch
     {
         Guid g => g,
         TenantId t => t.Value,
@@ -147,6 +196,11 @@ internal sealed class EncryptionPlans(EncryptedColumnGroups groups = EncryptedCo
         }
 
         var table = entityType.GetTableName() ?? throw new InvalidOperationException($"{entityType.ClrType.Name} is not mapped to a table.");
+        if (wanted[0].Owner is { } link)
+        {
+            return BuildOwned(entityType, table, wanted, link);
+        }
+
         var tenant = entityType.FindProperty("TenantId") ?? throw new InvalidOperationException($"{entityType.ClrType.Name} has no TenantId; it cannot hold encrypted columns.");
         var key = entityType.FindPrimaryKey() ?? throw new InvalidOperationException($"{entityType.ClrType.Name} has no primary key.");
         var keys = key.Properties.Where(p => p.Name != "TenantId").ToList();
@@ -166,6 +220,46 @@ internal sealed class EncryptionPlans(EncryptedColumnGroups groups = EncryptedCo
 
         return new EntityEncryptionPlan(table, columns, tenant, keys);
     }
+
+    /// <summary>An owned table has no tenant column: its row id is the catalog's key column and its tenant is the owner's. A catalog/model mismatch fails loudly.</summary>
+    private static EntityEncryptionPlan BuildOwned(IEntityType entityType, string table, List<EncryptedColumn> wanted, OwnerLink link)
+    {
+        var ownership = entityType.FindOwnership() ?? throw new InvalidOperationException($"{entityType.ClrType.Name} is in the catalog as an owned row but is not an owned type.");
+        var ownerType = ownership.PrincipalEntityType;
+        if (ownerType.ClrType != link.OwnerEntity || ownerType.GetTableName() != link.OwnerTable)
+        {
+            throw new InvalidOperationException($"Encrypted column catalog entry {table}.{wanted[0].Column}: its owner is {ownerType.ClrType.Name} ({ownerType.GetTableName()}), not {link.OwnerEntity.Name} ({link.OwnerTable}).");
+        }
+
+        if (ownership.Properties.Count != 1 || ownership.PrincipalKey.Properties.Count != 1 || ownership.Properties[0].GetColumnName() != link.ForeignKey)
+        {
+            throw new InvalidOperationException($"Encrypted column catalog entry {table}.{wanted[0].Column}: the owner link must be a single column foreign key named {link.ForeignKey}.");
+        }
+
+        var tenant = ownerType.FindProperty("TenantId") ?? throw new InvalidOperationException($"{ownerType.ClrType.Name} has no TenantId; its owned rows cannot hold encrypted columns.");
+        var rowKey = entityType.GetProperties().FirstOrDefault(p => p.GetColumnName() == wanted[0].KeyColumn)
+            ?? throw new InvalidOperationException($"Encrypted column catalog entry {table}.{wanted[0].Column}: key column {wanted[0].KeyColumn} is not in the EF model.");
+        var columns = new List<ColumnPlan>();
+        foreach (var c in wanted)
+        {
+            var property = entityType.FindProperty(c.Property)
+                ?? throw new InvalidOperationException($"Encrypted column {c.Table}.{c.Column}: {entityType.ClrType.Name}.{c.Property} is not in the EF model.");
+            if (!string.Equals(table, c.Table, StringComparison.Ordinal) || property.GetColumnName() != c.Column || property.ClrType != typeof(string) || c.KeyColumn != wanted[0].KeyColumn)
+            {
+                throw new InvalidOperationException($"Encrypted column catalog entry {c.Table}.{c.Column} does not match the model ({table}.{property.GetColumnName()}, {property.ClrType.Name}).");
+            }
+
+            columns.Add(new ColumnPlan(property, c.Column, c.Group));
+        }
+
+        return new EntityEncryptionPlan(table, columns, null, [rowKey], new OwnerPlan(ownerType, ownership.PrincipalKey.Properties[0], tenant, ownership.Properties[0]));
+    }
+
+    /// <summary>True when <paramref name="entityType"/> owns rows of an encrypted owned table (its tenant is needed to open them).</summary>
+    public bool IsOwnerOfEncrypted(IEntityType entityType) => _owners.GetOrAdd(entityType, t =>
+        EncryptedColumnCatalog.In(groups).Any(c => c.Owner is { } o && o.OwnerEntity == t.ClrType));
+
+    private readonly ConcurrentDictionary<IEntityType, bool> _owners = new();
 }
 
 /// <summary>Reads and writes mapped members on an instance the way EF does (backing field first), without a change-tracker entry.</summary>

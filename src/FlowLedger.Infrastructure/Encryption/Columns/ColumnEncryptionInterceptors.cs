@@ -1,10 +1,12 @@
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.SharedKernel.Encryption;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Metadata;
 
 namespace FlowLedger.Infrastructure.Encryption.Columns;
 
@@ -89,6 +91,12 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
         }
 
         var swaps = new List<Swap>();
+        if ((_sealed & EncryptedColumnGroups.OwnedText) != EncryptedColumnGroups.None)
+        {
+            context.ChangeTracker.DetectChanges(); // owned rows: the foreign key to the owner is set by fix-up, and an edited note must show as modified
+        }
+
+        Dictionary<(IEntityType, object), Guid>? owners = null;
         foreach (var entry in context.ChangeTracker.Entries().ToList())
         {
             if (entry.State is not (EntityState.Added or EntityState.Modified) || plans.For(entry.Metadata) is not { } plan)
@@ -109,7 +117,9 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
                     continue;
                 }
 
-                var where = plan.ContextOf(entry, column.Column);
+                var where = plan.Owner is { } owner
+                    ? OwnedContext(context, entry, plan, owner, column.Column, ref owners)
+                    : plan.ContextOf(entry, column.Column);
                 plain = Unwrapped(plain, where);
                 property.CurrentValue = cipher.Encrypt(plain, where);
                 swaps.Add(new Swap(entry, column.Property.Name, plain));
@@ -120,6 +130,45 @@ internal sealed class ColumnEncryptionSaveInterceptor(IEnvelopeCipher cipher, En
         {
             _swaps.AddOrUpdate(context, swaps);
         }
+    }
+
+    /// <summary>
+    /// The context of an owned row being saved: the tenant is the tracked owner's (the row is saved through it), else the context's ambient tenant; with neither
+    /// the save fails rather than sealing under a guessed tenant.
+    /// </summary>
+    private static EncryptionContext OwnedContext(DbContext context, EntityEntry entry, EntityEncryptionPlan plan, OwnerPlan owner, string column, ref Dictionary<(IEntityType, object), Guid>? owners)
+    {
+        var fk = entry.Property(owner.ForeignKey.Name).CurrentValue;
+        if (owners is null)
+        {
+            owners = [];
+            foreach (var e in context.ChangeTracker.Entries())
+            {
+                if (e.Metadata == owner.OwnerType)
+                {
+                    if (e.Property(owner.OwnerKey.Name).CurrentValue is { } id && e.Property(owner.OwnerTenant.Name).CurrentValue is { } t)
+                    {
+                        owners[(owner.OwnerType, id)] = EntityEncryptionPlan.TenantOf(t);
+                    }
+                }
+            }
+        }
+
+        Guid tenant;
+        if (fk is not null && owners.TryGetValue((owner.OwnerType, fk), out var tracked))
+        {
+            tenant = tracked;
+        }
+        else if (context is FlowLedgerDbContext { CurrentTenantId: { } ambient })
+        {
+            tenant = ambient;
+        }
+        else
+        {
+            throw new InvalidOperationException($"{plan.Table}.{column} is encrypted but its tenant cannot be determined: the owning {owner.OwnerType.ClrType.Name} is not tracked and the context has no tenant scope.");
+        }
+
+        return plan.ContextOf(tenant, column, plan.Keys.Select(k => EntityEncryptionPlan.KeyValueOf(entry, k)));
     }
 
     /// <summary>Defence in depth: if something copied a stored envelope into the entity (bypassing materialization), save the text it holds, never the envelope sealed a second time.</summary>
@@ -190,11 +239,24 @@ internal sealed class ColumnDecryptionMaterializationInterceptor(IEnvelopeCipher
     /// <summary>Whether a value that is not an envelope is read as legacy plaintext (the backfill window).</summary>
     public bool AllowLegacyPlaintext => allowLegacyPlaintext;
 
+    // Owner id -> tenant of the owners this context materialized: how an owned row (no tenant column) finds its tenant on a context that has no ambient tenant.
+    private readonly ConditionalWeakTable<DbContext, Dictionary<object, Guid>> _ownerTenants = new();
+
     public object InitializedInstance(MaterializationInterceptionData materializationData, object instance)
     {
+        if (plans.IsOwnerOfEncrypted(materializationData.EntityType) && materializationData.Context is not FlowLedgerDbContext { CurrentTenantId: not null })
+        {
+            RememberOwner(materializationData, instance);
+        }
+
         if (plans.For(materializationData.EntityType) is not { } plan)
         {
             return instance;
+        }
+
+        if (plan.Owner is { } owner)
+        {
+            return OpenOwned(materializationData, instance, plan, owner);
         }
 
         foreach (var column in plan.Columns)
@@ -215,6 +277,61 @@ internal sealed class ColumnDecryptionMaterializationInterceptor(IEnvelopeCipher
             }
 
             PropertyAccess.Set(column.Property, instance, cipher.Decrypt(stored, plan.ContextOf(instance, column.Column)));
+        }
+
+        return instance;
+    }
+
+    private static object? ValueOf(MaterializationInterceptionData data, object instance, IProperty property) =>
+        property.IsShadowProperty() ? data.GetPropertyValue(property) : PropertyAccess.Get(property, instance);
+
+    private void RememberOwner(MaterializationInterceptionData data, object instance)
+    {
+        foreach (var column in EncryptedColumnCatalog.In(plans.Groups).Where(c => c.Owner is { } o && o.OwnerEntity == data.EntityType.ClrType).Take(1))
+        {
+            var ownerType = data.EntityType;
+            var key = ownerType.FindPrimaryKey()?.Properties.FirstOrDefault(p => p.GetColumnName() == column.Owner!.OwnerKeyColumn);
+            var tenant = ownerType.FindProperty("TenantId");
+            if (key is null || tenant is null || ValueOf(data, instance, key) is not { } id || ValueOf(data, instance, tenant) is not { } tenantValue)
+            {
+                return;
+            }
+
+            _ownerTenants.GetOrCreateValue(data.Context)[id] = EntityEncryptionPlan.TenantOf(tenantValue);
+        }
+    }
+
+    /// <summary>
+    /// An owned row has no tenant column. Its tenant is the context's ambient tenant (every owned row is reached through an owner that the tenant query
+    /// filter already restricted), else the tenant of the owner this same context materialized. If neither is known (an unscoped context that never loaded
+    /// the owner) and the value is an envelope, the read fails closed instead of guessing.
+    /// </summary>
+    private object OpenOwned(MaterializationInterceptionData data, object instance, EntityEncryptionPlan plan, OwnerPlan owner)
+    {
+        foreach (var column in plan.Columns)
+        {
+            if (PropertyAccess.Get(column.Property, instance) is not string { Length: > 0 } stored || (allowLegacyPlaintext && !cipher.IsEnvelope(stored)))
+            {
+                continue;
+            }
+
+            var ownerKey = data.GetPropertyValue(owner.ForeignKey);
+            Guid tenant;
+            if (data.Context is FlowLedgerDbContext { CurrentTenantId: { } ambient })
+            {
+                tenant = ambient;
+            }
+            else if (ownerKey is not null && _ownerTenants.TryGetValue(data.Context, out var known) && known.TryGetValue(ownerKey, out var seen))
+            {
+                tenant = seen;
+            }
+            else
+            {
+                throw new InvalidOperationException($"{plan.Table}.{column.Column} is encrypted but its tenant cannot be determined: the context has no tenant scope and did not load the owning {owner.OwnerType.ClrType.Name}.");
+            }
+
+            var keys = plan.Keys.Select(k => ValueOf(data, instance, k)).ToList();
+            PropertyAccess.Set(column.Property, instance, cipher.Decrypt(stored, plan.ContextOf(tenant, column.Column, keys)));
         }
 
         return instance;

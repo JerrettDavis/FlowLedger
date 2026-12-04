@@ -2185,8 +2185,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                                 .HasColumnName("as_of");
 
                             b1.Property<string>("Note")
-                                .HasMaxLength(1000)
-                                .HasColumnType("character varying(1000)")
+                                .HasMaxLength(4064)
+                                .HasColumnType("character varying(4064)")
                                 .HasColumnName("note");
 
                             b1.Property<DateTimeOffset>("RecordedAt")
@@ -2482,8 +2482,8 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                                 .HasColumnName("category_id");
 
                             b1.Property<string>("Notes")
-                                .HasMaxLength(2000)
-                                .HasColumnType("character varying(2000)")
+                                .HasMaxLength(8064)
+                                .HasColumnType("character varying(8064)")
                                 .HasColumnName("notes");
 
                             b1.Property<Guid>("transaction_id")

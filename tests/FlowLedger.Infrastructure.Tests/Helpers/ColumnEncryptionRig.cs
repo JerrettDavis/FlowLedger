@@ -19,18 +19,33 @@ internal sealed class ColumnEncryptionRig
     /// <summary>Set to <c>1</c> to also encrypt the transaction text columns (implies <see cref="Env"/>).</summary>
     public const string TextEnv = "FLOWLEDGER_TEST_TRANSACTION_TEXT";
 
-    private static readonly Lazy<ColumnEncryptionRig> Shared = new(() => new ColumnEncryptionRig(allowLegacyPlaintext: true, groups: TextOn ? EncryptedColumnGroups.All : EncryptedColumnGroups.Core));
+    /// <summary>Set <c>1</c> to also encrypt the owned row text (split notes, valuation notes; issue #310). Implies <see cref="Env"/>.</summary>
+    public const string OwnedEnv = "FLOWLEDGER_TEST_OWNED_TEXT";
+
+    private static readonly Lazy<ColumnEncryptionRig> Shared = new(() => new ColumnEncryptionRig(allowLegacyPlaintext: true, groups: (TextOn ? EncryptedColumnGroups.All : EncryptedColumnGroups.Core) | (OwnedOn ? EncryptedColumnGroups.OwnedText : EncryptedColumnGroups.None)));
 
     public ColumnEncryptionRig(bool allowLegacyPlaintext, byte[]? kek = null, EncryptedColumnGroups groups = EncryptedColumnGroups.Core)
     {
         Store = new InMemoryTenantKeyStore();
-        var keys = new TenantKeyManager(new LocalKeyProvider(kek ?? RandomNumberGenerator.GetBytes(32)), Store, new NullDekUnwrapAuditor(), TimeProvider.System, TimeSpan.FromMinutes(5));
-        Cipher = new EnvelopeCipher(keys);
+        Keys = new TenantKeyManager(new LocalKeyProvider(kek ?? RandomNumberGenerator.GetBytes(32)), Store, new NullDekUnwrapAuditor(), TimeProvider.System, TimeSpan.FromMinutes(5));
+        Cipher = new EnvelopeCipher(Keys);
         Groups = groups;
         Interceptors = new ColumnEncryptionInterceptors(Cipher, allowLegacyPlaintext, groups: groups);
     }
 
+    private ColumnEncryptionRig(ColumnEncryptionRig parent, bool allowLegacyPlaintext, EncryptedColumnGroups groups)
+    {
+        (Store, Keys, Cipher, Groups) = (parent.Store, parent.Keys, parent.Cipher, groups);
+        Interceptors = new ColumnEncryptionInterceptors(Cipher, allowLegacyPlaintext, groups: groups);
+    }
+
+    /// <summary>The same keys (cipher, key store) behind a different interceptor set: another legacy tolerance or another set of active groups.</summary>
+    public ColumnEncryptionRig View(bool allowLegacyPlaintext, EncryptedColumnGroups groups) => new(this, allowLegacyPlaintext, groups);
+
     public InMemoryTenantKeyStore Store { get; }
+
+    /// <summary>The key manager under <see cref="Cipher"/> (rotation tests call <c>RotateDek</c>).</summary>
+    public TenantKeyManager Keys { get; }
 
     public EnvelopeCipher Cipher { get; }
 
@@ -38,11 +53,13 @@ internal sealed class ColumnEncryptionRig
 
     public ColumnEncryptionInterceptors Interceptors { get; }
 
+    private static bool OwnedOn => Environment.GetEnvironmentVariable(OwnedEnv) == "1";
+
     private static bool TextOn => Environment.GetEnvironmentVariable(TextEnv) == "1";
 
     /// <summary>The process-wide rig used when <see cref="Env"/> or <see cref="TextEnv"/> is set, or null when the suite runs with the flags off.</summary>
     public static ColumnEncryptionRig? FromEnvironment() =>
-        Environment.GetEnvironmentVariable(Env) == "1" || TextOn ? Shared.Value : null;
+        Environment.GetEnvironmentVariable(Env) == "1" || TextOn || OwnedOn ? Shared.Value : null;
 
     /// <summary>Interceptors over the same cipher (same keys) with the rollback switch: <paramref name="sealWrites"/> false reads envelopes but stores plaintext.</summary>
     public ColumnEncryptionInterceptors InterceptorsWith(bool allowLegacyPlaintext, bool sealWrites, EncryptedColumnGroups? sealGroups = null) => new(Cipher, allowLegacyPlaintext, sealWrites, Groups, sealGroups);

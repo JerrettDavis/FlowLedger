@@ -97,6 +97,8 @@ public sealed class MigrationTests : IAsyncLifetime
             "20261203014441_WidenEncryptedColumns",
             // Issue #296: the same widening for the transaction text columns (description, merchant, notes, suggested name, tags).
             "20261203095749_WidenTransactionTextColumns",
+            // Issue #310: the same widening for the owned row notes (split notes, valuation notes).
+            "20261203204314_WidenOwnedTextColumns",
             // Same again for transactions, recurring flows, categories, budgets and savings goals (#157).
             "20261126224716_RowVersionOnTransactionsFlowsCategoriesBudgetsGoals",
         };

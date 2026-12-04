@@ -282,12 +282,29 @@ dotnet FlowLedger.Api.dll --column-encryption-backfill
 dotnet FlowLedger.Api.dll --column-encryption-verify --require-complete    # exit 0
 ```
 
-**Verify:** `SELECT left(fingerprint,4), count(*) FROM transactions GROUP BY 1` shows only the blind prefixes `b1:` and `b1p:` (any other prefix, including the clear provider-anchored `pid:`, is a clear fingerprint left over: run the backfill again); a raw `description` is an `e1:` envelope; transaction list, sort and text search return the same results as before (search, sort, merchant and tag filters run in memory after decrypt: watch latency for the largest tenant).
+**3c. Owned-row text** (`transaction_splits.notes`, `asset_valuations.note`; issue #310). These rows have no tenant column, so their tenant is the owner's (the transaction's, the asset's). It needs only `ColumnEncryption` (not the blind fingerprint) and is independent of 3b, but run `--migrate` first (the migration `WidenOwnedTextColumns` widens both columns so a sealed value fits). Turn it on after Stage 2 is verified; it is fine to do it before or after 3b.
+
+| Key | Value |
+| --- | --- |
+| `TenantProtection:OwnedTextEncryption` | `true` (every host; the host refuses to start with it on and `ColumnEncryption` off) |
+
+```bash
+dotnet FlowLedger.Api.dll --column-encryption-backfill --dry-run     # lists transaction_splits.notes and asset_valuations.note with the rows found
+dotnet FlowLedger.Api.dll --column-encryption-backfill
+dotnet FlowLedger.Api.dll --column-encryption-verify --require-complete    # exit 0
+```
+
+**Verify:** a raw `SELECT notes FROM transaction_splits` and `SELECT note FROM asset_valuations` show `e1:` envelopes (or NULL); the split editor and the valuation history show the same notes as before. Nothing in the application searches these columns in SQL (the query guard refuses it while the flag is on), so no search or sort behaviour changes. **Known limits:** `merged_transactions.snapshot` embeds a copy of the dropped transaction's split notes, and is sealed only by 3b (`TransactionTextEncryption`); with 3c on and 3b off, those copies stay in clear inside snapshots. A split's note is bound to its transaction (the split's own id is not stable), so swapping notes between two splits of the same transaction by editing the database directly is not detected.
+
+**Rollback (3c only):** `OwnedTextEncryptionWrite=false` (needs `ColumnEncryptionAllowLegacyPlaintext=true`) on every instance; `--column-encryption-decrypt-all --group owned` until exit 0; `--column-encryption-verify --require-decrypted --group owned` exit 0; then `OwnedTextEncryption=false`. The startup guard refuses a host with the flag off while any owned envelope remains.
+
+**Verify (3a/3b):** `SELECT left(fingerprint,4), count(*) FROM transactions GROUP BY 1` shows only the blind prefixes `b1:` and `b1p:` (any other prefix, including the clear provider-anchored `pid:`, is a clear fingerprint left over: run the backfill again); a raw `description` is an `e1:` envelope; transaction list, sort and text search return the same results as before (search, sort, merchant and tag filters run in memory after decrypt: watch latency for the largest tenant).
 
 **Monitoring:** p95 of `GET /api/transactions` with a search or non-date sort (the in-memory path); `/ready` Healthy; an `Error` log `Protection state inconsistent`.
 
 **Rollback (strict reverse order):**
 
+0. **Owned-row text only:** see the 3c rollback above; independent of the text group.
 1. **Text only:** `TransactionTextEncryptionWrite=false` (needs `ColumnEncryptionAllowLegacyPlaintext=true`) on every instance; `--column-encryption-decrypt-all --group text` until exit 0; `--column-encryption-verify --require-decrypted --group text` exit 0; then `TransactionTextEncryption=false`. Core columns stay sealed.
 2. **Fingerprint, one stage only:** `BlindFingerprint=false`, `BlindFingerprintRead=true` is safe at any time. **Never** turn both off while `b1:`/`b1p:` rows exist (the host refuses to start).
 3. **Full fingerprint rollback = restore the pre-Stage-3 dumps** (ledger and directory together, same moment) into fresh databases, start a host with the **same KEK and directory key**, read data, then cut over. A wrong KEK cannot open anything (rehearsed): the escrow copy is what this step needs.
@@ -479,7 +496,7 @@ All three need `TenantEncryption:Enabled` and `TenantProtection:Directory` (othe
 | 0 | keys, backup, drill, duplicate tenant | `backup-now`, pre-flight SQL, `POST /api/data/tenants/{id}/offboard` | restore the snapshot |
 | 1 | directory | `Directory`, `--migrate`, `--directory-populate` | `Directory=false` (before Stage 2 only) |
 | 2 | column encryption | `TenantEncryption`, `ColumnEncryption`, `--column-encryption-backfill/verify` | strict off, `Write=false`, `decrypt-all`, `verify --require-decrypted`, flag off |
-| 3 | fingerprint, text | `BlindFingerprintRead` then `BlindFingerprint`, `--fingerprint-*`, `TransactionTextEncryption` | text first (`--group text`), fingerprint to read stage, or restore pre-3 dumps |
+| 3 | fingerprint, text, owned text | `BlindFingerprintRead` then `BlindFingerprint`, `--fingerprint-*`, `TransactionTextEncryption`, `OwnedTextEncryption` | owned (`--group owned`) and text (`--group text`) first, fingerprint to read stage, or restore pre-3 dumps |
 | 4 | RLS | `RowLevelSecurity`, `flowledger-migrator`, runtime role | runtime role back, rollback SQL, flag off |
 | 5 | sharding (optional) | `Sharding`, `flowledger-shard-<n>`, `--shard-move` | move every tenant back, flag off |
 | 6 | setup wizard | `/setup` | clear values; `Closed`/`Disabled` |

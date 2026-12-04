@@ -73,6 +73,7 @@ public sealed class ShardMoveFixture : IAsyncLifetime
             ["TenantProtection:Sharding"] = "true",
             ["TenantProtection:ShardCacheSeconds"] = "0", // no cached assignment to wait out: the fence is effective on the next lookup
             ["TenantProtection:ColumnEncryption"] = "true",
+            ["TenantProtection:OwnedTextEncryption"] = "true", // issue #310: split notes are sealed too, and their ids are renumbered on a move
             ["TenantProtection:RowLevelSecurity"] = "true",
             ["TenantEncryption:Enabled"] = "true",
             ["TenantEncryption:Kek"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
@@ -263,6 +264,12 @@ public sealed class ShardMoveTests(ShardMoveFixture fx) : IClassFixture<ShardMov
         (await ShardMoveFixture.CountAsync(fx.TwoConnection, $"SELECT count(*) FROM transaction_splits s JOIN transactions t ON t.id = s.transaction_id WHERE t.tenant_id = '{resident}'")).Should().Be(4, "the resident tenant's splits are untouched");
         (await ShardMoveFixture.CountAsync(fx.PrimaryConnection, "SELECT count(*) FROM transaction_splits s WHERE NOT EXISTS (SELECT 1 FROM transactions t WHERE t.id = s.transaction_id)")).Should().Be(0);
         (await ShardMoveFixture.CountAsync(fx.PrimaryConnection, $"SELECT count(*) FROM transaction_splits s JOIN transactions t ON t.id = s.transaction_id WHERE t.tenant_id = '{mover}'")).Should().Be(0, "child rows are purged with their parents");
+
+        // Issue #310: the split notes are envelopes bound to (tenant, table, column, transaction id), not to the renumbered split id, so they still open on the target.
+        (await ShardMoveFixture.CountAsync(fx.TwoConnection, $"SELECT count(*) FROM transaction_splits s JOIN transactions t ON t.id = s.transaction_id WHERE t.tenant_id = '{mover}' AND s.notes LIKE 'e1:%'")).Should().Be(4);
+        await using var ctx = fx.Contexts.ForTenant(mover);
+        var notes = (await ctx.Transactions.AsNoTracking().Include(t => t.Splits).ToListAsync()).SelectMany(t => t.Splits).Select(s => s.Notes).ToList();
+        notes.Should().BeEquivalentTo(["splitmv-a", "splitmv-b", "splitmv-a", "splitmv-b"]);
     }
 
     [DockerFact]
