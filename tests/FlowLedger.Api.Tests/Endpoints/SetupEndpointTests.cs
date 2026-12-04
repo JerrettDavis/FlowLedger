@@ -278,7 +278,8 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
         var keyId = key.GetProperty("keyId").GetString()!;
         var overviewBody = await (await client.GetAsync("/api/setup")).Content.ReadAsStringAsync();
         var wrongId = await client.PostAsJsonAsync("/api/setup/keys/directory-key/confirm-backup", new { keyId = "ffffffff" });
-        var confirmed = await client.PostAsJsonAsync("/api/setup/keys/directory-key/confirm-backup", new { keyId });
+        var tickBoxOnly = await client.PostAsJsonAsync("/api/setup/keys/directory-key/confirm-backup", new { keyId });
+        var confirmed = await client.PostAsJsonAsync("/api/setup/keys/directory-key/confirm-backup", new { keyId, readBack = value });
         var again = await client.PostAsync("/api/setup/keys/directory-key/generate", null);
 
         generated.Headers.CacheControl!.NoStore.Should().BeTrue();
@@ -287,6 +288,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
         overviewBody.Should().NotContain(value);
         overviewBody.Should().Contain(keyId);
         wrongId.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        tickBoxOnly.StatusCode.Should().Be(HttpStatusCode.Conflict, "an unrecoverable key needs the escrow read-back, not a tick-box");
         confirmed.StatusCode.Should().Be(HttpStatusCode.OK);
         again.StatusCode.Should().Be(HttpStatusCode.Conflict, "a confirmed key is never replaced from the wizard");
         factory.Logs.Lines.Should().NotContain(l => l.Contains(value, StringComparison.Ordinal));
