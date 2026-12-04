@@ -1,0 +1,49 @@
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
+@inject IServiceProvider Services
+
+@if (_remaining > 0)
+{
+    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4" role="region" aria-label="Installation setup">
+        <strong>Finish setting up this installation.</strong>
+        @_verified of @_total required setup steps are verified@(_nextTitle is null ? "." : $"; next is {_nextTitle}.")
+        <MudLink Href="setup" Underline="Underline.Always">Open the setup checklist</MudLink>
+    </MudAlert>
+}
+
+@code {
+    [CascadingParameter] private Task<Microsoft.AspNetCore.Components.Authorization.AuthenticationState>? AuthState { get; set; }
+
+    private int _verified;
+    private int _total;
+    private int _remaining;
+    private string? _nextTitle;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // UI gate only: the API refuses /api/setup to everyone but the household owner, and answers null here when the wizard is off.
+        var oidc = Services.GetService(typeof(FlowLedger.Web.Auth.OidcOptions)) as FlowLedger.Web.Auth.OidcOptions;
+        if (oidc is null || !FlowLedger.Web.Auth.HouseholdAccess.IsHousehold(AuthState is null ? null : (await AuthState).User, oidc))
+        {
+            return;
+        }
+
+        try
+        {
+            var overview = await ApiClient.GetSetupAsync();
+            if (overview is null)
+            {
+                return;
+            }
+
+            _verified = overview.VerifiedCount;
+            _total = overview.TotalCount;
+            _remaining = Math.Max(0, _total - _verified);
+            _nextTitle = overview.Steps.FirstOrDefault(s => string.Equals(s.Id, overview.NextStepId, StringComparison.Ordinal))?.Title;
+        }
+        catch (Exception ex) when (ex is FlowLedger.Web.ApiClient.ApiClientException or HttpRequestException or TaskCanceledException)
+        {
+            // The checklist is a prompt, not data the dashboard needs: stay quiet when the API cannot answer.
+            _remaining = 0;
+        }
+    }
+}

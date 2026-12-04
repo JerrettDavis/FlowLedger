@@ -95,6 +95,20 @@ internal interface ITurnstileProbe
     Task<bool> SecretAcceptedAsync(string secret, CancellationToken ct);
 }
 
+/// <summary>Port: one read-only SimpleFIN Bridge call (<c>GET {access-url}/accounts?balances-only=1</c>). The access URL carries the credentials; it must never reach a log, an exception message or a response.</summary>
+internal interface ISimpleFinProbe
+{
+    /// <summary>Throws <see cref="SetupProbeException"/> with an actionable message when the Bridge rejects the access URL or cannot be reached.</summary>
+    Task ProbeAsync(string accessUrl, CancellationToken ct);
+}
+
+/// <summary>Port: one read-only MX call (list users, one record). Basic auth with the client id and API key; nothing is created.</summary>
+internal interface IMxProbe
+{
+    /// <param name="environment">"sandbox" or "production"; picks the MX host.</param>
+    Task ProbeAsync(string environment, string clientId, string apiKey, CancellationToken ct);
+}
+
 internal sealed record DatabaseRoleInfo(string CurrentUser, bool IsSuperuser, bool BypassesRowLevelSecurity);
 
 /// <summary>Port: what role the ledger connection runs as (read-only catalog query).</summary>

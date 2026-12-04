@@ -103,6 +103,8 @@ public static class DependencyInjection
         services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.SmtpSetupVerifier>();
         services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.TurnstileSetupVerifier>();
         services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.StripeSetupVerifier>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.SimpleFinSetupVerifier>();
+        services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.MxSetupVerifier>();
         services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.PresenceSetupVerifier>();
         services.AddScoped<FlowLedger.Application.Features.Setup.ISetupVerifier, FlowLedger.Application.Features.Setup.SocialSetupVerifier>();
     }

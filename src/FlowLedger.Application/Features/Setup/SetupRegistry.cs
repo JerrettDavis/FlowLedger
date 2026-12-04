@@ -12,6 +12,8 @@ internal static class SetupRegistry
     public const string Smtp = "smtp";
     public const string Turnstile = "turnstile";
     public const string Stripe = "stripe";
+    public const string SimpleFin = "simplefin";
+    public const string Mx = "mx";
     public const string GoLive = "go-live";
 
     /// <summary>The <c>Signup:Mode</c> / <c>Billing:Mode</c> pair is stored as ordinary fields of the go-live step.</summary>
@@ -152,7 +154,7 @@ internal static class SetupRegistry
             ]));
 
         steps.Add(new("quiltt", "Quiltt (embedded bank connections)", "Data providers",
-            "Credentials for the Quiltt connector. Presence is checked; the wizard makes no call to Quiltt.",
+            "Credentials for the Quiltt connector. Presence is checked; Quiltt has no read-only credential check (minting a session creates a profile), so the wizard makes no call to it.",
             ["The connector itself is switched on separately (Quiltt:Enabled); the wizard never flips it."],
             [
                 new SetupField("environment", "Environment", SetupFieldKind.Choice, "Quiltt:Environment", SetupApply.Environment, Choices: ["sandbox", "production"]),
@@ -167,16 +169,16 @@ internal static class SetupRegistry
             Optional: true));
 
         steps.Add(new("simplefin", "SimpleFIN Bridge", "Data providers",
-            "The access URL SimpleFIN Bridge gives you after you claim a setup token. Presence is checked; the wizard makes no call to SimpleFIN.",
+            "The access URL SimpleFIN Bridge gives you after you claim a setup token. Verification makes one read-only balances call to the Bridge.",
             ["The access URL contains credentials. Treat it like a password."],
             [new SetupField("access-url", "Access URL", SetupFieldKind.Secret, "SimpleFin:AccessUrl", SetupApply.Environment)],
             [new SetupLink("SimpleFIN Bridge", "https://bridge.simplefin.org/simplefin/create")],
             [],
-            "presence",
+            SimpleFin,
             Optional: true));
 
         steps.Add(new("mx", "MX bank data", "Data providers",
-            "Credentials for the MX connector. Presence is checked; the wizard makes no call to MX.",
+            "Credentials for the MX connector. Verification makes one read-only call to MX (list one user); nothing is created.",
             ["Use sandbox credentials until the data-environment marker says production."],
             [
                 new SetupField("environment", "Environment", SetupFieldKind.Choice, "Mx:Environment", SetupApply.Environment, Choices: ["sandbox", "production"]),
@@ -186,7 +188,7 @@ internal static class SetupRegistry
             ],
             [new SetupLink("MX dashboard", "https://dashboard.mx.com/")],
             [],
-            "presence",
+            Mx,
             Displays: ctx => [new SetupDisplay("Webhook URL", (ctx.PublicBaseUrl ?? "https://<your public address>") + "/api/integrations/mx/webhooks")],
             Optional: true));
 
