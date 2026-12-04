@@ -40,7 +40,7 @@ then sharding is independent. The per-stage sections give the exact sequence.
 
 ## Operator-only actions (nothing below can be done by the application or by CI)
 
-- [ ] **Key escrow.** Two independent, offline-recoverable copies of the KEK and of `TenantProtection:DirectoryKey` (and `Secrets:EncryptionKey`, `Api:TenantSigningKey`, `DataAdmin:Key`), kept somewhere that survives the loss of the host **and** of the backup repository. Rehearse a restore with them (Stage 0).
+- [ ] **Key escrow** (see [key-management.md](key-management.md) for escrow, rotation, the DEK cache window and recovery). Two independent, offline-recoverable copies of the KEK and of `TenantProtection:DirectoryKey` (and `Secrets:EncryptionKey`, `Api:TenantSigningKey`, `DataAdmin:Key`), kept somewhere that survives the loss of the host **and** of the backup repository. Rehearse a restore with them (Stage 0).
 - [ ] **Production migrations and backfills.** Every `--migrate`, `--directory-populate`, `--column-encryption-*`, `--fingerprint-*`, `--shard-move`, `--key-rotate-*`, `--tenant-crypto-shred` below, and every flag flip, is run by you against production. No automation runs them.
 - [ ] **Postgres roles.** Create the runtime role (`NOBYPASSRLS`, DML only), the migrator role, the directory role, and (sharding) a database and role per shard.
 - [ ] **The duplicate-tenant decision (ADR 0014).** You decide which tenant is the real household. Nobody else can.
