@@ -344,7 +344,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE <migrator> IN SCHEMA public GRANT USAGE, SELEC
 **Rollback:**
 
 1. Point `ConnectionStrings:flowledger` back at a role that may see all rows (the migrator), restart.
-2. Run the rollback SQL as the table owner (the same file the rehearsal ran, [`scripts/rehearsal/rls-rollback.sql`](../../scripts/rehearsal/rls-rollback.sql); `RowLevelSecuritySql.GenerateRollback` in the code is equivalent but has no command line):
+2. Run the checked-in rollback artifact as the table owner (the migration role): [`src/FlowLedger.Infrastructure/Persistence/Rls/tenant-rls.rollback.generated.sql`](../../src/FlowLedger.Infrastructure/Persistence/Rls/tenant-rls.rollback.generated.sql), e.g. `psql "$MIGRATOR_CONNECTION" -v ON_ERROR_STOP=1 -f tenant-rls.rollback.generated.sql`. It is generated from the EF model by `RowLevelSecuritySql.GenerateRollback` (a test fails the build if it drifts) and is idempotent. The equivalent catalog-driven block below ([`scripts/rehearsal/rls-rollback.sql`](../../scripts/rehearsal/rls-rollback.sql), what the rehearsal ran) also works and needs no checkout:
 
    ```sql
    DO $$

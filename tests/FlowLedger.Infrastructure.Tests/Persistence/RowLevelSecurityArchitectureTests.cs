@@ -21,7 +21,7 @@ public sealed class RowLevelSecurityArchitectureTests
             new NoOpDomainEventDispatcher(),
             TestTenantContext.New());
 
-    private static string ArtifactPath()
+    private static string ArtifactPath(string fileName = "tenant-rls.generated.sql")
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "FlowLedger.slnx")))
@@ -30,7 +30,7 @@ public sealed class RowLevelSecurityArchitectureTests
         }
 
         dir.Should().NotBeNull();
-        return Path.Combine(dir!.FullName, "src", "FlowLedger.Infrastructure", "Persistence", "Rls", "tenant-rls.generated.sql");
+        return Path.Combine(dir!.FullName, "src", "FlowLedger.Infrastructure", "Persistence", "Rls", fileName);
     }
 
     [Fact]
@@ -48,6 +48,24 @@ public sealed class RowLevelSecurityArchitectureTests
         File.Exists(ArtifactPath()).Should().BeTrue("the generated RLS artifact must be checked in");
         File.ReadAllText(ArtifactPath()).Should().Be(generated,
             "the model changed: regenerate with FLOWLEDGER_REGENERATE_RLS=1 (see the header of tenant-rls.generated.sql)");
+        generated.Should().NotContain("\r", "generated SQL uses LF endings so the CI format check passes");
+    }
+
+    [Fact]
+    public void Checked_in_rollback_artifact_is_exactly_what_the_generator_emits_from_the_model()
+    {
+        using var ctx = Context();
+        var generated = RowLevelSecuritySql.GenerateRollback(ctx.Model);
+        var path = ArtifactPath("tenant-rls.rollback.generated.sql");
+
+        if (Environment.GetEnvironmentVariable("FLOWLEDGER_REGENERATE_RLS") == "1")
+        {
+            File.WriteAllText(path, generated);
+        }
+
+        File.Exists(path).Should().BeTrue("the generated RLS rollback artifact must be checked in so operators can run it without writing SQL");
+        File.ReadAllText(path).Should().Be(generated,
+            "the model changed: regenerate with FLOWLEDGER_REGENERATE_RLS=1 (see the header of tenant-rls.rollback.generated.sql)");
         generated.Should().NotContain("\r", "generated SQL uses LF endings so the CI format check passes");
     }
 
