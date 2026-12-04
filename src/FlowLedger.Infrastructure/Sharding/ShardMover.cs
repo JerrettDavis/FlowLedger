@@ -45,7 +45,7 @@ internal sealed partial class ShardMover(
 {
     public static readonly TimeSpan MaxFenceWait = TimeSpan.FromMinutes(10);
 
-    private static readonly string[] NeverCopy = ["__EFMigrationsHistory"];
+    internal static readonly string[] NeverCopy = ["__EFMigrationsHistory"];
 
     public async Task<ShardMoveReport> MoveAsync(Guid tenantRefOrLedgerId, string target, bool dryRun, TimeSpan? fenceWait, ShardMoveHooks? hooks, CancellationToken ct)
     {
@@ -170,7 +170,12 @@ internal sealed partial class ShardMover(
         var record = await db.Set<DirectoryTenantRecord>().AsNoTracking().FirstOrDefaultAsync(t => t.TenantRef == given, ct)
             ?? await db.Set<DirectoryTenantRecord>().AsNoTracking().FirstOrDefaultAsync(t => t.LegacyTenantId == given, ct)
             ?? throw new ShardMoveRefusedException($"No tenant {given:D} in the directory.");
-        return (record.TenantRef, record.LegacyTenantId ?? deriver.Derive(record.TenantRef));
+        if (LedgerIdentity.InFlight(record))
+        {
+            throw new ShardMoveRefusedException("A ledger id re-key (or its rollback) is in flight for this tenant (issue #315); finish it before moving the tenant.");
+        }
+
+        return (record.TenantRef, LedgerIdentity.Current(record, deriver));
     }
 
     private async Task<MoveState> ReadStateAsync(Guid tenantRef, CancellationToken ct)
@@ -180,6 +185,11 @@ internal sealed partial class ShardMover(
         if (!TenantMovingException.IsMarker(name))
         {
             return new MoveState(name, false, null, null);
+        }
+
+        if (name.StartsWith(TenantMovingException.RekeyPrefix, StringComparison.Ordinal))
+        {
+            throw new ShardMoveRefusedException("A ledger id re-key (or its rollback) is in flight for this tenant (issue #315); finish it before moving the tenant.");
         }
 
         var parts = name.Split(':');

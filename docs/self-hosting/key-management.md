@@ -90,7 +90,7 @@ There is no command that rotates `TenantProtection:DirectoryKey`, and **you must
 ledger tenant id, so every row's `tenant_id`, every DEK lookup and every encryption context (the additional data of every encrypted value contains the
 tenant id) would stop matching. A re-key is a **migration**, not a config change: it would rewrite the ledger ids on every shard and decrypt and
 re-encrypt the catalog columns in the same transaction as the id rewrite ([P4 addendum](../adr/0023-p4-column-encryption-addendum.md), AAD constraints).
-The directory records each tenant's `legacy_tenant_id` so that mapping is possible, but the tool to do it is not written. Until it is:
+The directory records each tenant's `legacy_tenant_id` so that mapping is possible. `--tenant-rekey` ([P7 addendum](../adr/0023-p7-ledger-rekey-addendum.md), flag-off) moves a tenant from its legacy id to the id derived with the **current** key and back; it does not rotate the directory key itself (derived to derived), which is still not supported. Until it is:
 
 * Protect the directory key as strongly as the KEK, and escrow it the same way.
 * If it is exposed (not lost), the attacker still needs the directory database to link anything, and the KEK to read anything. Tighten access to the

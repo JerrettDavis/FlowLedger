@@ -150,10 +150,15 @@ public sealed class TenantScopeGuardTests
         ["SetupProbes.cs"] = "setup wizard (#297): reads the ledger connection's own role from pg_roles (catalog, no tenant data)",
     };
 
-    /// <summary>Literal fragments that are not complete statements: (file, text in the literal, reason).</summary>
+    /// <summary>Specific literal fragments or statements with tenant-derived selection: (file, text in the literal, reason).</summary>
     private static readonly (string File, string Contains, string Why)[] FragmentAllowlist =
     [
         ("EfUserDirectory.cs", "INSERT INTO tenants", "registers a tenant in the registry (#169), which is keyed by id"),
+        ("TenantRekeyer.Checks.cs", "FROM ({plan.Select(table, list)}) q", "ADR 0023 P7: the shard plan selects the tenant, including owned rows through their parent"),
+        ("TenantRekeyer.Data.cs", "SELECT count(*) FROM {c.FromSql} WHERE {c.TenantSql} = @t", "ADR 0023 P7: the column catalog supplies the owning tenant column"),
+        ("TenantRekeyer.Data.cs", "SELECT {c.KeySql}, {c.ColumnSql}, {pk} FROM {c.FromSql} WHERE {c.TenantSql} = @t", "ADR 0023 P7: the column catalog supplies the owning tenant column"),
+        ("TenantRekeyer.Data.cs", "SELECT count(*) FROM {ShardMover.Q(table)} WHERE {col} = @t", "ADR 0023 P7: host rows are keyed by tenant_id or the registry id"),
+        ("TenantRekeyer.Data.cs", "SELECT count(*) FROM tenants WHERE id = @to", "ADR 0023 P7: checks the target tenant registry id"),
     ];
 
     private static string InfrastructureRoot()
