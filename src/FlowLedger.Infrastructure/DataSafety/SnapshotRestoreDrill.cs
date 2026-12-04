@@ -39,7 +39,8 @@ internal static class SnapshotRestoreDrill
         string scratchDatabase = "flowledger_drill",
         bool keep = false,
         CancellationToken ct = default,
-        string? rawArchiveDir = null)
+        string? rawArchiveDir = null,
+        string? drillConnectionString = null)
     {
         var problems = new List<string>();
         var live = new NpgsqlConnectionStringBuilder(liveConnectionString);
@@ -57,8 +58,11 @@ internal static class SnapshotRestoreDrill
         var manifest = JsonSerializer.Deserialize<SnapshotManifest>(
             await File.ReadAllTextAsync(Path.Combine(snapshotDir, DatabaseSnapshotService.ManifestFileName), ct))!;
 
-        var admin = new NpgsqlConnectionStringBuilder(liveConnectionString) { Database = "postgres", Pooling = false };
-        var scratch = new NpgsqlConnectionStringBuilder(liveConnectionString) { Database = scratchDatabase, Pooling = false };
+        // #320: the scratch database is created, loaded and dropped with the optional privileged drill role (CREATEDB + SET session_replication_role),
+        // so the NOBYPASSRLS runtime role never needs those rights. Live counts below still use the live (runtime) connection.
+        var drillConnection = DrillConnection(liveConnectionString, drillConnectionString);
+        var admin = new NpgsqlConnectionStringBuilder(drillConnection) { Database = "postgres", Pooling = false };
+        var scratch = new NpgsqlConnectionStringBuilder(drillConnection) { Database = scratchDatabase, Pooling = false };
 
         await using (var conn = new NpgsqlConnection(admin.ConnectionString))
         {
@@ -113,7 +117,7 @@ internal static class SnapshotRestoreDrill
     /// the manifest. Same safeguards as <see cref="RunAsync"/>: the live database is never touched and the scratch name must differ from it.
     /// </summary>
     public static async Task<RestoreDrillResult> RunDirectoryAsync(
-        string liveConnectionString, string snapshotDir, string scratchDatabase, CancellationToken ct = default)
+        string liveConnectionString, string snapshotDir, string scratchDatabase, CancellationToken ct = default, string? drillConnectionString = null)
     {
         var problems = new List<string>();
         var live = new NpgsqlConnectionStringBuilder(liveConnectionString);
@@ -130,8 +134,9 @@ internal static class SnapshotRestoreDrill
 
         var manifest = JsonSerializer.Deserialize<SnapshotManifest>(
             await File.ReadAllTextAsync(Path.Combine(snapshotDir, DatabaseSnapshotService.ManifestFileName), ct))!;
-        var admin = new NpgsqlConnectionStringBuilder(liveConnectionString) { Database = "postgres", Pooling = false };
-        var scratch = new NpgsqlConnectionStringBuilder(liveConnectionString) { Database = scratchDatabase, Pooling = false };
+        var drillConnection = DrillConnection(liveConnectionString, drillConnectionString);
+        var admin = new NpgsqlConnectionStringBuilder(drillConnection) { Database = "postgres", Pooling = false };
+        var scratch = new NpgsqlConnectionStringBuilder(drillConnection) { Database = scratchDatabase, Pooling = false };
 
         await using (var conn = new NpgsqlConnection(admin.ConnectionString))
         {
@@ -180,6 +185,10 @@ internal static class SnapshotRestoreDrill
 
         return new RestoreDrillResult(problems.Count == 0, scratchDatabase, false, results, problems);
     }
+
+    /// <summary>The connection that creates, loads and drops the scratch database: the dedicated drill role when one is configured, else the live connection (the pre-#320 behaviour).</summary>
+    internal static string DrillConnection(string liveConnectionString, string? drillConnectionString) =>
+        string.IsNullOrWhiteSpace(drillConnectionString) ? liveConnectionString : drillConnectionString;
 
     /// <summary>Adds the live row count of each drilled table. A failure to read live counts never fails the drill.</summary>
     private static async Task<List<DrillTableResult>> AddLiveCountsAsync(string liveConnectionString, List<DrillTableResult> results, CancellationToken ct)

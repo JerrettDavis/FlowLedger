@@ -344,6 +344,7 @@ foreach (var entry in builder.Configuration.GetSection("FlowLedger:ConnectionStr
     var name = entry.Key;
     var ledgerSide = name is "flowledger" or "directory"
         || name.StartsWith("flowledger-migrator", StringComparison.OrdinalIgnoreCase)
+        || name.StartsWith("flowledger-drill", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("flowledger-shard-", StringComparison.OrdinalIgnoreCase);
     if (ledgerSide)
     {

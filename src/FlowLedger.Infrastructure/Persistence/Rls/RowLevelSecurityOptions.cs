@@ -14,5 +14,19 @@ internal static class RowLevelSecurityOptions
     /// </summary>
     public const string MigratorConnectionName = "flowledger-migrator";
 
+    /// <summary>
+    /// <c>ConnectionStrings:flowledger-drill</c> (#320): optional separate role for the restore drill, which must create and drop a scratch database
+    /// (CREATEDB) and <c>SET session_replication_role</c> (superuser, or <c>GRANT SET ON PARAMETER</c> on PG15+). Unset falls back to the runtime role.
+    /// </summary>
+    public const string DrillConnectionName = "flowledger-drill";
+
+    /// <summary><c>ConnectionStrings:flowledger-drill-shard-&lt;name&gt;</c>: the same, for one non-primary ledger shard.</summary>
+    public const string DrillShardPrefix = "flowledger-drill-shard-";
+
+    public static IReadOnlyDictionary<string, string> ShardDrillConnections(IConfiguration configuration) =>
+        configuration.GetSection("ConnectionStrings").GetChildren()
+            .Where(c => c.Key.StartsWith(DrillShardPrefix, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(c.Value))
+            .ToDictionary(c => c.Key[DrillShardPrefix.Length..], c => c.Value!, StringComparer.OrdinalIgnoreCase);
+
     public static bool IsEnabled(IConfiguration configuration) => configuration.GetValue(FlagKey, false);
 }

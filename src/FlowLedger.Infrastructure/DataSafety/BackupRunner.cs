@@ -185,7 +185,7 @@ public sealed partial class BackupRunner
 
             if (_settings.DrillAfterBackup)
             {
-                var drill = await SnapshotRestoreDrill.RunAsync(_connectionString, snapDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], keep: false, ct: ct, rawArchiveDir: _settings.ObjectsDir);
+                var drill = await SnapshotRestoreDrill.RunAsync(_connectionString, snapDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], keep: false, ct: ct, rawArchiveDir: _settings.ObjectsDir, drillConnectionString: DrillConnection);
                 drillOk = drill.Ok;
                 drillSummary = new RestoreDrillSummary(drill.Tables, drill.RawArchiveChecked, drill.RawObjectsVerified, drill.RawObjectsSealed, drill.Problems);
                 if (!drill.Ok)
@@ -203,7 +203,7 @@ public sealed partial class BackupRunner
                 rows += shardManifest.Tables.Sum(t => t.Rows);
                 if (_settings.DrillAfterBackup)
                 {
-                    var shardDrill = await SnapshotRestoreDrill.RunAsync(shard.ConnectionString, shardDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], keep: false, ct: ct);
+                    var shardDrill = await SnapshotRestoreDrill.RunAsync(shard.ConnectionString, shardDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], keep: false, ct: ct, drillConnectionString: ShardDrillConnections.GetValueOrDefault(shard.Name));
                     drillOk = (drillOk ?? true) && shardDrill.Ok;
                     if (!shardDrill.Ok)
                     {
@@ -227,7 +227,7 @@ public sealed partial class BackupRunner
                 rows += directoryManifest.Tables.Sum(t => t.Rows);
                 if (_settings.DrillAfterBackup)
                 {
-                    var directoryDrill = await SnapshotRestoreDrill.RunDirectoryAsync(directoryConnection, directoryDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], ct);
+                    var directoryDrill = await SnapshotRestoreDrill.RunDirectoryAsync(directoryConnection, directoryDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], ct, DrillConnection);
                     drillOk = (drillOk ?? true) && directoryDrill.Ok;
                     if (!directoryDrill.Ok)
                     {
