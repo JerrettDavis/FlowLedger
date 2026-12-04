@@ -116,6 +116,38 @@ public sealed class SetupProvisionOutcomeDto
     public SetupVerifyOutcomeDto? Verification { get; init; }
 }
 
+public sealed class SetupTestEmailOutcomeDto
+{
+    public bool Ok { get; init; }
+    public string Message { get; init; } = "";
+}
+
+public sealed class SetupDnsCheckDto
+{
+    public string Name { get; init; } = "";
+    public string Status { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public string? Found { get; init; }
+}
+
+public sealed class SetupDnsRecordDto
+{
+    public string Type { get; init; } = "";
+    public string Host { get; init; } = "";
+    public string Fqdn { get; init; } = "";
+    public string Value { get; init; } = "";
+    public string Purpose { get; init; } = "";
+}
+
+public sealed class SetupDnsReportDto
+{
+    public string Domain { get; init; } = "";
+    public string? Provider { get; init; }
+    public string Summary { get; init; } = "";
+    public IReadOnlyList<SetupDnsCheckDto> Checks { get; init; } = [];
+    public IReadOnlyList<SetupDnsRecordDto> Records { get; init; } = [];
+}
+
 /// <summary>A generated key, returned exactly once by the API. Hold it only as long as the operator needs to save it.</summary>
 public sealed class SetupGeneratedKeyDto
 {

@@ -20,6 +20,12 @@ internal static class SetupRegistration
         services.AddSingleton<ISetupHost, SetupHost>();
         services.AddSingleton<IDatabaseProbe>(sp => new DatabaseRoleProbe(sp.GetRequiredService<HostDb>()));
         services.AddSingleton<ISmtpProbe, SmtpProbe>();
+        services.AddSingleton<ISmtpTestSender, SmtpTestSender>();
+        services.AddHttpClient<IDnsTxtResolver, DohTxtResolver>(client =>
+        {
+            client.BaseAddress = new Uri(configuration["Setup:Dns:DohUrl"] ?? "https://cloudflare-dns.com/dns-query");
+            client.Timeout = TimeSpan.FromSeconds(10);
+        });
         services.AddHttpClient<IStripeReadClient, StripeReadClient>(client =>
         {
             client.BaseAddress = new Uri(configuration["Setup:Stripe:BaseUrl"] ?? "https://api.stripe.com/");

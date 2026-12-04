@@ -205,6 +205,9 @@ sealed class FlowLedger.Web.ApiClient.RestCallDto
 sealed class FlowLedger.Web.ApiClient.RestoreDrillDto
 sealed class FlowLedger.Web.ApiClient.SetAccountConnectorRequest
 sealed class FlowLedger.Web.ApiClient.SetupDisplayDto
+sealed class FlowLedger.Web.ApiClient.SetupDnsCheckDto
+sealed class FlowLedger.Web.ApiClient.SetupDnsRecordDto
+sealed class FlowLedger.Web.ApiClient.SetupDnsReportDto
 sealed class FlowLedger.Web.ApiClient.SetupFieldDto
 sealed class FlowLedger.Web.ApiClient.SetupGateDto
 sealed class FlowLedger.Web.ApiClient.SetupGeneratedKeyDto
@@ -215,6 +218,7 @@ sealed class FlowLedger.Web.ApiClient.SetupOverviewDto
 sealed class FlowLedger.Web.ApiClient.SetupProvisionActionDto
 sealed class FlowLedger.Web.ApiClient.SetupProvisionOutcomeDto
 sealed class FlowLedger.Web.ApiClient.SetupStepDto
+sealed class FlowLedger.Web.ApiClient.SetupTestEmailOutcomeDto
 sealed class FlowLedger.Web.ApiClient.SetupVerifyOutcomeDto
 sealed class FlowLedger.Web.ApiClient.SoapInvokeDto
 sealed class FlowLedger.Web.ApiClient.SoapOperationsDto

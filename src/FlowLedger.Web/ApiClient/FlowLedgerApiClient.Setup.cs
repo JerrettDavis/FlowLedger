@@ -28,6 +28,14 @@ public sealed partial class FlowLedgerApiClient
     public Task<SetupProvisionOutcomeDto> ProvisionSetupStripeAsync(bool dryRun, bool replaceWebhook, CancellationToken ct = default) =>
         SetupCallAsync<SetupProvisionOutcomeDto>("provision Stripe", HttpMethod.Post, "/api/setup/stripe/provision", new { dryRun, replaceWebhook }, ct);
 
+    /// <summary>Sends one real test message through the saved SMTP settings to <paramref name="to"/>.</summary>
+    public Task<SetupTestEmailOutcomeDto> SendSetupTestEmailAsync(string to, CancellationToken ct = default) =>
+        SetupCallAsync<SetupTestEmailOutcomeDto>("send the test email", HttpMethod.Post, "/api/setup/smtp/test-send", new { to }, ct);
+
+    /// <summary>Checks the From domain's SPF, DKIM and DMARC records and returns the records to add.</summary>
+    public Task<SetupDnsReportDto> CheckSetupEmailDnsAsync(string? dkimSelector, CancellationToken ct = default) =>
+        SetupCallAsync<SetupDnsReportDto>("check the email DNS records", HttpMethod.Post, "/api/setup/smtp/dns-check", new { dkimSelector }, ct);
+
     /// <summary>Generates a key. The value in the result is the only time it is ever shown.</summary>
     public Task<SetupGeneratedKeyDto> GenerateSetupKeyAsync(string purpose, CancellationToken ct = default) =>
         SetupCallAsync<SetupGeneratedKeyDto>("generate the key", HttpMethod.Post, $"/api/setup/keys/{Uri.EscapeDataString(purpose)}/generate", null, ct);

@@ -198,6 +198,11 @@ else
             @ProvisionPanel(step)
         }
 
+        @if (step.Id == "smtp")
+        {
+            @EmailPanel(step)
+        }
+
         @if (step.Fields.Any(f => f.Applies == "environment"))
         {
             @EnvironmentBlock(step)
@@ -222,6 +227,44 @@ else
             <MudText Typo="Typo.body2" Class="mt-1">Test-mode keys work as they are. To use live keys, confirm that you mean to take real money.</MudText>
             <MudTextField T="string" Label="Type USE LIVE KEYS to confirm" @bind-Value="_livePhrase" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" autocomplete="off" />
             <MudButton Variant="Variant.Outlined" Color="Color.Error" Class="mt-2" Disabled="@(_busy || _livePhrase != "USE LIVE KEYS")" OnClick="ConfirmLiveAsync">Allow live keys</MudButton>
+        }
+    };
+
+    private RenderFragment EmailPanel(FlowLedger.Web.ApiClient.SetupStepDto step) => __builder =>
+    {
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3">Send a test email</MudText>
+        <MudText Typo="Typo.body2" Class="mt-1">Save the settings first. This sends one real message through them to the address you enter. Verify above sends nothing.</MudText>
+        <MudTextField T="string" Label="Send the test to" @bind-Value="_testEmailTo" InputType="InputType.Email" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" autocomplete="email" />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mt-2" Disabled="@(_busy || string.IsNullOrWhiteSpace(_testEmailTo))" OnClick="SendTestEmailAsync">Send test email</MudButton>
+        @if (_testEmailResult is { } sent)
+        {
+            <MudAlert Severity="@(sent.Ok ? Severity.Success : Severity.Error)" Class="mt-3" aria-live="polite">@sent.Message</MudAlert>
+        }
+
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.subtitle2" HtmlTag="h3">Check SPF, DKIM and DMARC</MudText>
+        <MudText Typo="Typo.body2" Class="mt-1">
+            Checks the DNS records of the From address's domain (through a public DNS-over-HTTPS resolver) and shows the records to add at your DNS host.
+            DKIM keys come from your email provider: once you have added theirs, enter its selector (the first part of the record host, before <code>._domainkey</code>).
+        </MudText>
+        <MudTextField T="string" Label="DKIM selector (optional)" @bind-Value="_dkimSelector" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" autocomplete="off" spellcheck="false" />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mt-2" Disabled="@_busy" OnClick="CheckEmailDnsAsync">Check DNS</MudButton>
+        @if (_dnsReport is { } dns)
+        {
+            <MudAlert Severity="@(dns.Checks.Any(c => c.Status == "fail") ? Severity.Warning : Severity.Success)" Class="mt-3" aria-live="polite">@dns.Summary</MudAlert>
+            <ul class="mt-2">
+                @foreach (var c in dns.Checks)
+                {
+                    <li><strong>@c.Name</strong> (@c.Status): @c.Detail</li>
+                }
+            </ul>
+            @foreach (var r in dns.Records)
+            {
+                <MudTextField T="string" Label="@($"{r.Type} record at {r.Fqdn}")" Value="@r.Value" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="fl-mono mt-2"
+                              HelperText="@r.Purpose" Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy" OnAdornmentClick="@(() => CopyAsync(r.Value))"
+                              AdornmentAriaLabel="@($"Copy the {r.Type} record value for {r.Fqdn}")" />
+            }
         }
     };
 
@@ -373,6 +416,10 @@ else
     private ResultNote? _result;
     private FlowLedger.Web.ApiClient.SetupProvisionOutcomeDto? _provision;
     private bool _replaceWebhook;
+    private string? _testEmailTo;
+    private string? _dkimSelector;
+    private FlowLedger.Web.ApiClient.SetupTestEmailOutcomeDto? _testEmailResult;
+    private FlowLedger.Web.ApiClient.SetupDnsReportDto? _dnsReport;
     private string? _selectedId;
     private string? _signupMode;
     private string? _billingMode;
@@ -546,6 +593,16 @@ else
             await RefreshGatesAsync();
         });
     }
+
+    private async Task SendTestEmailAsync() => await RunAsync(async () =>
+    {
+        _testEmailResult = await ApiClient.SendSetupTestEmailAsync(_testEmailTo ?? string.Empty);
+    });
+
+    private async Task CheckEmailDnsAsync() => await RunAsync(async () =>
+    {
+        _dnsReport = await ApiClient.CheckSetupEmailDnsAsync(string.IsNullOrWhiteSpace(_dkimSelector) ? null : _dkimSelector.Trim());
+    });
 
     private async Task ProvisionAsync(bool dryRun) => await RunAsync(async () =>
     {
