@@ -117,6 +117,9 @@ public static partial class DependencyInjection
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Backup"),
             sp.GetRequiredService<BackupFailureNotifier>())
         {
+            DrillConnection = configuration.GetConnectionString(FlowLedger.Infrastructure.Persistence.Rls.RowLevelSecurityOptions.DrillConnectionName),
+            DirectoryDrillConnection = configuration.GetConnectionString(FlowLedger.Infrastructure.Persistence.Rls.RowLevelSecurityOptions.DirectoryDrillConnectionName),
+            ShardDrillConnections = FlowLedger.Infrastructure.Persistence.Rls.RowLevelSecurityOptions.ShardDrillConnections(configuration),
             DirectoryConnection = sp.GetService<FlowLedger.Infrastructure.TenantDirectory.TenantDirectorySettings>() is { Enabled: true } directory ? directory.DirectoryConnection : null,
             ExtraShards = [.. sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>().All.Where(s => s.Name != FlowLedger.Infrastructure.Sharding.LedgerShards.Primary)],
         });

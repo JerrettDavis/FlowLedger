@@ -345,7 +345,12 @@ foreach (var entry in builder.Configuration.GetSection("FlowLedger:ConnectionStr
     var ledgerSide = name is "flowledger" or "directory"
         || name.StartsWith("flowledger-migrator", StringComparison.OrdinalIgnoreCase)
         || name.StartsWith("flowledger-shard-", StringComparison.OrdinalIgnoreCase);
-    if (ledgerSide)
+    if (name.StartsWith("flowledger-drill", StringComparison.OrdinalIgnoreCase))
+    {
+        // The privileged restore-drill roles (CREATEDB, SET session_replication_role) go to the worker only: the scheduled backup is theirs, the api never holds them.
+        worker.WithEnvironment($"ConnectionStrings__{name}", entry.Value);
+    }
+    else if (ledgerSide)
     {
         api.WithEnvironment($"ConnectionStrings__{name}", entry.Value);
         worker.WithEnvironment($"ConnectionStrings__{name}", entry.Value);

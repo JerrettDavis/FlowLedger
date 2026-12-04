@@ -3,6 +3,7 @@ using FlowLedger.Domain.ValueObjects;
 using FlowLedger.Infrastructure.DataSafety;
 using FlowLedger.Infrastructure.Tests.Helpers;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace FlowLedger.Infrastructure.Tests.Persistence;
@@ -131,5 +132,51 @@ public sealed class BackupRunnerTests : IAsyncLifetime
         var drill = await SnapshotRestoreDrill.RunAsync(_fixture.ConnectionString, dir, "flowledger_drill_test");
 
         drill.Ok.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Drill_connection_falls_back_to_the_live_connection_when_unset()
+    {
+        SnapshotRestoreDrill.DrillConnection("Host=live", null).Should().Be("Host=live");
+        SnapshotRestoreDrill.DrillConnection("Host=live", "  ").Should().Be("Host=live");
+        SnapshotRestoreDrill.DrillConnection("Host=live;Port=5432", "Host=live;Port=5432;Username=drill").Should().Be("Host=live;Port=5432;Username=drill");
+    }
+
+    [Theory]
+    [InlineData("Host=live;Port=5432", "Host=other;Port=5432")]
+    [InlineData("Host=live;Port=5432", "Host=live;Port=5433")]
+    public void Drill_connection_on_a_different_server_is_refused(string live, string drill)
+    {
+        var act = () => SnapshotRestoreDrill.DrillConnection(live, drill);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*same PostgreSQL server*");
+    }
+
+    [Fact]
+    public void Shard_drill_connections_are_read_by_shard_name()
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:flowledger-drill"] = "Host=drill",
+            ["ConnectionStrings:flowledger-drill-shard-two"] = "Host=drill2",
+            ["ConnectionStrings:flowledger-drill-directory"] = "Host=drilldir",
+            ["ConnectionStrings:flowledger-shard-two"] = "Host=shard2",
+        }).Build();
+
+        var shards = FlowLedger.Infrastructure.Persistence.Rls.RowLevelSecurityOptions.ShardDrillConnections(config);
+
+        shards.Should().ContainSingle().Which.Should().Be(new KeyValuePair<string, string>("two", "Host=drill2"));
+    }
+
+    [DockerFact]
+    public async Task Drill_creates_and_loads_the_scratch_database_with_the_drill_connection_not_the_live_one()
+    {
+        var (dir, _) = await new DatabaseSnapshotService(_fixture.ConnectionString).CreateAsync(_root, "drill-test");
+        var unusableLive = new Npgsql.NpgsqlConnectionStringBuilder(_fixture.ConnectionString) { Username = "no_such_role", Password = "x" }.ConnectionString;
+
+        var drill = await SnapshotRestoreDrill.RunAsync(unusableLive, dir, "flowledger_drill_320", drillConnectionString: _fixture.ConnectionString);
+
+        drill.Ok.Should().BeTrue(string.Join("; ", drill.Problems));
+        drill.Tables.Should().OnlyContain(t => t.Ok && t.LiveRows == null, "live counts use the live connection, which is informational and never fails the drill");
     }
 }
