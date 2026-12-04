@@ -187,8 +187,23 @@ internal static class SnapshotRestoreDrill
     }
 
     /// <summary>The connection that creates, loads and drops the scratch database: the dedicated drill role when one is configured, else the live connection (the pre-#320 behaviour).</summary>
-    internal static string DrillConnection(string liveConnectionString, string? drillConnectionString) =>
-        string.IsNullOrWhiteSpace(drillConnectionString) ? liveConnectionString : drillConnectionString;
+    internal static string DrillConnection(string liveConnectionString, string? drillConnectionString)
+    {
+        if (string.IsNullOrWhiteSpace(drillConnectionString))
+        {
+            return liveConnectionString;
+        }
+
+        // The drill role may differ in user and password, never in server: a scratch database is only ever created on the cluster being drilled.
+        var live = new NpgsqlConnectionStringBuilder(liveConnectionString);
+        var drill = new NpgsqlConnectionStringBuilder(drillConnectionString);
+        if (!string.Equals(live.Host, drill.Host, StringComparison.OrdinalIgnoreCase) || live.Port != drill.Port)
+        {
+            throw new InvalidOperationException("The restore-drill connection must target the same PostgreSQL server (host and port) as the database being drilled.");
+        }
+
+        return drillConnectionString;
+    }
 
     /// <summary>Adds the live row count of each drilled table. A failure to read live counts never fails the drill.</summary>
     private static async Task<List<DrillTableResult>> AddLiveCountsAsync(string liveConnectionString, List<DrillTableResult> results, CancellationToken ct)

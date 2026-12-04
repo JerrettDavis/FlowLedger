@@ -227,7 +227,7 @@ public sealed partial class BackupRunner
                 rows += directoryManifest.Tables.Sum(t => t.Rows);
                 if (_settings.DrillAfterBackup)
                 {
-                    var directoryDrill = await SnapshotRestoreDrill.RunDirectoryAsync(directoryConnection, directoryDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], ct, DrillConnection);
+                    var directoryDrill = await SnapshotRestoreDrill.RunDirectoryAsync(directoryConnection, directoryDir, "flowledger_drill_" + Guid.NewGuid().ToString("N")[..8], ct, DirectoryDrillConnection);
                     drillOk = (drillOk ?? true) && directoryDrill.Ok;
                     if (!directoryDrill.Ok)
                     {

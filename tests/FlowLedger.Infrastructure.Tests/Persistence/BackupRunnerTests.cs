@@ -139,7 +139,17 @@ public sealed class BackupRunnerTests : IAsyncLifetime
     {
         SnapshotRestoreDrill.DrillConnection("Host=live", null).Should().Be("Host=live");
         SnapshotRestoreDrill.DrillConnection("Host=live", "  ").Should().Be("Host=live");
-        SnapshotRestoreDrill.DrillConnection("Host=live", "Host=drill").Should().Be("Host=drill");
+        SnapshotRestoreDrill.DrillConnection("Host=live;Port=5432", "Host=live;Port=5432;Username=drill").Should().Be("Host=live;Port=5432;Username=drill");
+    }
+
+    [Theory]
+    [InlineData("Host=live;Port=5432", "Host=other;Port=5432")]
+    [InlineData("Host=live;Port=5432", "Host=live;Port=5433")]
+    public void Drill_connection_on_a_different_server_is_refused(string live, string drill)
+    {
+        var act = () => SnapshotRestoreDrill.DrillConnection(live, drill);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*same PostgreSQL server*");
     }
 
     [Fact]
@@ -149,6 +159,7 @@ public sealed class BackupRunnerTests : IAsyncLifetime
         {
             ["ConnectionStrings:flowledger-drill"] = "Host=drill",
             ["ConnectionStrings:flowledger-drill-shard-two"] = "Host=drill2",
+            ["ConnectionStrings:flowledger-drill-directory"] = "Host=drilldir",
             ["ConnectionStrings:flowledger-shard-two"] = "Host=shard2",
         }).Build();
 

@@ -149,7 +149,7 @@ The export zip is deleted from the server as soon as it has been sent.
 
 After each scheduled backup the drill restores the snapshot into a scratch database and verifies: (a) every file hash and per-table row count against the manifest; (b) the raw payload archive: each plain object under `ObjectStorage:RootPath/raw` must hash to the SHA-256 prefix in its key (encrypted objects are counted, not hashed); (c) the live row count of every drilled table is read alongside the restored count (`LiveRows`), so a live table that holds fewer rows than the restore shows up as `LiveBehindRestore`. Live may legitimately be ahead of an older snapshot. Any failure marks the run failed.
 
-The drill needs `CREATEDB` and `SET session_replication_role`. With row-level security on, do not grant those to the runtime role: set the optional `ConnectionStrings:flowledger-drill` (and `flowledger-drill-shard-<name>` per extra shard) to a dedicated role that has them; the directory drill uses `flowledger-drill` too. Unset, the drill uses the runtime connection as before. See [open-signup-rollout.md](open-signup-rollout.md) section 0.2.
+The drill needs `CREATEDB` and `SET session_replication_role`. With row-level security on, do not grant those to the runtime role: set the optional `ConnectionStrings:flowledger-drill` (and `flowledger-drill-shard-<name>` per extra shard) to a dedicated role that has them; the directory drill uses its own `flowledger-drill-directory`, and every drill role must be on the same server as the database it drills. Unset, the drill uses the runtime connection as before. See [open-signup-rollout.md](open-signup-rollout.md) section 0.2.
 
 ## Sharded ledgers, the directory and the keys (ADR 0023)
 

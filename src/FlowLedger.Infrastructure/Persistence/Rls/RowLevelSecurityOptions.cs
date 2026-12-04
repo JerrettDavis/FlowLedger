@@ -23,6 +23,9 @@ internal static class RowLevelSecurityOptions
     /// <summary><c>ConnectionStrings:flowledger-drill-shard-&lt;name&gt;</c>: the same, for one non-primary ledger shard.</summary>
     public const string DrillShardPrefix = "flowledger-drill-shard-";
 
+    /// <summary><c>ConnectionStrings:flowledger-drill-directory</c>: the drill role for the tenant directory database. Never falls back to the ledger drill role.</summary>
+    public const string DirectoryDrillConnectionName = "flowledger-drill-directory";
+
     public static IReadOnlyDictionary<string, string> ShardDrillConnections(IConfiguration configuration) =>
         configuration.GetSection("ConnectionStrings").GetChildren()
             .Where(c => c.Key.StartsWith(DrillShardPrefix, StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(c.Value))

@@ -81,11 +81,10 @@ curl -sS -X POST "$API/api/data/backup-now" -H "X-Api-Key: $API_KEY" -H "X-Admin
 pg_dump -Fc -h <host> -U <owner role> flowledger > flowledger-pre-rollout.dump
 ```
 
-* **Preferred (#320): give the drill its own role.** Set `ConnectionStrings:flowledger-drill` (env `ConnectionStrings__flowledger-drill`) on the **worker and api** to a
+* **Preferred (#320): give the drill its own role.** Set `ConnectionStrings:flowledger-drill` (env `ConnectionStrings__flowledger-drill`) on the **worker** (and on the api if you use `backup-now`) to a
   dedicated login with `CREATEDB` and the right to `SET session_replication_role`, and the scheduled backup and `backup-now` create, load and drop the scratch
   database with it, so the runtime role stays plain (NOBYPASSRLS, NOCREATEDB). The snapshot itself and the live row counts still use `ConnectionStrings:flowledger`.
-  The same role serves the tenant directory drill; a non-primary shard may have its own `ConnectionStrings:flowledger-drill-shard-<name>`, else it falls back
-  to its shard connection. Create it once, e.g. `CREATE ROLE flowledger_drill LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS CREATEDB;` then on PostgreSQL 15+
+  The tenant directory drill does **not** reuse it: give the directory its own `ConnectionStrings:flowledger-drill-directory`, else it uses the directory connection; a non-primary shard may have its own `ConnectionStrings:flowledger-drill-shard-<name>`, else it falls back to its shard connection. A drill connection must point at the same server (host and port) as the database it drills, or the drill refuses to start. The AppHost forwards the drill strings to the worker only (the scheduled backup); `POST /api/data/backup-now` runs in the api and therefore needs the same variables set on the api to use them, otherwise it falls back to the runtime role. Create it once, e.g. `CREATE ROLE flowledger_drill LOGIN PASSWORD '...' NOSUPERUSER NOBYPASSRLS CREATEDB;` then on PostgreSQL 15+
   `GRANT SET ON PARAMETER session_replication_role TO flowledger_drill;` (older versions need a superuser drill role). Unset keeps today's behaviour (next bullet).
 * Without a drill role, the drill creates a scratch database, so the role in `ConnectionStrings:flowledger` needs **`CREATEDB`** and the right to
   **`SET session_replication_role`** (superuser, or on PostgreSQL 15+ `GRANT SET ON PARAMETER session_replication_role TO <role>`). Without it
