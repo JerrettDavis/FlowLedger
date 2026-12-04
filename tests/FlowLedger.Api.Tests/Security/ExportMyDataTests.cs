@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using FlowLedger.TestSupport.Builders;
 using FluentAssertions;
+using Npgsql;
 
 namespace FlowLedger.Api.Tests.Security;
 
@@ -82,6 +83,26 @@ public sealed class ExportMyDataTests(FlowLedgerApiFactory factory) : IAsyncLife
         var files = await UnzipAsync(await household.GetAsync($"{Route}?scope=all"));
 
         string.Concat(files.Values).Should().NotContain("Other-tenant-account");
+    }
+
+    [Fact]
+    public async Task An_export_leaves_a_tenant_less_operator_audit_row_that_does_not_name_the_tenant()
+    {
+        var tenant = await NewUserTenantAsync();
+        (await factory.CreateAuthenticatedClient(tenant).GetAsync(Route)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await using var conn = new NpgsqlConnection(factory.ConnectionString);
+        await conn.OpenAsync();
+        await using var own = new NpgsqlCommand("SELECT count(*) FROM audit_events WHERE action = 'tenant.self_export' AND tenant_id = @t", conn);
+        own.Parameters.AddWithValue("t", tenant);
+        ((long)(await own.ExecuteScalarAsync())!).Should().Be(1, "the per-tenant row is kept");
+
+        await using var cmd = new NpgsqlCommand("SELECT target, tenant_id FROM audit_events WHERE action = 'operator.account-export' AND target LIKE @p", conn);
+        cmd.Parameters.AddWithValue("p", $"tenantRef={FlowLedger.Api.Middleware.AuditMiddleware.TenantRef(tenant)} %");
+        await using var r = await cmd.ExecuteReaderAsync();
+        (await r.ReadAsync()).Should().BeTrue();
+        r.GetString(0).Should().NotContain(tenant.ToString("D"));
+        r.IsDBNull(1).Should().BeTrue("tenant erasure deletes audit rows by tenant id, so the record must not carry one");
     }
 
     [Fact]
