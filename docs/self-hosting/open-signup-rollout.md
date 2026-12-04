@@ -483,7 +483,7 @@ All three need `TenantEncryption:Enabled` and `TenantProtection:Directory` (othe
 
 | Signal | Where | Meaning |
 | --- | --- | --- |
-| `/ready` body `Degraded` | the `protection-state` check | Ciphertext or blind fingerprints present with their flag off (`CiphertextGuard=Warn`), logged at Error as `Protection state inconsistent: ...`. **`Degraded` is HTTP 200**: alert on the body or the log, not the status code. `FailClosed` (default) refuses to start instead. |
+| `/ready` body `Degraded` | the `protection-state` check | Ciphertext or blind fingerprints present with their flag off (`CiphertextGuard=Warn`), logged at Error as `Protection state inconsistent: ...`. **`Degraded` is HTTP 200**: alert on the body or the log, not the status code. `curl -H 'Accept: application/json' /ready` names the check (`{"status":"Degraded","checks":[{"name":"protection-state","status":"Degraded"},...]}`); the reason stays in the Error log. `FailClosed` (default) refuses to start instead. |
 | `/ready` 503 | readiness | Postgres (every shard) not reachable or not fully migrated. |
 | `flowledger.rls.unscoped_connections{reason}` | meter `FlowLedger.TenantProtection` | Counted RLS-unscoped sessions. Baseline it; investigate a rise under request traffic. |
 | `flowledger.backup.runs{outcome,stage}` | backup job | `outcome="failure"`: the snapshot, drill (`stage="drill"`) or off-site copy failed. After Stage 4 a drill failure usually means the runtime role lacks `CREATEDB` / `SET session_replication_role`. |
