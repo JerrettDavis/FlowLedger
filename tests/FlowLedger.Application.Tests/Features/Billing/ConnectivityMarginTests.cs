@@ -41,10 +41,12 @@ public sealed class ConnectivityMarginTests
     // ── MAU boundary with the Quiltt plan ($100 for 50 users, $2 each beyond) ──
 
     [Theory]
-    [InlineData(49, 100)]
-    [InlineData(50, 100)]
-    [InlineData(51, 102)]
-    public async Task Provider_cost_at_the_included_user_boundary(int users, decimal expectedCost)
+    [InlineData(39, 100, "ok")]
+    [InlineData(40, 100, "near")]
+    [InlineData(49, 100, "near")]
+    [InlineData(50, 100, "near")]
+    [InlineData(51, 102, "over")]
+    public async Task Provider_cost_at_the_included_user_boundary(int users, decimal expectedCost, string expectedStatus)
     {
         var data = new FakeData();
         data.Usage.Add(new ProviderMonthUsage(March, "quiltt", users));
@@ -53,9 +55,32 @@ public sealed class ConnectivityMarginTests
         var month = (await Service(data).BuildAsync(March, March, default)).Months.Single();
 
         month.ProviderCost.Should().Be(expectedCost);
-        month.Providers.Single().Should().BeEquivalentTo(new ProviderMarginLine("quiltt", users, true, "Quiltt", expectedCost, 10));
+        month.Providers.Single().Should().BeEquivalentTo(
+            new ProviderMarginLine("quiltt", users, true, "Quiltt", expectedCost, 10) { IncludedActiveUsers = 50, CapacityStatus = expectedStatus });
         month.ActiveUsers.Should().Be(users);
         month.PayingTenants.Should().Be(users);
+    }
+
+    [Theory]
+    [InlineData(0, 45, "ok")]       // alert switched off
+    [InlineData(100, 49, "ok")]     // only past the included users
+    [InlineData(100, 50, "near")]
+    [InlineData(100, 51, "over")]
+    public void Capacity_threshold_is_configurable(int percent, int users, string expected)
+    {
+        var plan = Quiltt();
+        plan.CapacityAlertPercent = percent;
+
+        ProviderCapacity.Assess(plan, users).Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_plan_with_no_included_users_never_flags_capacity()
+    {
+        var plan = Quiltt();
+        plan.IncludedActiveUsers = 0;
+
+        ProviderCapacity.Assess(plan, 500).Should().Be(ProviderCapacity.Ok);
     }
 
     [Fact]

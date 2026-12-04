@@ -93,6 +93,17 @@ public sealed class BillingOptionsValidatorTests
         BillingOptionsValidator.Validate(o).Should().HaveCount(6);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public void Capacity_alert_percent_must_be_between_0_and_100(int percent)
+    {
+        var o = Enabled();
+        o.ProviderCostPlans[0].CapacityAlertPercent = percent;
+
+        BillingOptionsValidator.Validate(o).Should().ContainSingle().Which.Should().Contain("CapacityAlertPercent");
+    }
+
     [Fact]
     public void Add_on_ids_are_required_and_unique_ignoring_case()
     {
