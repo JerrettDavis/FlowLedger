@@ -104,6 +104,16 @@ internal sealed class ExportDataHandler(IDataArchive archive, ITenantContext ten
     }
 }
 
+/// <summary>
+/// Self-service "export my data" (#316): the signed-in tenant's own rows as a portable zip. It takes NO scope or tenant input: the tenant is the
+/// verified <see cref="ITenantContext"/> and nothing a request carries can widen it. Deliberately not entitlement-gated, so it stays available
+/// when the licence has lapsed.
+/// </summary>
+internal sealed class ExportMyAccountDataHandler(IDataArchive archive, ITenantContext tenant)
+{
+    public Task<string> HandleAsync(CancellationToken ct = default) => archive.ExportAsync(tenant.TenantId, ct);
+}
+
 /// <summary>Imports an export zip into an empty database; the archive port enforces the size, path and emptiness guards.</summary>
 internal sealed class ImportDataHandler(IDataArchive archive)
 {

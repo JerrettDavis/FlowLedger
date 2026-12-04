@@ -184,6 +184,34 @@ public sealed class MainLayoutTests : BunitContext, IAsyncLifetime
     }
 
     // MudBlazor services are async-disposable only, so the context must be disposed asynchronously.
+    [Fact]
+    public void Legal_footer_is_absent_by_default_and_when_sign_up_is_not_available()
+    {
+        Arrange();
+        RenderLayout().FindAll("footer[aria-label=Legal]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Legal_footer_links_terms_and_privacy_when_sign_up_is_available()
+    {
+        Arrange();
+        Services.AddSingleton(new FlowLedger.Web.Auth.LegalLinks(true, "/legal/privacy", "https://legal.example.test/tos"));
+
+        var links = RenderLayout().FindAll("footer[aria-label=Legal] a");
+
+        links.Select(a => a.GetAttribute("href")).Should().BeEquivalentTo("https://legal.example.test/tos", "/legal/privacy");
+        links.Should().OnlyContain(a => a.GetAttribute("rel") == "noopener");
+    }
+
+    [Fact]
+    public void Legal_footer_stays_hidden_when_the_links_are_registered_but_disabled()
+    {
+        Arrange();
+        Services.AddSingleton(new FlowLedger.Web.Auth.LegalLinks(false, "/legal/privacy", "/legal/terms"));
+
+        RenderLayout().FindAll("footer[aria-label=Legal]").Should().BeEmpty();
+    }
+
     Task IAsyncLifetime.DisposeAsync() => base.DisposeAsync().AsTask();
 
     Task IAsyncLifetime.InitializeAsync() => Task.CompletedTask;

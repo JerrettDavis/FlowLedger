@@ -1,3 +1,4 @@
+using FlowLedger.Application.Features.DataSafety;
 using FlowLedger.Application.Features.Users;
 using FlowLedger.SharedKernel;
 
@@ -45,6 +46,27 @@ internal static class PrivacyEndpoints
         })
         .WithName("DeleteMyData")
         .WithSummary("Permanently erase every row and stored file of the caller's own tenant after typed confirmation; asks bank connectors to revoke first (best effort); audited");
+
+        // #316: self-service export. NOT behind RequireFeatureOf (a lapsed licence must never lock a person out of their own data) and takes no
+        // scope or tenant parameter, so the query string cannot name another tenant. The zip is deleted from the server as soon as it is sent.
+        group.MapGet("/export", async (ExportMyAccountDataHandler handler, CancellationToken ct) =>
+        {
+            string zip;
+            try
+            {
+                zip = await handler.HandleAsync(ct);
+            }
+            catch (NotSupportedException ex)
+            {
+                // Sharded installs have no shard-aware per-tenant archive yet (ADR 0023 P5).
+                return Results.Problem(title: "Export is not available on this installation", detail: ex.Message, statusCode: StatusCodes.Status501NotImplemented);
+            }
+
+            var stream = new FileStream(zip, FileMode.Open, FileAccess.Read, FileShare.Read, ApiLimits.FileStreamBufferBytes, FileOptions.Asynchronous | FileOptions.DeleteOnClose);
+            return Results.File(stream, "application/zip", $"flowledger-my-data-{DateTime.UtcNow:yyyyMMdd-HHmmss}.zip");
+        })
+        .WithName("ExportMyData")
+        .WithSummary("Download the caller's own tenant data as a portable zip (CSV per table + manifest with hashes); always available, even when the licence has lapsed; audited");
 
         return app;
     }

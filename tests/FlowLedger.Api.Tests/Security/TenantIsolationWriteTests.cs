@@ -182,6 +182,8 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         "DELETE /api/users/identities/{userId:guid}",
         // Erases the caller's own tenant, so it cannot share the fixed tenants B/A: see SelfServiceErasureTests.
         "POST /api/account/delete-my-data",
+        // Needs real tenants with distinguishable rows and unzips the bundle: see ExportMyDataTests.
+        "GET /api/account/export",
         // Need an enabled connector, a stubbed Quiltt API and a fake model: see TenantIsolationConnectorProbeTests (own host).
         "GET /api/integrations/connectors/{connectorId}/available-accounts",
         "POST /api/integrations/quiltt/session",

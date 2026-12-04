@@ -23,7 +23,7 @@ internal static class SignupEndpoints
     {
         var g = app.MapGroup("/auth").AllowAnonymous().RequireRateLimiting(SignupSetup.RateLimitPolicy);
 
-        g.MapGet("/login", (HttpContext ctx, IAntiforgery af, EnabledExternalProviders providers, string? returnUrl, string? notice) =>
+        g.MapGet("/login", (HttpContext ctx, IAntiforgery af, EnabledExternalProviders providers, LegalLinks legal, string? returnUrl, string? notice) =>
         {
             var target = AuthSetup.SafeLocal(returnUrl);
             if (ctx.User.Identity?.IsAuthenticated == true)
@@ -32,11 +32,11 @@ internal static class SignupEndpoints
             }
 
             return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, null, NoticeText(notice), providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true));
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal));
         });
 
         g.MapPost("/local/login", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IUserResolver resolver,
-            IOptions<SignupOptions> signup, EnabledExternalProviders providers) =>
+            IOptions<SignupOptions> signup, EnabledExternalProviders providers, LegalLinks legal) =>
         {
             var email = form["email"].ToString();
             var target = AuthSetup.SafeLocal(form["returnUrl"].ToString());
@@ -66,27 +66,27 @@ internal static class SignupEndpoints
             }
 
             return Page(ctx, AccountPages.Login(Model(ctx, af), target, email, [error!], null, providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true), StatusCodes.Status400BadRequest);
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal), StatusCodes.Status400BadRequest);
         });
 
-        g.MapGet("/register", (HttpContext ctx, IAntiforgery af, IOptions<SignupOptions> signup, string? returnUrl) =>
-            Page(ctx, AccountPages.Register(Model(ctx, af), AuthSetup.SafeLocal(returnUrl), null, null, null, SiteKey(signup.Value)), captcha: SiteKey(signup.Value) is not null));
+        g.MapGet("/register", (HttpContext ctx, IAntiforgery af, IOptions<SignupOptions> signup, LegalLinks legal, string? returnUrl) =>
+            Page(ctx, AccountPages.Register(Model(ctx, af), AuthSetup.SafeLocal(returnUrl), null, null, null, SiteKey(signup.Value), legal), captcha: SiteKey(signup.Value) is not null));
 
         g.MapPost("/register", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IOptions<SignupOptions> signup,
-            ICaptchaVerifier captcha) =>
+            ICaptchaVerifier captcha, LegalLinks legal) =>
         {
             var target = AuthSetup.SafeLocal(form["returnUrl"].ToString());
             var siteKey = SiteKey(signup.Value);
             if (siteKey is not null && !await captcha.VerifyAsync(form[AccountPages.CaptchaField].ToString(), ClientIp(ctx), ctx.RequestAborted))
             {
-                return Page(ctx, AccountPages.Register(Model(ctx, af), target, form["email"].ToString(), form["displayName"].ToString(), [CaptchaFailed], siteKey),
+                return Page(ctx, AccountPages.Register(Model(ctx, af), target, form["email"].ToString(), form["displayName"].ToString(), [CaptchaFailed], siteKey, legal),
                     StatusCodes.Status400BadRequest, captcha: true);
             }
 
             var result = await accounts.RegisterAsync(form["email"].ToString(), form["displayName"].ToString(), PublicBase(ctx, signup.Value), ctx.RequestAborted, ClientIp(ctx));
             if (result.Outcome != RegisterOutcome.Accepted)
             {
-                return Page(ctx, AccountPages.Register(Model(ctx, af), target, form["email"].ToString(), form["displayName"].ToString(), result.Errors, siteKey),
+                return Page(ctx, AccountPages.Register(Model(ctx, af), target, form["email"].ToString(), form["displayName"].ToString(), result.Errors, siteKey, legal),
                     StatusCodes.Status400BadRequest, captcha: siteKey is not null);
             }
 

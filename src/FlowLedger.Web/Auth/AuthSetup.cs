@@ -102,6 +102,11 @@ public static class AuthSetup
         builder.Services.AddCascadingAuthenticationState();
         builder.Services.AddHttpContextAccessor();
 
+        // #316: operator-editable Privacy / Terms. Links and routes exist only when sign-up is available (closed by default).
+        var legal = builder.Configuration.GetSection(LegalOptions.SectionName).Get<LegalOptions>() ?? new LegalOptions();
+        builder.Services.Configure<LegalOptions>(builder.Configuration.GetSection(LegalOptions.SectionName));
+        builder.Services.AddSingleton(LegalLinks.Create(FlowLedger.ServiceDefaults.MultiUserSettings.SignUpAvailable(builder.Configuration), legal));
+
         // Identity-resolution client: API key only (no tenant yet; that is what we are asking for).
         builder.Services.AddHttpClient(IdentityClientName, c => c.BaseAddress = new Uri("https+http://api")).AddServiceDiscovery();
 
@@ -291,6 +296,7 @@ public static class AuthSetup
     public static void MapFlowLedgerAuthEndpoints(this WebApplication app)
     {
         var oidc = app.Services.GetRequiredService<OidcOptions>();
+        app.MapFlowLedgerLegalEndpoints();
 
         if (oidc.SignupEnabled)
         {

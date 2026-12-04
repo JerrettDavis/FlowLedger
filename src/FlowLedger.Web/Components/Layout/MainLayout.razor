@@ -6,6 +6,7 @@
 @inject ThemeService ThemeService
 @inject DisplaySettingsService DisplayService
 @inject PersistentComponentState Persisted
+@inject IServiceProvider Services
 @using Microsoft.AspNetCore.Components.Authorization
 @implements IDisposable
 
@@ -40,6 +41,16 @@
                     @Body
                 </CascadingValue>
             </MudContainer>
+            @if (_legal is { Enabled: true })
+            {
+                <footer class="fl-legal-footer px-4 pb-4" aria-label="Legal">
+                    <MudText Typo="Typo.caption" Class="fl-muted">
+                        <a href="@_legal.TermsHref" target="_blank" rel="noopener">Terms of Service</a>
+                        &middot;
+                        <a href="@_legal.PrivacyHref" target="_blank" rel="noopener">Privacy Policy</a>
+                    </MudText>
+                </footer>
+            }
         </main>
     </MudMainContent>
 </MudLayout>
@@ -51,6 +62,9 @@
     private const string DisplayStateKey = "fl-display-settings";
     private PersistingComponentStateSubscription _persistSubscription;
 
+    // #316: Privacy / Terms links, present only when sign-up is available (null or disabled otherwise).
+    private FlowLedger.Web.Auth.LegalLinks? _legal;
+
     // True once the user has made an explicit choice that we've persisted;
     // while false, runtime OS-preference changes are applied.
     private bool _hasUserOverride = false;
@@ -59,6 +73,7 @@
 
     protected override void OnInitialized()
     {
+        _legal = Services.GetService<FlowLedger.Web.Auth.LegalLinks>();
         ThemeService.ThemeChanged += OnThemeChanged;
     }
 

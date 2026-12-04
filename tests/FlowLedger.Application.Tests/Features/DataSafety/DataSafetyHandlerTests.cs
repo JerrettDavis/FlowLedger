@@ -122,4 +122,16 @@ public sealed class DataSafetyHandlerTests
         outcome.Ok.Should().BeFalse();
         outcome.Problems.Should().ContainSingle().Which.Should().Contain("not empty");
     }
+
+    [Fact]
+    public async Task Self_service_export_is_always_the_callers_own_tenant()
+    {
+        var tenant = new FakeTenantContext();
+        var archive = new Archive();
+
+        var zip = await new ExportMyAccountDataHandler(archive, tenant).HandleAsync();
+
+        zip.Should().Be("export.zip");
+        archive.ExportedFor.Should().Be(tenant.TenantId, "the tenant comes from the verified context; the handler takes no scope or tenant input and can never export every tenant");
+    }
 }

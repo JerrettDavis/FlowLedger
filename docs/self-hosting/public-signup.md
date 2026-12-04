@@ -86,3 +86,5 @@ local accounts) is a permanent mapping key.
 * A password reset or change ends every earlier local session (the cookie carries the account's security stamp).
 * Not built yet: TOTP/passkeys, a shared (multi-instance) throttle store. Besides lockout and the email throttle there is a per-IP limit of 20 requests a
   minute on the account endpoints.
+
+* Privacy Policy and Terms of Service pages, their links and the self-service data export are covered in [legal pages, data export and retention](legal-and-data-lifecycle.md).

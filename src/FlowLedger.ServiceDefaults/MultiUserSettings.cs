@@ -56,6 +56,13 @@ public static partial class MultiUserSettings
     /// </summary>
     public static bool SignInEnabled(IConfiguration cfg) => OidcEnabled(cfg) || PublicSignup.Enabled(cfg);
 
+    /// <summary>
+    /// True when a stranger can create an account here: FlowLedger's own sign-up (<c>Signup:Mode</c> not Closed) or OIDC tenant creation
+    /// (<c>Auth:SignUp:Mode</c> admitting new tenants). Closed by default. The legal pages and their links key off this (#316).
+    /// </summary>
+    public static bool SignUpAvailable(IConfiguration cfg) =>
+        PublicSignup.Enabled(cfg) || (OidcEnabled(cfg) && AllowsNewTenants(ResolveSignUpMode(cfg), HasAllowlist(cfg)));
+
     public static bool HasAllowlist(IConfiguration cfg) =>
         Values(cfg, "Auth:Oidc:AllowedEmails").Any() || Values(cfg, "Auth:Oidc:AllowedEmailDomains").Any();
 
@@ -174,7 +181,7 @@ public static partial class MultiUserSettings
     public static void ValidateLegacyOwnerIssuer(IConfiguration cfg, ILogger logger)
     {
         var ownerConfigured = !string.IsNullOrWhiteSpace(cfg["Tenancy:LegacyOwnerEmail"]) || !string.IsNullOrWhiteSpace(cfg["Tenancy:LegacyOwnerSubject"]);
-        var signUpOn = PublicSignup.Enabled(cfg) || (OidcEnabled(cfg) && AllowsNewTenants(ResolveSignUpMode(cfg), HasAllowlist(cfg)));
+        var signUpOn = SignUpAvailable(cfg);
         if (!ownerConfigured || !signUpOn || !string.IsNullOrWhiteSpace(cfg["Tenancy:LegacyOwnerIssuer"]))
         {
             return;

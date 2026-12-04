@@ -62,7 +62,8 @@ Check each provider's own terms for their retention and deletion commitments; th
 - **What an operator can do today:** for a single-household instance, delete the database volume, the archive volume (`objects_data`),
   local backup directories and the restic repository, and revoke provider links. Per-tenant deletion inside a multi-user instance
   uses the offboarding endpoint above.
-- **Export:** `GET /api/data/export` exports the calling tenant by default; the whole-database dump is the explicit `?scope=all`
+- **Self-service export:** every signed-in tenant can download their own data from Settings, Your data (`GET /api/account/export`, never entitlement-gated). See [legal pages, data export and retention](../self-hosting/legal-and-data-lifecycle.md).
+- **Export (operator):** `GET /api/data/export` exports the calling tenant by default; the whole-database dump is the explicit `?scope=all`
   (disaster recovery, household tenant plus admin token). See [backups and recovery](../self-hosting/backups-and-recovery.md#data-administration-endpoints).
 
 ### Deletion timeline
