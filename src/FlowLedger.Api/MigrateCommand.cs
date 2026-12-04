@@ -12,7 +12,7 @@ internal static class MigrateCommand
 {
     public const string Flag = "--migrate";
 
-    public static async Task<int> RunAsync(string[] args)
+    public static async Task<int> RunAsync(string[] args, Action<IServiceCollection>? configureServices = null)
     {
         var builder = Host.CreateApplicationBuilder(args);
         // ADR 0023 P3: an optional separate migration role (table owner / DDL) so the runtime role needs neither.
@@ -35,6 +35,7 @@ internal static class MigrateCommand
         builder.Services.AddScoped<ITenantContext>(_ => UnscopedTenantContext.Instance);
         builder.Services.AddInfrastructure(builder.Configuration);
         builder.Services.AddDatabaseMigrationService();
+        configureServices?.Invoke(builder.Services); // test seam only: the CLI entry point never passes one
 
         try
         {

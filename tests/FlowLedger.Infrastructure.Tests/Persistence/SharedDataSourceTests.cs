@@ -39,8 +39,10 @@ public sealed class SharedDataSourceTests : IAsyncLifetime
     public async Task Sixteen_tenants_by_fifty_concurrent_requests_stay_inside_the_pool_and_never_see_each_others_rows()
     {
         var appName = "fl-load-" + Guid.NewGuid().ToString("N")[..8];
+        // 800 requests deliberately queue on 6 connections; the production 15 s wait is a CI-load hazard here, not what the test measures (#317).
+        var queued = new NpgsqlConnectionStringBuilder(_fixture.ConnectionString) { Timeout = 120 }.ConnectionString;
         await using var dataSource = DatabaseDataSource.Create(
-            _fixture.ConnectionString, new DatabaseConnectionOptions { MaxPoolSize = PoolLimit, ApplicationName = appName });
+            queued, new DatabaseConnectionOptions { MaxPoolSize = PoolLimit, ApplicationName = appName });
         var tenants = Enumerable.Range(0, 16).Select(_ => TestTenantContext.New()).ToList();
         for (var i = 0; i < tenants.Count; i++)
         {
@@ -56,6 +58,7 @@ public sealed class SharedDataSourceTests : IAsyncLifetime
         using var stop = new CancellationTokenSource();
         var sampler = Task.Run(async () =>
         {
+            await PostgresReadiness.WaitAsync(monitorCs);
             await using var monitor = new NpgsqlConnection(monitorCs);
             await monitor.OpenAsync();
             while (!stop.IsCancellationRequested)

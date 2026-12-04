@@ -58,6 +58,10 @@ dotnet_diagnostic.CA1001.severity = suggestion
 #       MA0132 no implicit DateTime -> DateTimeOffset MA0134 observe the result of async calls
 #       MA0158 System.Threading.Lock for lock gates   MA0008 StructLayout on structs
 # ---------------------------------------------------------------------------
+# MA0099 (literal 0 compared with a [Flags] enum, use the named member): the image builds do not copy eng/meziantou.globalconfig (it is dockerignored),
+# so there Meziantou's own defaults apply and this rule fired only in the Docker build (#317). .editorconfig is copied into the images, so the rule is
+# set here, where every build (local, CI and Docker) sees it.
+dotnet_diagnostic.MA0099.severity = warning
 # Task.ConfigureAwait: ASP.NET Core, the Worker and Blazor Server code here do not rely on a SynchronizationContext; ~1,700 sites of noise.
 dotnet_diagnostic.MA0004.severity = none
 # File name must match type name: feature files group a request/response record set with its handler on purpose (~900 sites).

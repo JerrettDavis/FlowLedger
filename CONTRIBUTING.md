@@ -69,6 +69,14 @@ On, and clean: MA0009 regex match timeout (every `Regex`/`[GeneratedRegex]` take
 MA0134, MA0158 (`System.Threading.Lock` for lock gates) and MA0008. Turning another rule on means fixing all of its sites in the same change; a package
 bump that starts reporting a new rule must park it (with a reason) or fix it. Roslynator was not measured.
 
+The Dockerfiles do not copy `eng/meziantou.globalconfig` (`eng/` is dockerignored), so image builds run Meziantou at its own defaults. Any rule the tree
+must hold in the images therefore has to be set in `.editorconfig` (MA0099, literal `0` compared with a flags enum, is: it once failed only the Docker
+build, #317). Before pushing C#, build the way CI does: `dotnet build --configuration Release` (warnings are errors in every configuration here).
+
+The flags-on lane (`.github/workflows/flags-on.yml`) runs the Api, Infrastructure and Application suites with `FLOWLEDGER_TEST_COLUMN_ENCRYPTION=1`,
+`FLOWLEDGER_TEST_BLIND_FINGERPRINT=1` and `FLOWLEDGER_TEST_TRANSACTION_TEXT=1`, plus the two-container shard tests; run it by hand with the same variables
+set, or from the Actions tab (workflow_dispatch).
+
 ### Suppression policy
 
 - Fix the code first. Suppress only when the rule is wrong for that spot, and say why.
