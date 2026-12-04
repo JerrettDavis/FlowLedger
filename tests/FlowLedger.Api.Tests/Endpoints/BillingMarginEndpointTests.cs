@@ -122,6 +122,11 @@ public sealed class BillingMarginEndpointTests
         builder.Services.AddAuthentication(ApiKeyAuthenticationHandler.SchemeName).AddScheme<AuthenticationSchemeOptions, SignedIn>(ApiKeyAuthenticationHandler.SchemeName, _ => { });
         builder.Services.AddAuthorization(o => o.AddPolicy(HouseholdPolicy.Name, HouseholdPolicy.Build()));
         builder.Services.AddScoped<IAuthorizationHandler, HouseholdOperatorHandler>();
+        // The Household policy also carries the tenant-role requirement (#353); roles are off here, so its handler lets the request through.
+        builder.Services.AddSingleton(new FlowLedger.Application.Features.Users.TenantRolesOptions(false));
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped<TenantRoleAccessor>();
+        builder.Services.AddScoped<IAuthorizationHandler, TenantRoleHandler>();
         builder.Services.AddSingleton<IAuthorizationMiddlewareResultHandler, HouseholdAuthorizationResultHandler>();
         var app = builder.Build();
         app.UseAuthentication();
