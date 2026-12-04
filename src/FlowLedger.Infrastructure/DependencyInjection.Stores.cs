@@ -123,6 +123,12 @@ public static partial class DependencyInjection
             DirectoryConnection = sp.GetService<FlowLedger.Infrastructure.TenantDirectory.TenantDirectorySettings>() is { Enabled: true } directory ? directory.DirectoryConnection : null,
             ExtraShards = [.. sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>().All.Where(s => s.Name != FlowLedger.Infrastructure.Sharding.LedgerShards.Primary)],
         });
+        // Issue #338 (c): the guided ADR 0014 duplicate-tenant cleanup (operator CLI only; nothing calls it at runtime).
+        services.AddScoped(sp => new DuplicateTenantCleanup(
+            new PostgresDuplicateTenantSource(sp.GetRequiredService<FlowLedger.Infrastructure.Persistence.HostDb>(), sp.GetRequiredService<FlowLedger.Application.Features.Users.ITenantErasure>()),
+            sp.GetRequiredService<FlowLedger.Application.Features.Users.ITenantErasure>(),
+            new RunnerBackupEvidence(sp.GetRequiredService<BackupRunStore>(), sp.GetRequiredService<BackupRunner>()),
+            sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton(sp => new DataRetention(
             [.. sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>().All.Select(s => s.ConnectionString)], RetentionSettings.From(configuration)));
     }
