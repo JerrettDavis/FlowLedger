@@ -288,8 +288,13 @@ else
                         <a class="mud-button-root mud-button mud-button-outlined mud-button-outlined-default mud-button-outlined-size-medium mud-ripple" download="@($"flowledger-{key.Id}.txt")"
                            href="@DownloadHref(g)">Download as a file</a>
                         <MudCheckBox T="bool" @bind-Value="_savedIt" Label="I saved this key somewhere safe" />
-                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!_savedIt || _busy)" OnClick="ConfirmBackupAsync">Confirm backup</MudButton>
+                        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!_savedIt || _busy || (NeedsReadBack(g.Purpose) && string.IsNullOrWhiteSpace(_readBack)))" OnClick="ConfirmBackupAsync">Confirm backup</MudButton>
                     </div>
+                    @if (NeedsReadBack(g.Purpose))
+                    {
+                        <MudTextField T="string" @bind-Value="_readBack" Label="Paste the key back from your escrow copy" Variant="Variant.Outlined" Margin="Margin.Dense" Class="fl-mono mt-2"
+                                      HelperText="Fetch it from the saved copy, not from this screen. Its fingerprint must match; the value is checked and discarded." InputType="InputType.Password" />
+                    }
                 }
                 else if (key.GeneratedKeyId is not null)
                 {
@@ -590,14 +595,20 @@ else
 
         await RunAsync(async () =>
         {
-            Apply(await ApiClient.ConfirmSetupKeyBackupAsync(generated.Purpose, generated.KeyId));
+            Apply(await ApiClient.ConfirmSetupKeyBackupAsync(generated.Purpose, generated.KeyId, _readBack));
             _generated = null; // the value is dropped from memory: it was shown once
             _savedIt = false;
+            _readBack = null;
             _result = new ResultNote(SetupKeysStep, true, "Backup confirmed. Set the key in the environment, restart, then check the keys.");
         });
     }
 
     private const string SetupKeysStep = "keys";
+
+    private string? _readBack;
+
+    /// <summary>The KEK and the directory key cannot be recovered if lost, so confirming their backup needs a read-back, not a tick-box.</summary>
+    private static bool NeedsReadBack(string purpose) => purpose is "kek" or "directory-key";
 
     private async Task SaveModesAsync() => await RunAsync(async () =>
     {

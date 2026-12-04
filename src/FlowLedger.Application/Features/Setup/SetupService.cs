@@ -199,8 +199,12 @@ internal sealed partial class SetupService(
         return SetupResult<SetupGeneratedKey>.Success(new SetupGeneratedKey(purpose.Id, purpose.EnvironmentName, value, id));
     }
 
-    /// <summary>Records that the operator saved the generated key (identified by its fingerprint).</summary>
-    public async Task<SetupResult<SetupStepView>> ConfirmKeyBackupAsync(string purposeId, string? keyId, CancellationToken ct)
+    /// <summary>
+    /// Records that the operator saved the generated key (identified by its fingerprint). For the keys whose loss is unrecoverable (the KEK and the directory
+    /// key) a tick-box is not enough (#338): the operator must paste the key back from the escrow copy and its fingerprint must match the generated one.
+    /// The pasted value is compared in memory and never stored, logged or returned.
+    /// </summary>
+    public async Task<SetupResult<SetupStepView>> ConfirmKeyBackupAsync(string purposeId, string? keyId, string? readBack, CancellationToken ct)
     {
         var purpose = SetupRegistry.KeyPurposes.FirstOrDefault(p => string.Equals(p.Id, purposeId, StringComparison.Ordinal));
         if (purpose is null)
@@ -212,6 +216,13 @@ internal sealed partial class SetupService(
         if (snapshot.FlagValue(SetupRegistry.KeyIdFlag(purpose.Id)) is not { } generated || !string.Equals(generated, keyId, StringComparison.Ordinal))
         {
             return SetupResult<SetupStepView>.Fail(409, "Nothing to confirm", "Generate this key first, then confirm with the key id shown next to it.");
+        }
+
+        if (purpose.Id is "kek" or "directory-key"
+            && (string.IsNullOrWhiteSpace(readBack) || !string.Equals(SetupKeys.KeyId(readBack.Trim()), generated, StringComparison.Ordinal)))
+        {
+            return SetupResult<SetupStepView>.Fail(409, "Escrow read-back does not match",
+                $"Fetch the key from your escrow copy (not from this screen) and paste it back. Its fingerprint must be {generated}. Losing this key makes the data it protects unrecoverable, so a tick-box is not accepted. The CLI check is: --kek-escrow verify --escrow-file <copy>.");
         }
 
         await store.SaveValuesAsync(SetupRegistry.Keys, [new SetupValueWrite(SetupRegistry.KeyBackupFlag(purpose.Id), "true", false)], clock.GetUtcNow(), ct);

@@ -226,6 +226,6 @@ internal sealed class TenantKeyManager : ITenantKeyManager
         }
     }
 
-    private static byte[] WrapAad(Guid tenantId, int version) =>
+    internal static byte[] WrapAad(Guid tenantId, int version) =>
         System.Text.Encoding.UTF8.GetBytes($"flowledger.dek.v1|{tenantId:D}|{version}");
 }

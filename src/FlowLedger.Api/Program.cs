@@ -28,6 +28,13 @@ if (args.Contains(TenantRekeyCommand.Flag))
     return;
 }
 
+// One-shot KEK generation and escrow read-back (`--kek-escrow generate|verify --escrow-file F`, issue #338).
+if (args.Contains(KekEscrowCommand.Flag))
+{
+    Environment.ExitCode = await KekEscrowCommand.RunAsync(args);
+    return;
+}
+
 // One-shot guided cleanup of the ADR 0014 mirrored second tenant (`--duplicate-tenant-cleanup [--snapshot | --remove <tenant> --confirm <token>]`, issue #338).
 if (args.Contains(DuplicateTenantCleanupCommand.Flag))
 {

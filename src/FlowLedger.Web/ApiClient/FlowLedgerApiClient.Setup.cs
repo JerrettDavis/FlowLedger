@@ -32,8 +32,8 @@ public sealed partial class FlowLedgerApiClient
     public Task<SetupGeneratedKeyDto> GenerateSetupKeyAsync(string purpose, CancellationToken ct = default) =>
         SetupCallAsync<SetupGeneratedKeyDto>("generate the key", HttpMethod.Post, $"/api/setup/keys/{Uri.EscapeDataString(purpose)}/generate", null, ct);
 
-    public Task<SetupStepDto> ConfirmSetupKeyBackupAsync(string purpose, string keyId, CancellationToken ct = default) =>
-        SetupCallAsync<SetupStepDto>("confirm the key backup", HttpMethod.Post, $"/api/setup/keys/{Uri.EscapeDataString(purpose)}/confirm-backup", new { keyId }, ct);
+    public Task<SetupStepDto> ConfirmSetupKeyBackupAsync(string purpose, string keyId, string? readBack = null, CancellationToken ct = default) =>
+        SetupCallAsync<SetupStepDto>("confirm the key backup", HttpMethod.Post, $"/api/setup/keys/{Uri.EscapeDataString(purpose)}/confirm-backup", new { keyId, readBack }, ct);
 
     public Task<SetupModeOutcomeDto> SetSetupModeAsync(string? signupMode, string? billingMode, CancellationToken ct = default) =>
         SetupCallAsync<SetupModeOutcomeDto>("save the modes", HttpMethod.Put, "/api/setup/mode", new { signupMode, billingMode }, ct);
