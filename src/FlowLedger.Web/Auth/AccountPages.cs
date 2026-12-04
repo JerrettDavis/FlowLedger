@@ -64,7 +64,7 @@ internal static class AccountPages
         $"<input type=\"hidden\" name=\"returnUrl\" value=\"{E(returnUrl)}\">";
 
     public static string Login(PageModel m, string returnUrl, string? email, IEnumerable<string>? errors, string? notice,
-        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen, LegalLinks? legal = null)
+        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen, LegalLinks? legal = null, bool passkeys = false)
     {
         var q = Uri.EscapeDataString(returnUrl);
         var sb = new StringBuilder(Messages(errors, notice));
@@ -91,6 +91,13 @@ internal static class AccountPages
             {
                 sb.Append("<a class=\"btn alt\" href=\"/auth/oidc?returnUrl=").Append(q).Append("\">Organisation sign-in</a>");
             }
+        }
+
+        if (passkeys)
+        {
+            sb.Append("<p class=\"sep\">or</p><button type=\"button\" class=\"btn alt\" data-passkey-login data-field=\"").Append(E(m.AntiforgeryField))
+                .Append("\" data-token=\"").Append(E(m.AntiforgeryToken)).Append("\" data-return=\"").Append(E(returnUrl)).Append("\">Sign in with a passkey</button>")
+                .Append("<div class=\"msg err\" role=\"alert\" id=\"passkey-msg\" hidden></div><script src=\"").Append(PasskeyScript.Path).Append("\" defer></script>");
         }
 
         sb.Append(LegalFooter(legal));
@@ -184,7 +191,8 @@ internal static class AccountPages
     }
 
     /// <summary>The account security page: second-factor status and the way into enrolment (when the operator turned it on) or removal.</summary>
-    public static string Security(PageModel m, MfaStatus status, bool totpEnrolmentOpen, IEnumerable<string>? errors, string? notice)
+    public static string Security(PageModel m, MfaStatus status, bool totpEnrolmentOpen, IEnumerable<string>? errors, string? notice,
+        IReadOnlyList<PasskeyView>? passkeys = null, bool passkeysOpen = false)
     {
         var sb = new StringBuilder(Messages(errors, notice));
         if (status.TotpEnabled)
@@ -202,6 +210,33 @@ internal static class AccountPages
         else
         {
             sb.Append("<p>Authenticator app: <strong>off</strong>. Second-step sign-in is not available on this server.</p>");
+        }
+
+        if (passkeysOpen)
+        {
+            sb.Append("<h2>Passkeys</h2>");
+            if (passkeys is { Count: > 0 })
+            {
+                sb.Append("<ul>");
+                foreach (var key in passkeys)
+                {
+                    sb.Append("<li>").Append(E(key.Name)).Append(" <form method=\"post\" action=\"/auth/security/passkeys/remove\" style=\"display:inline\">").Append(Hidden(m))
+                        .Append("<input type=\"hidden\" name=\"id\" value=\"").Append(E(key.Id)).Append("\">")
+                        .Append("<label for=\"rm-").Append(E(key.Id)).Append("\">Password to remove</label><input id=\"rm-").Append(E(key.Id))
+                        .Append("\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required maxlength=\"256\"><button type=\"submit\">Remove</button></form></li>");
+                }
+
+                sb.Append("</ul>");
+            }
+            else
+            {
+                sb.Append("<p>No passkeys yet. A passkey replaces your password and second step with your device lock.</p>");
+            }
+
+            sb.Append("<label for=\"passkey-name\">Name (for example &quot;Laptop&quot;)</label><input id=\"passkey-name\" type=\"text\" maxlength=\"").Append(LocalPasskeyService.MaxNameLength).Append("\">");
+            sb.Append("<label for=\"passkey-password\">Current password</label><input id=\"passkey-password\" type=\"password\" autocomplete=\"current-password\" maxlength=\"256\">");
+            sb.Append("<button type=\"button\" data-passkey-add data-field=\"").Append(E(m.AntiforgeryField)).Append("\" data-token=\"").Append(E(m.AntiforgeryToken)).Append("\">Add a passkey</button>");
+            sb.Append("<div class=\"msg err\" role=\"alert\" id=\"passkey-msg\" hidden></div><script src=\"").Append(PasskeyScript.Path).Append("\" defer></script>");
         }
 
         sb.Append("<p class=\"links\"><a href=\"/auth/change-password\">Change password</a><a href=\"/\">Back to FlowLedger</a></p>");
