@@ -71,7 +71,7 @@ public static partial class TenantMappingValidator
 
         var services = ctx.HttpContext.RequestServices;
         var outcome = await EvaluateAsync(ctx.Principal, last, now,
-            (tenant, ct) => ListUserIdsAsync(services, tenant, ct), ctx.HttpContext.RequestAborted);
+            (tenant, ct) => ListUserIdsAsync(services, tenant, ct, LoginOf(ctx.Principal)), ctx.HttpContext.RequestAborted);
 
         switch (outcome)
         {
@@ -93,7 +93,11 @@ public static partial class TenantMappingValidator
 
     private sealed record IdentityRow(Guid UserId);
 
-    internal static async Task<IReadOnlyCollection<Guid>?> ListUserIdsAsync(IServiceProvider services, Guid tenant, CancellationToken ct)
+    /// <summary>The signed-in login id from the principal (#353: the API applies the login's role, so even this lookup must name the login).</summary>
+    internal static Guid? LoginOf(ClaimsPrincipal? principal) =>
+        Guid.TryParse(principal?.FindFirst(AuthSetup.UserClaim)?.Value, out var id) ? id : null;
+
+    internal static async Task<IReadOnlyCollection<Guid>?> ListUserIdsAsync(IServiceProvider services, Guid tenant, CancellationToken ct, Guid? login = null)
     {
         var authOptions = services.GetRequiredService<IOptions<FlowLedger.Web.ApiClient.ApiAuthOptions>>().Value;
         var apiKey = authOptions.Key;
@@ -103,7 +107,17 @@ public static partial class TenantMappingValidator
         req.Headers.TryAddWithoutValidation("X-Tenant-Id", tenant.ToString());
         if (!string.IsNullOrEmpty(authOptions.TenantSigningKey))
         {
-            req.Headers.TryAddWithoutValidation("X-Tenant-Sig", FlowLedger.Web.ApiClient.TenantAssertionSigner.SignV2(authOptions.TenantSigningKey, tenant, DateTimeOffset.UtcNow, "GET", "/api/users/identities"));
+            var tenantSig = FlowLedger.Web.ApiClient.TenantAssertionSigner.SignV2(authOptions.TenantSigningKey, tenant, DateTimeOffset.UtcNow, "GET", "/api/users/identities");
+            req.Headers.TryAddWithoutValidation("X-Tenant-Sig", tenantSig);
+            if (login is { } loginId)
+            {
+                req.Headers.TryAddWithoutValidation("X-Login-Sig", FlowLedger.Web.ApiClient.TenantAssertionSigner.SignLogin(authOptions.TenantSigningKey, tenant, loginId, tenantSig, "GET", "/api/users/identities"));
+            }
+        }
+
+        if (login is { } acting)
+        {
+            req.Headers.TryAddWithoutValidation("X-Login-Id", acting.ToString());
         }
         using var resp = await http.SendAsync(req, ct);
         if (!resp.IsSuccessStatusCode)

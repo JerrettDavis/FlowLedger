@@ -1,3 +1,4 @@
+using FlowLedger.Api.Auth;
 using FlowLedger.Application.Features.Users;
 
 namespace FlowLedger.Api.Endpoints;
@@ -41,19 +42,40 @@ internal static class UserEndpoints
         .WithSummary("Map an authenticated external identity to its FlowLedger user and tenant (creating on first sight)");
 
         // ── Linked logins: several IdP accounts, one tenant ─────────────────────────────────────────────
-        group.MapGet("/identities", async (FlowLedger.SharedKernel.ITenantContext tenant, IUserDirectory users, CancellationToken ct) =>
-                Results.Ok(await users.ListIdentitiesAsync(tenant.TenantId, ct)))
-            .WithName("ListLinkedLogins").WithSummary("Logins linked to the caller's tenant");
+        // #353: each login carries its role. Roles are reported even while enforcement is off (every login is then an Owner anyway).
+        group.MapGet("/identities", async (FlowLedger.SharedKernel.ITenantContext tenant, ITenantRoleDirectory roles, CancellationToken ct) =>
+                Results.Ok((await roles.ListLoginsAsync(tenant.TenantId, ct))
+                    .Select(l => new { l.UserId, l.Issuer, l.Subject, l.Email, l.DisplayName, l.LastLoginUtc, role = l.Role.ToWire() })))
+            .WithName("ListLinkedLogins").WithSummary("Logins linked to the caller's tenant, with their role");
 
-        group.MapPost("/link-code", async (FlowLedger.SharedKernel.ITenantContext tenant, IUserDirectory users, CancellationToken ct) =>
+        group.MapPost("/link-code", async (string? role, FlowLedger.SharedKernel.ITenantContext tenant, ITenantRoleDirectory roles, TenantRoleAccessor actor, CancellationToken ct) =>
             {
-                var c = await users.CreateLinkCodeAsync(tenant.TenantId, ct);
-                return Results.Ok(new { code = c.Code, expiresUtc = c.ExpiresUtc });
+                // The role goes in the query string (not a body) so the audit trail, which records the route, shows what was granted.
+                var granted = TenantRole.Member;
+                if (role is not null && !TenantRoles.TryParse(role, out granted))
+                {
+                    return Results.Problem(title: "Unknown role", detail: "Use viewer, member, admin or owner.", statusCode: StatusCodes.Status400BadRequest);
+                }
+
+                // An Admin invites logins but cannot mint equals or owners; only an Owner can hand out Admin or Owner codes.
+                if (await actor.CurrentRoleAsync(ct) is { } mine && mine != TenantRole.Owner && granted > TenantRole.Member)
+                {
+                    return Results.Problem(title: "Only an owner can invite an admin or owner", statusCode: StatusCodes.Status403Forbidden);
+                }
+
+                var c = await roles.CreateLinkCodeAsync(tenant.TenantId, granted, ct);
+                return Results.Ok(new { code = c.Code, expiresUtc = c.ExpiresUtc, role = granted.ToWire() });
             })
-            .WithName("CreateLinkCode").WithSummary("Single-use, 15-minute code that links another login to this tenant");
+            .WithName("CreateLinkCode").WithSummary("Single-use, 15-minute code that links another login to this tenant (optional ?role=viewer|member|admin|owner, default member)");
 
-        group.MapPost("/link", async (RedeemLinkRequest req, FlowLedger.SharedKernel.ITenantContext tenant, IUserDirectory users, CancellationToken ct) =>
+        group.MapPost("/link", async (RedeemLinkRequest req, FlowLedger.SharedKernel.ITenantContext tenant, IUserDirectory users, TenantRoleAccessor actor, CancellationToken ct) =>
             {
+                // With roles on, a login can only redeem a code for itself (it is about to leave this tenant, so nobody else may trigger that).
+                if (actor.Enabled && actor.LoginId != req.UserId)
+                {
+                    return Results.Problem(title: "A login can only redeem a code for itself", statusCode: StatusCodes.Status403Forbidden);
+                }
+
                 // The caller (trusted Web backend) names the signed-in login; it must belong to the tenant in the header.
                 var mine = await users.ListIdentitiesAsync(tenant.TenantId, ct);
                 if (mine.All(i => i.UserId != req.UserId))
@@ -65,6 +87,7 @@ internal static class UserEndpoints
                 return outcome switch
                 {
                     LinkOutcome.Linked or LinkOutcome.AlreadyLinked => Results.Ok(new { outcome = outcome.ToString() }),
+                    LinkOutcome.LastOwner => Results.Problem(title: "Make another login an owner first", detail: "This login is the only owner of its account, which still has other logins.", statusCode: StatusCodes.Status409Conflict),
                     _ => Results.Problem(title: "Invalid or expired code", statusCode: StatusCodes.Status400BadRequest),
                 };
             })
@@ -73,8 +96,52 @@ internal static class UserEndpoints
         group.MapDelete("/identities/{userId:guid}", async (Guid userId, FlowLedger.SharedKernel.ITenantContext tenant, IUserDirectory users, CancellationToken ct) =>
                 await users.UnlinkAsync(tenant.TenantId, userId, ct)
                     ? Results.NoContent()
-                    : Results.Problem(title: "Cannot unlink: unknown login or it is the only login on this tenant", statusCode: StatusCodes.Status409Conflict))
-            .WithName("UnlinkLogin").WithSummary("Detach a login from this tenant (the last login cannot be detached)");
+                    : Results.Problem(title: "Cannot unlink: unknown login, the only login, or the only owner of this tenant", statusCode: StatusCodes.Status409Conflict))
+            .WithName("UnlinkLogin").WithSummary("Detach a login from this tenant (the last login, and the last owner, cannot be detached)");
+
+        // #353: roles. Both routes answer 404 until Tenancy:Roles:Enabled is true. The new role is in the route so the audit trail records it.
+        group.MapPut("/identities/{userId:guid}/role/{role}", async (Guid userId, string role, FlowLedger.SharedKernel.ITenantContext tenant, ITenantRoleDirectory roles, TenantRoleAccessor actor, CancellationToken ct) =>
+            {
+                if (!actor.Enabled)
+                {
+                    return Results.NotFound();
+                }
+
+                if (!TenantRoles.TryParse(role, out var parsed))
+                {
+                    return Results.Problem(title: "Unknown role", detail: "Use viewer, member, admin or owner.", statusCode: StatusCodes.Status400BadRequest);
+                }
+
+                return await roles.SetRoleAsync(tenant.TenantId, userId, parsed, ct) switch
+                {
+                    SetRoleOutcome.Changed or SetRoleOutcome.Unchanged => Results.Ok(new { userId, role = parsed.ToWire() }),
+                    SetRoleOutcome.LastOwner => Results.Problem(title: "A tenant must keep at least one owner", detail: "Make another login an owner first, or transfer ownership.", statusCode: StatusCodes.Status409Conflict),
+                    _ => Results.Problem(title: "Unknown login", statusCode: StatusCodes.Status404NotFound),
+                };
+            })
+            .WithName("ChangeLoginRole").WithSummary("Set a login's role (owner only; the last owner cannot be demoted)");
+
+        group.MapPost("/identities/{userId:guid}/make-owner", async (Guid userId, FlowLedger.SharedKernel.ITenantContext tenant, ITenantRoleDirectory roles, TenantRoleAccessor actor, CancellationToken ct) =>
+            {
+                if (!actor.Enabled)
+                {
+                    return Results.NotFound();
+                }
+
+                if (actor.LoginId is not { } me)
+                {
+                    return Results.Problem(title: "No acting login", statusCode: StatusCodes.Status403Forbidden);
+                }
+
+                return await roles.TransferOwnershipAsync(tenant.TenantId, me, userId, ct) switch
+                {
+                    TransferOutcome.Transferred => Results.Ok(new { newOwner = userId, previousOwnerRole = TenantRole.Admin.ToWire() }),
+                    TransferOutcome.SameLogin => Results.Problem(title: "Pick another login to become the owner", statusCode: StatusCodes.Status400BadRequest),
+                    TransferOutcome.NotOwner => Results.Problem(title: "Only an owner can transfer ownership", statusCode: StatusCodes.Status403Forbidden),
+                    _ => Results.Problem(title: "Unknown login", statusCode: StatusCodes.Status404NotFound),
+                };
+            })
+            .WithName("TransferOwnership").WithSummary("Make another login an owner and demote the caller to admin (owner only)");
 
         return app;
     }

@@ -39,6 +39,14 @@ public sealed partial class FlowLedgerApiClient
             _http.DefaultRequestHeaders.Remove("X-Tenant-Id");
             _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Tenant-Id", tenant);
         }
+
+        // #353: name the acting login so the API can apply its role (ignored unless Tenancy:Roles:Enabled). The handler signs it.
+        if (task is { IsCompletedSuccessfully: true }
+            && task.Result.User.FindFirst(FlowLedger.Web.Auth.AuthSetup.UserClaim)?.Value is { Length: > 0 } login)
+        {
+            _http.DefaultRequestHeaders.Remove("X-Login-Id");
+            _http.DefaultRequestHeaders.TryAddWithoutValidation("X-Login-Id", login);
+        }
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────

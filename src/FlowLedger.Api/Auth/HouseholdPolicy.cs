@@ -19,7 +19,7 @@ internal static class HouseholdPolicy
         new AuthorizationPolicyBuilder()
             .AddAuthenticationSchemes(ApiKeyAuthenticationHandler.SchemeName)
             .RequireAuthenticatedUser()
-            .AddRequirements(new HouseholdOperatorRequirement())
+            .AddRequirements(new HouseholdOperatorRequirement(), TenantRoleRequirement.Instance)
             .Build();
 }
 
@@ -60,6 +60,16 @@ internal sealed class HouseholdAuthorizationResultHandler : IAuthorizationMiddle
         {
             await Results.Problem(
                 title: "This operation is limited to the household owner",
+                statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
+            return;
+        }
+
+        if (authorizeResult.Forbidden
+            && authorizeResult.AuthorizationFailure?.FailedRequirements.OfType<TenantRoleRequirement>().Any() == true)
+        {
+            await Results.Problem(
+                title: "Your role in this account does not allow this action",
+                detail: "Ask an owner of the account to change your role (Linked logins).",
                 statusCode: StatusCodes.Status403Forbidden).ExecuteAsync(context);
             return;
         }

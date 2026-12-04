@@ -18,6 +18,13 @@ public sealed class TenantAssertionSignerTests
             .Should().Be("v2.1795003200.000102030405060708090a0b0c0d0e0f.61d03c130037c0e18e14b229d0309d627b5adb740ea27982f29fd8c1a4d824e0");
 
     [Fact]
+    public void Login_signature_matches_the_golden_vector_the_API_verifier_checks()
+        => TenantAssertionSigner.SignLogin(
+                "test-signing-key", Guid.Parse("11111111-2222-3333-4444-555555555555"), Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+                "v2.1795003200.000102030405060708090a0b0c0d0e0f.61d03c130037c0e18e14b229d0309d627b5adb740ea27982f29fd8c1a4d824e0", "post", "/api/accounts")
+            .Should().Be("1514ca459b76bbe9d1ba0e923334e7df7770a57ffe3d70d06fe0353350b2453a");
+
+    [Fact]
     public void V2_uses_a_fresh_nonce_per_signature()
     {
         var tenant = Guid.NewGuid();
