@@ -25,8 +25,9 @@ else
 {
     <MudPaper Class="pa-4 mb-4" Outlined="true">
         <MudText Typo="Typo.subtitle1" Class="mb-2">Logins on this account</MudText>
+        <div class="fl-scroll-x">
         <MudSimpleTable Dense="true">
-            <thead><tr><th>Login</th><th>Email</th><th>Role</th><th class="fl-hide-sm">Last sign-in</th><th></th></tr></thead>
+            <thead><tr><th>Login</th><th>Email</th><th class="fl-hide-sm">Role</th><th class="fl-hide-sm">Last sign-in</th><th></th></tr></thead>
             <tbody>
             @if (_logins.Count == 0)
             {
@@ -35,9 +36,9 @@ else
             @foreach (var l in _logins)
             {
                 <tr>
-                    <td>@(l.DisplayName ?? l.Subject) @if (l.UserId == _me) { <MudChip T="string" Size="Size.Small" Color="Color.Primary">this login</MudChip> }</td>
+                    <td>@(l.DisplayName ?? l.Subject) @if (l.UserId == _me) { <MudChip T="string" Size="Size.Small" Color="Color.Primary">this login</MudChip> }@if (RolesOn) { <span class="fl-show-sm fl-muted">Role: @l.Role</span> }</td>
                     <td class="fl-wrap-anywhere">@l.Email</td>
-                    <td>
+                    <td class="fl-hide-sm">
                         @if (RolesOn && _isOwner)
                         {
                             <MudSelect T="string" Dense="true" Margin="Margin.Dense" Variant="Variant.Outlined" Value="@l.Role" ValueChanged="@(r => ChangeRole(l, r))"
@@ -68,6 +69,7 @@ else
             }
             </tbody>
         </MudSimpleTable>
+        </div>
     </MudPaper>
 
     <MudPaper Class="pa-4 mb-4" Outlined="true">
