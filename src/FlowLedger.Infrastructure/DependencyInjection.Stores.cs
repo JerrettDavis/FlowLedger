@@ -21,8 +21,11 @@ public static partial class DependencyInjection
     /// <summary>Host-wide stores (not tenant-filtered): users, tenants, erasure, webhook replay, provider call ledger, audit log, job history.</summary>
     private static void AddHostWideStores(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSingleton<FlowLedger.Application.Features.Users.IUserDirectory>(sp =>
-            new EfUserDirectory(sp.GetRequiredService<HostDb>(), TenancySettings.Legacy(configuration)));
+        services.AddSingleton(sp =>
+            new EfUserDirectory(sp.GetRequiredService<HostDb>(), TenancySettings.Legacy(configuration), TenancySettings.Roles(configuration)));
+        services.AddSingleton<FlowLedger.Application.Features.Users.IUserDirectory>(sp => sp.GetRequiredService<EfUserDirectory>());
+        services.AddSingleton<FlowLedger.Application.Features.Users.ITenantRoleDirectory>(sp => sp.GetRequiredService<EfUserDirectory>());
+        services.AddSingleton(TenancySettings.Roles(configuration));
         services.AddSingleton<FlowLedger.Application.Abstractions.IWebhookReplayStore>(sp =>
             new EfWebhookReplayStore(sp.GetRequiredService<HostDb>()));
         services.AddSingleton<FlowLedger.Application.Features.Users.ITenantRegistry>(sp =>

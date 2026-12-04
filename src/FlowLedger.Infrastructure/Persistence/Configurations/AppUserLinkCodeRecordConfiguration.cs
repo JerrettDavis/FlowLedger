@@ -1,3 +1,4 @@
+using FlowLedger.Application.Features.Users;
 using FlowLedger.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -15,5 +16,7 @@ internal sealed class AppUserLinkCodeRecordConfiguration : IEntityTypeConfigurat
         builder.Property(r => r.CreatedUtc).HasColumnName("created_utc").HasDefaultValueSql("now()");
         builder.Property(r => r.ExpiresUtc).HasColumnName("expires_utc");
         builder.Property(r => r.UsedUtc).HasColumnName("used_utc");
+        // The database default ('member', set in the migration) only covers rows written by an older build; the model always writes the role.
+        builder.Property(r => r.Role).HasColumnName("role").HasMaxLength(16).HasConversion(r => r.ToWire(), v => Enum.Parse<TenantRole>(v, true));
     }
 }

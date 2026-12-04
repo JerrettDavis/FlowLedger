@@ -1,3 +1,5 @@
+using FlowLedger.Application.Features.Users;
+
 namespace FlowLedger.Infrastructure.Persistence.Entities;
 
 /// <summary>
@@ -17,9 +19,12 @@ internal sealed class AppUserRecord
     public DateTimeOffset LastLoginUtc { get; private set; }
     public bool EmailVerified { get; private set; }
 
+    /// <summary>Role in <see cref="HomeTenantId"/> (#353). Stored always, enforced only when <c>Tenancy:Roles:Enabled</c>.</summary>
+    public TenantRole Role { get; set; }
+
     private AppUserRecord() { }
 
-    public static AppUserRecord Create(Guid id, string issuer, string subject, string? email, string? displayName, Guid tenantId, bool emailVerified) =>
+    public static AppUserRecord Create(Guid id, string issuer, string subject, string? email, string? displayName, Guid tenantId, bool emailVerified, TenantRole role) =>
         new()
         {
             Id = id,
@@ -29,6 +34,7 @@ internal sealed class AppUserRecord
             DisplayName = displayName,
             HomeTenantId = tenantId,
             EmailVerified = emailVerified,
+            Role = role,
             CreatedUtc = DateTimeOffset.UtcNow,
             LastLoginUtc = DateTimeOffset.UtcNow,
         };

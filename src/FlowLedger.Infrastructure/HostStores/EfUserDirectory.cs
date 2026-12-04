@@ -13,8 +13,12 @@ namespace FlowLedger.Infrastructure.HostStores;
 /// or by redeeming a link code from a signed-in login. The directory spans tenants by design, so it is host-wide (<see cref="HostDb"/>,
 /// listed in <see cref="HostWideEntities"/>). Everything here is additive: no statement deletes or rewrites tenant data.
 /// </summary>
-internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : IUserDirectory
+internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy, TenantRolesOptions? roleOptions = null) : IUserDirectory, ITenantRoleDirectory
 {
+    // #353: roles are stored always but only constrain anything when enabled. Off, every login that joins a tenant is an Owner, which is exactly
+    // the pre-roles behaviour (any linked login can do anything) and keeps the last-Owner rules from refusing unlinks that work today.
+    private bool RolesEnabled => roleOptions?.Enabled == true;
+
     public static readonly TimeSpan LinkCodeLifetime = TimeSpan.FromMinutes(15);
     private const string CodeAlphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; // no 0/O/1/I/L
     private const string ProvisionLock = "SELECT pg_advisory_xact_lock(hashtext('flowledger-user-provision'))";
@@ -58,6 +62,8 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : I
             && Split(legacy.OwnerEmail).Contains(identity.Email!.Trim(), StringComparer.OrdinalIgnoreCase);
 
         Guid? tenantId = subjectMatches || emailMatches ? legacy.LegacyTenantId : null;
+        // The configured household owner's logins and brand-new tenants start as Owner; a login auto-linked by email joins an existing tenant as a Member.
+        var role = TenantRole.Owner;
 
         // 2. Same person, other login: a verified email already held by a verified existing login joins that tenant.
         if (tenantId is null && legacy.AutoLinkVerifiedEmail && emailTrusted)
@@ -72,6 +78,10 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : I
                 .OrderBy(u => u.CreatedUtc)
                 .Select(u => (Guid?)u.HomeTenantId)
                 .FirstOrDefaultAsync(ct);
+            if (tenantId is not null && RolesEnabled)
+            {
+                role = TenantRole.Member;
+            }
         }
 
         // 3. Otherwise a brand-new person: a fresh, empty tenant (link it later with a code if it is the same person),
@@ -84,7 +94,7 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : I
         tenantId ??= Guid.NewGuid();
 
         var userId = Guid.NewGuid();
-        db.AppUsers.Add(AppUserRecord.Create(userId, identity.Issuer, identity.Subject, identity.Email, identity.DisplayName, tenantId.Value, emailTrusted));
+        db.AppUsers.Add(AppUserRecord.Create(userId, identity.Issuer, identity.Subject, identity.Email, identity.DisplayName, tenantId.Value, emailTrusted, role));
         await db.SaveChangesAsync(ct);
 
         await RegisterTenantAsync(db, tenantId.Value, ct);
@@ -111,7 +121,87 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : I
         return rows.Select(u => new LinkedIdentity(u.Id, u.Issuer, u.Subject, u.Email, u.DisplayName, u.LastLoginUtc)).ToList();
     }
 
-    public async Task<LinkCode> CreateLinkCodeAsync(Guid tenantId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<RoleLogin>> ListLoginsAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        var rows = await db.AppUsers.AsNoTracking().Where(u => u.HomeTenantId == tenantId).OrderBy(u => u.CreatedUtc).ToListAsync(ct);
+        return rows.Select(u => new RoleLogin(u.Id, u.Issuer, u.Subject, u.Email, u.DisplayName, u.LastLoginUtc, u.Role)).ToList();
+    }
+
+    public async Task<TenantRole?> GetRoleAsync(Guid tenantId, Guid userId, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        return await db.AppUsers.AsNoTracking().Where(u => u.Id == userId && u.HomeTenantId == tenantId).Select(u => (TenantRole?)u.Role).FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<SetRoleOutcome> SetRoleAsync(Guid tenantId, Guid userId, TenantRole role, CancellationToken ct = default)
+    {
+        await using var db = await OpenAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync(ProvisionLock, ct);
+
+        var user = await db.AppUsers.SingleOrDefaultAsync(u => u.Id == userId && u.HomeTenantId == tenantId, ct);
+        if (user is null)
+        {
+            return SetRoleOutcome.NotFound;
+        }
+
+        if (user.Role == role)
+        {
+            return SetRoleOutcome.Unchanged;
+        }
+
+        if (user.Role == TenantRole.Owner && await IsOnlyOwnerAsync(db, tenantId, ct))
+        {
+            return SetRoleOutcome.LastOwner;
+        }
+
+        user.Role = role;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return SetRoleOutcome.Changed;
+    }
+
+    public async Task<TransferOutcome> TransferOwnershipAsync(Guid tenantId, Guid fromUserId, Guid toUserId, CancellationToken ct = default)
+    {
+        if (fromUserId == toUserId)
+        {
+            return TransferOutcome.SameLogin;
+        }
+
+        await using var db = await OpenAsync(ct);
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync(ProvisionLock, ct);
+
+        var users = await db.AppUsers.Where(u => u.HomeTenantId == tenantId && (u.Id == fromUserId || u.Id == toUserId)).ToListAsync(ct);
+        var from = users.SingleOrDefault(u => u.Id == fromUserId);
+        var to = users.SingleOrDefault(u => u.Id == toUserId);
+        if (from is null || to is null)
+        {
+            return TransferOutcome.NotFound;
+        }
+
+        if (from.Role != TenantRole.Owner)
+        {
+            return TransferOutcome.NotOwner;
+        }
+
+        // Promote first, then demote: the tenant has at least one Owner at every point, and both writes commit together.
+        to.Role = TenantRole.Owner;
+        from.Role = TenantRole.Admin;
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return TransferOutcome.Transferred;
+    }
+
+    /// <summary>True when roles are enforced and the tenant has exactly one Owner (callers hold the provisioning lock).</summary>
+    private async Task<bool> IsOnlyOwnerAsync(FlowLedgerDbContext db, Guid tenantId, CancellationToken ct) =>
+        RolesEnabled && await db.AppUsers.CountAsync(u => u.HomeTenantId == tenantId && u.Role == TenantRole.Owner, ct) <= 1;
+
+    public Task<LinkCode> CreateLinkCodeAsync(Guid tenantId, CancellationToken ct = default) =>
+        CreateLinkCodeAsync(tenantId, TenantRole.Member, ct);
+
+    public async Task<LinkCode> CreateLinkCodeAsync(Guid tenantId, TenantRole role, CancellationToken ct = default)
     {
         var chars = new char[10];
         for (var i = 0; i < chars.Length; i++)
@@ -122,7 +212,7 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : I
         var code = new string(chars);
         var expires = DateTimeOffset.UtcNow.Add(LinkCodeLifetime);
         await using var db = await OpenAsync(ct);
-        db.AppUserLinkCodes.Add(AppUserLinkCodeRecord.Create(HashCode(code), tenantId, expires));
+        db.AppUserLinkCodes.Add(AppUserLinkCodeRecord.Create(HashCode(code), tenantId, expires, role));
         await db.SaveChangesAsync(ct);
         return new LinkCode($"{code[..5]}-{code[5..]}", expires);
     }
@@ -148,9 +238,17 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : I
             return LinkOutcome.InvalidOrExpired;
         }
 
-        link.MarkUsed();
         var current = user.HomeTenantId;
         var target = link.TargetTenantId;
+
+        // #353: the only Owner of a tenant that still has other logins must not walk away from it (the code stays usable).
+        if (target != current && user.Role == TenantRole.Owner && await IsOnlyOwnerAsync(db, current, ct)
+            && await db.AppUsers.AnyAsync(u => u.HomeTenantId == current && u.Id != user.Id, ct))
+        {
+            return LinkOutcome.LastOwner;
+        }
+
+        link.MarkUsed();
         if (target == current)
         {
             await db.SaveChangesAsync(ct);
@@ -160,6 +258,7 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : I
 
         // Re-point only this login. The old tenant and all its rows are left intact (nothing is deleted or merged).
         user.HomeTenantId = target;
+        user.Role = RolesEnabled ? link.Role : TenantRole.Owner;
         await db.SaveChangesAsync(ct);
 
         // #169: the target is certainly in use; the old tenant is now orphaned when this was its last login (kept visible in the
@@ -183,10 +282,12 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy) : I
         // Detached login gets its own fresh tenant; refused when it is the tenant's only login.
         var user = await db.AppUsers.SingleOrDefaultAsync(u => u.Id == userId && u.HomeTenantId == tenantId, ct);
         var fresh = default(Guid?);
-        if (user is not null && await db.AppUsers.CountAsync(u => u.HomeTenantId == tenantId, ct) > 1)
+        if (user is not null && await db.AppUsers.CountAsync(u => u.HomeTenantId == tenantId, ct) > 1
+            && !(user.Role == TenantRole.Owner && await IsOnlyOwnerAsync(db, tenantId, ct)))
         {
             fresh = Guid.NewGuid();
             user.HomeTenantId = fresh.Value;
+            user.Role = TenantRole.Owner; // the owner of its own, fresh tenant
             await db.SaveChangesAsync(ct);
             await RegisterTenantAsync(db, fresh.Value, ct);
         }

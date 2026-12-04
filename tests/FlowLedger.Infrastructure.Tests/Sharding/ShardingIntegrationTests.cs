@@ -108,7 +108,7 @@ public sealed class ShardingFixture : IAsyncLifetime
         if (asLogin)
         {
             await using var host = Services.GetRequiredService<HostDb>().Create();
-            host.AppUsers.Add(AppUserRecord.Create(Guid.NewGuid(), "test", "sub-" + ledgerTenant, null, null, ledgerTenant, false));
+            host.AppUsers.Add(AppUserRecord.Create(Guid.NewGuid(), "test", "sub-" + ledgerTenant, null, null, ledgerTenant, false, FlowLedger.Application.Features.Users.TenantRole.Owner));
             await host.SaveChangesAsync();
         }
 

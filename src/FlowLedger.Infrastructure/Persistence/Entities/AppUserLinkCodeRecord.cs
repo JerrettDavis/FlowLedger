@@ -1,3 +1,5 @@
+using FlowLedger.Application.Features.Users;
+
 namespace FlowLedger.Infrastructure.Persistence.Entities;
 
 /// <summary>
@@ -12,10 +14,13 @@ internal sealed class AppUserLinkCodeRecord
     public DateTimeOffset ExpiresUtc { get; private set; }
     public DateTimeOffset? UsedUtc { get; private set; }
 
+    /// <summary>Role the redeeming login gets (#353).</summary>
+    public TenantRole Role { get; private set; }
+
     private AppUserLinkCodeRecord() { }
 
-    public static AppUserLinkCodeRecord Create(string codeHash, Guid tenantId, DateTimeOffset expiresUtc) =>
-        new() { CodeHash = codeHash, TargetTenantId = tenantId, CreatedUtc = DateTimeOffset.UtcNow, ExpiresUtc = expiresUtc };
+    public static AppUserLinkCodeRecord Create(string codeHash, Guid tenantId, DateTimeOffset expiresUtc, TenantRole role) =>
+        new() { CodeHash = codeHash, TargetTenantId = tenantId, CreatedUtc = DateTimeOffset.UtcNow, ExpiresUtc = expiresUtc, Role = role };
 
     public void MarkUsed() => UsedUtc = DateTimeOffset.UtcNow;
 }
