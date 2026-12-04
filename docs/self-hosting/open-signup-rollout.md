@@ -99,6 +99,17 @@ pg_dump -Fc -h <host> -U <owner role> flowledger > flowledger-pre-rollout.dump
 ADR 0014 records a second household tenant that mirrors 735 rows of the first. Left alone it would be encrypted, fingerprinted, billed and given a directory
 row like any other tenant. The application cannot know which one is the real household: **you decide.**
 
+**Guided command (issue #338).** The steps below can also be driven by one idempotent command, which never picks the tenant for you:
+
+```bash
+dotnet FlowLedger.Api.dll --duplicate-tenant-cleanup                       # read-only: tenants, logins, data, and which tenants mirror each other by transaction content
+dotnet FlowLedger.Api.dll --duplicate-tenant-cleanup --snapshot            # verified snapshot + restore drill (the same code as backup-now)
+dotnet FlowLedger.Api.dll --duplicate-tenant-cleanup --remove <tenant>     # prints the token; changes nothing
+dotnet FlowLedger.Api.dll --duplicate-tenant-cleanup --remove <tenant> --confirm remove-<token>
+```
+
+Removal runs only for a tenant that detection still flags as one side of a mirrored pair (at least 90% of the smaller tenant's plaintext transaction content has a twin), never the household tenant, only with the echoed token, and only when a snapshot with a passing restore drill finished in the last 60 minutes (`--max-backup-age-minutes N`). It uses the same erasure as the offboard route and re-counts the tenant's transactions afterwards. Exit codes: 0 ok, 1 failure, 2 not configured, 3 nothing or ambiguous (decide by hand), 4 refused or preview (nothing changed). The manual steps follow for operators who prefer them.
+
 1. Run the read-only query below against the ledger (as the owner role). It lists every tenant with its logins (issuer, email), when it was created, and
    how much data it holds, then the pairs of tenants that share rows. It changes nothing and reads no encrypted column. The same file is
    [`scripts/rehearsal/preflight-duplicate-tenants.sql`](../../scripts/rehearsal/preflight-duplicate-tenants.sql), which the rehearsal executed unmodified.
