@@ -184,6 +184,8 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         "POST /api/account/delete-my-data",
         // Needs real tenants with distinguishable rows and unzips the bundle: see ExportMyDataTests.
         "GET /api/account/export",
+        // Restores the caller's own pending deletion only: see AccountDeletionIntegrationTests and AccountLockMiddlewareTests.
+        "POST /api/account/deletion/cancel",
         // Need an enabled connector, a stubbed Quiltt API and a fake model: see TenantIsolationConnectorProbeTests (own host).
         "GET /api/integrations/connectors/{connectorId}/available-accounts",
         "POST /api/integrations/quiltt/session",

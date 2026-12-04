@@ -139,6 +139,9 @@ internal static class TenantIsolationManifest
         ["POST /api/account/delete-my-data"] = Written(),
         // #316: no scope/tenant input, the tenant is the verified context; proven by ExportMyDataTests (two tenants, probing query string).
         ["GET /api/account/export"] = Written(),
+        // #316: both act only on the caller's own tenant (tenant context, no id input); the lifecycle is proven by AccountDeletionIntegrationTests.
+        ["GET /api/account/deletion"] = Global("the caller's own deletion state, no tenant data"),
+        ["POST /api/account/deletion/cancel"] = Written(),
         ["POST /api/assets"] = Written(),
         ["POST /api/assets/{id:guid}/refresh"] = ById("Asset"),
         ["POST /api/assets/{id:guid}/valuations"] = ById("Asset"),
