@@ -81,6 +81,7 @@ public sealed class HostLayerDependencyTests
         "FlowLedger.Api.DirectoryPopulateCommand",
         "FlowLedger.Api.ColumnEncryptionCommand",
         "FlowLedger.Api.BlindFingerprintCommand",
+        "FlowLedger.Api.KekEscrowCommand",
         "FlowLedger.Api.KeyLifecycleCommand",
         "FlowLedger.Api.TenantRekeyCommand",
         "FlowLedger.Api.Middleware.RetiredTenantMiddleware",
