@@ -38,6 +38,24 @@ full) the email is dropped and a warning with only the kind and user id is logge
 answer does not depend on delivery, a mail outage cannot be used to tell whether an address has an account; the cost is that a lost email is simply
 requested again. The queue is per instance and lost on restart.
 
+### Durable outbox (optional)
+
+`Email:Smtp:DurableOutbox=true` replaces the in-memory queue with a table in the identity database (`identity.email_outbox`), so a restart loses nothing and
+several instances share the work. Default off; with it off nothing above changes.
+
+| Setting | Meaning |
+|---|---|
+| `Email:Smtp:DurableOutbox` | `false` (default) keeps the in-memory queue. `true` uses the database outbox (the migration runs with the identity store at startup). |
+| `Email:Smtp:OutboxPollSeconds` (5), `OutboxRetentionDays` (7) | How often an idle worker looks for due mail, and how long finished rows (without their body) are kept. `MaxAttempts`, `RetryBaseDelaySeconds` and `TimeoutSeconds` apply as above. |
+
+* Each instance runs a worker. A row is claimed with an optimistic token, so two instances never send the same email; a worker that dies mid-send leaves a
+  claim that lapses and the email is retried. Failed sends back off with the same doubling delay; after `MaxAttempts` (or 24 hours) a row is dead.
+* The row holds the recipient and the emailed link, which is a live credential: it is stored **encrypted with the data-protection key ring** and wiped as
+  soon as the row is sent or dead. **All instances must share `DataProtection:KeyPath`.** An instance that cannot decrypt a row leaves it for one that can
+  (a warning names the setting) and it expires after 24 hours.
+* Logs and the `last_error` column carry only the kind, user id and exception type: never the address, the link or a server message.
+* If the database write itself fails the request is answered exactly as before (no enumeration) and the failure is logged.
+
 ## Abuse controls
 
 | Setting | Meaning |
