@@ -95,7 +95,10 @@ internal sealed class StripeReadClient(HttpClient http) : IStripeReadClient
 /// <summary>Connects, negotiates TLS and authenticates against the SMTP server, then disconnects. Sends no mail.</summary>
 internal sealed class SmtpProbe : ISmtpProbe
 {
-    public async Task ProbeAsync(SmtpProbeRequest request, CancellationToken ct)
+    public Task ProbeAsync(SmtpProbeRequest request, CancellationToken ct) => RunAsync(request, (_, _) => Task.CompletedTask, ct);
+
+    /// <summary>Connects (TLS as configured), authenticates when credentials are given, runs <paramref name="work"/>, disconnects. Failures become actionable <see cref="SetupProbeException"/>s that never carry the password.</summary>
+    internal static async Task RunAsync(SmtpProbeRequest request, Func<SmtpClient, CancellationToken, Task> work, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         using var client = new SmtpClient { Timeout = 15_000 };
@@ -108,6 +111,7 @@ internal sealed class SmtpProbe : ISmtpProbe
                 await client.AuthenticateAsync(request.UserName, request.Password, ct);
             }
 
+            await work(client, ct);
             await client.DisconnectAsync(true, ct);
         }
         catch (AuthenticationException ex)
@@ -117,6 +121,16 @@ internal sealed class SmtpProbe : ISmtpProbe
         catch (SslHandshakeException ex)
         {
             throw new SetupProbeException("TLS negotiation failed. Check the port and the STARTTLS setting: 587 uses STARTTLS, 465 uses implicit TLS, and the certificate must be valid.", ex);
+        }
+        catch (SmtpCommandException ex) when (ex.ErrorCode is SmtpErrorCode.SenderNotAccepted or SmtpErrorCode.RecipientNotAccepted or SmtpErrorCode.MessageNotAccepted)
+        {
+            var what = ex.ErrorCode switch
+            {
+                SmtpErrorCode.SenderNotAccepted => "refused the From address (many providers only allow a verified sender or domain: verify it in the provider's dashboard)",
+                SmtpErrorCode.RecipientNotAccepted => "refused the recipient (check the address, and that the provider allows sending to it, for example a sandbox may only allow verified recipients)",
+                _ => "refused the message",
+            };
+            throw new SetupProbeException($"The server {what}. SMTP status {((int)ex.StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture)}.", ex);
         }
         catch (Exception ex) when (ex is SocketException or IOException or TimeoutException or OperationCanceledException)
         {
@@ -131,6 +145,21 @@ internal sealed class SmtpProbe : ISmtpProbe
         {
             throw new SetupProbeException("The SMTP server answered unexpectedly. Check that the port speaks SMTP and that the settings match the provider's documentation.", ex);
         }
+    }
+}
+
+/// <summary>Sends one plain-text test message through the configured server (explicit operator action only).</summary>
+internal sealed class SmtpTestSender : ISmtpTestSender
+{
+    public Task SendAsync(SmtpTestMessage message, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(message);
+        var mime = new MimeKit.MimeMessage();
+        mime.From.Add(new MimeKit.MailboxAddress(message.FromName ?? string.Empty, message.FromAddress));
+        mime.To.Add(MimeKit.MailboxAddress.Parse(message.To));
+        mime.Subject = message.Subject;
+        mime.Body = new MimeKit.TextPart("plain") { Text = message.Body };
+        return SmtpProbe.RunAsync(message.Connection, async (client, token) => await client.SendAsync(mime, token), ct);
     }
 }
 

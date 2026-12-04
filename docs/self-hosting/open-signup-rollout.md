@@ -45,7 +45,7 @@ then sharding is independent. The per-stage sections give the exact sequence.
 - [ ] **Postgres roles.** Create the runtime role (`NOBYPASSRLS`, DML only), the migrator role, the directory role, and (sharding) a database and role per shard.
 - [ ] **The duplicate-tenant decision (ADR 0014).** You decide which tenant is the real household. Nobody else can.
 - [ ] **OAuth apps.** Register a Google, Facebook, Microsoft, Apple and/or X application yourself in each provider's console, with the redirect URIs the setup wizard shows. The wizard checks that credentials are present; only the provider proves the redirect URI.
-- [ ] **SMTP.** A real mail account (host, port, credentials, a verified sender domain: SPF, DKIM). Sign-up is refused outside Development without a real sender.
+- [ ] **SMTP.** A real mail account (host, port, credentials, a verified sender domain: SPF, DKIM). The Setup page's Email step can send a test message and check SPF, DKIM and DMARC for you, with the records to paste ([setup-wizard.md](setup-wizard.md)). Sign-up is refused outside Development without a real sender.
 - [ ] **Cloudflare Turnstile.** Create the site, copy the site key and secret key (needed for `Open`).
 - [ ] **Stripe.** Create the products and recurring prices in **test mode** first; the portal configuration; the webhook endpoint (`{Signup:PublicBaseUrl}/api/billing/stripe/webhook`, the six events listed in [billing.md](billing.md)); **Stripe Tax registration** and tax settings for your jurisdictions; then repeat in live mode and type the live-key confirmation in the wizard.
 - [ ] **Public address, TLS, DNS, reverse proxy, forwarded headers** ([production.md](production.md)).

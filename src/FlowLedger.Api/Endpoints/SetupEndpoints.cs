@@ -19,6 +19,10 @@ internal static class SetupEndpoints
 
     internal sealed record ProvisionStripeRequest(bool? DryRun, bool? ReplaceWebhook);
 
+    internal sealed record TestEmailRequest(string? To);
+
+    internal sealed record EmailDnsRequest(string? DkimSelector);
+
     internal sealed record SetModeRequest(string? SignupMode, string? BillingMode);
 
     internal static IEndpointRouteBuilder MapSetupEndpoints(this IEndpointRouteBuilder app)
@@ -57,6 +61,16 @@ internal static class SetupEndpoints
                 Map(await provisioning.RunAsync(request?.DryRun ?? true, request?.ReplaceWebhook ?? false, ct)))
             .WithName("ProvisionSetupStripe")
             .WithSummary("Create the Stripe products, prices, webhook endpoint and portal configuration from the billing catalogue (idempotent; dry run by default)")
+            .RequireRateLimiting("write");
+
+        group.MapPost("/smtp/test-send", async (TestEmailRequest request, SmtpDiagnosticsService email, CancellationToken ct) => Map(await email.SendTestAsync(request.To, ct)))
+            .WithName("SendSetupTestEmail")
+            .WithSummary("Send one real test message through the saved SMTP settings to an address the operator names")
+            .RequireRateLimiting("write");
+
+        group.MapPost("/smtp/dns-check", async (EmailDnsRequest? request, SmtpDiagnosticsService email, CancellationToken ct) => Map(await email.CheckDnsAsync(request?.DkimSelector, ct)))
+            .WithName("CheckSetupEmailDns")
+            .WithSummary("Check the From domain's SPF, DKIM and DMARC records and return the records to add")
             .RequireRateLimiting("write");
 
         group.MapPost("/keys/{purpose}/generate", async (string purpose, HttpContext http, SetupService setup, CancellationToken ct) =>
