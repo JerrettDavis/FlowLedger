@@ -29,6 +29,91 @@ public static class SnapshotImport
         return zip;
     }
 
+    /// <summary>
+    /// A sharded tenant's export (#337): the tenant's ledger rows live on its own shard, while host-wide rows that carry its tenant id (login, link codes,
+    /// audit) live on primary. Both are exported tenant-scoped and merged into ONE bundle: a table empty on one side takes the other side's file, a table
+    /// with rows on both gets the host rows appended (exact duplicates dropped). The manifest hashes are recomputed and the bundle re-verified.
+    /// </summary>
+    internal static async Task<string> ExportTenantAcrossShardsAsync(
+        string shardConnectionString, string hostConnectionString, string workDir, Guid tenantId,
+        FlowLedger.Infrastructure.Encryption.Columns.ColumnExportDecryptor? decryptor, CancellationToken ct = default)
+    {
+        var (dir, manifest) = await new DatabaseSnapshotService(shardConnectionString).CreateAsync(workDir, "export", "export-tenant", ct, tenantId, decryptor);
+        var (hostDir, hostManifest) = await new DatabaseSnapshotService(hostConnectionString).CreateAsync(workDir, "export", "export-tenant-host", ct, tenantId, decryptor);
+        try
+        {
+            var tables = manifest.Tables.ToDictionary(t => t.Table, StringComparer.Ordinal);
+            foreach (var host in hostManifest.Tables.Where(t => t.Rows > 0))
+            {
+                var target = DatabaseSnapshotService.TableCsvPath(dir, host.Table);
+                var source = DatabaseSnapshotService.TableCsvPath(hostDir, host.Table);
+                if (!tables.TryGetValue(host.Table, out var existing) || existing.Rows == 0)
+                {
+                    File.Copy(source, target, overwrite: true);
+                }
+                else
+                {
+                    var seen = (await ReadRecordsAsync(target, ct)).Skip(1).ToHashSet(StringComparer.Ordinal);
+                    var extra = (await ReadRecordsAsync(source, ct)).Skip(1).Where(r => !seen.Contains(r)).ToList();
+                    if (extra.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    await File.AppendAllTextAsync(target, string.Concat(extra.Select(r => r + "\n")), new System.Text.UTF8Encoding(false), ct);
+                }
+
+                var (rows, sha, bytes) = await DatabaseSnapshotService.InspectAsync(target, ct);
+                tables[host.Table] = new SnapshotTable(host.Table, rows, sha, bytes);
+            }
+
+            var merged = manifest with { Tables = [.. tables.Values.OrderBy(t => t.Table, StringComparer.Ordinal)] };
+            await DatabaseSnapshotService.WriteManifestAsync(dir, merged, ct);
+            var check = await DatabaseSnapshotService.VerifyAsync(dir, ct);
+            if (!check.Ok)
+            {
+                throw new InvalidOperationException("Merged tenant export failed verification: " + string.Join("; ", check.Problems));
+            }
+        }
+        finally
+        {
+            Directory.Delete(hostDir, recursive: true);
+        }
+
+        var zip = dir + ".zip";
+        ZipFile.CreateFromDirectory(dir, zip, CompressionLevel.Optimal, includeBaseDirectory: false);
+        Directory.Delete(dir, recursive: true);
+        return zip;
+    }
+
+    /// <summary>The raw text of each CSV record (header first, quote-aware so a newline inside a quoted field stays in its record), without the line terminator.</summary>
+    private static async Task<List<string>> ReadRecordsAsync(string file, CancellationToken ct)
+    {
+        var text = await File.ReadAllTextAsync(file, ct);
+        var records = new List<string>();
+        var start = 0;
+        var inQuotes = false;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '"')
+            {
+                inQuotes = !inQuotes;
+            }
+            else if (text[i] == '\n' && !inQuotes)
+            {
+                records.Add(text[start..i].TrimEnd('\r'));
+                start = i + 1;
+            }
+        }
+
+        if (start < text.Length)
+        {
+            records.Add(text[start..].TrimEnd('\r'));
+        }
+
+        return records;
+    }
+
     private const long MaxUncompressedBytes = 8L * 1024 * 1024 * 1024;
 
     public static async Task<RestoreDrillResult> ImportZipAsync(

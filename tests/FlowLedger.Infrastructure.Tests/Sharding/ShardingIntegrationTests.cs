@@ -435,4 +435,47 @@ public sealed class ShardingIntegrationTests(ShardingFixture fx) : IClassFixture
         (await ShardingFixture.CountAsync(fx.PrimaryConnection, $"SELECT count(*) FROM app_user_link_codes WHERE code_hash = '{code}'")).Should().Be(0);
         (await ShardingFixture.CountAsync(fx.TwoConnection, $"SELECT count(*) FROM app_user_link_codes WHERE code_hash = '{code}'")).Should().Be(0);
     }
+
+    [DockerFact]
+    public async Task A_sharded_tenants_export_merges_its_shard_with_the_host_wide_rows_and_never_leaks_another_tenant()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        await fx.AssignAsync(a, "two");
+        await fx.AssignAsync(b, "two");
+        await fx.SeedAsync(a, "export-a-checking");
+        await fx.SeedAsync(b, "export-b-checking");
+
+        var root = Path.Combine(Path.GetTempPath(), "fl-shard-export-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var archive = new FlowLedger.Infrastructure.DataSafety.DataArchive(
+                fx.Configuration,
+                FlowLedger.Infrastructure.DataSafety.BackupSettings.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Backup:Directory"] = root }).Build()),
+                null,
+                fx.Services.GetRequiredService<LedgerShards>(),
+                fx.Services.GetRequiredService<ITenantShardResolver>());
+
+            var zip = await archive.ExportAsync(a);
+
+            using var bundle = System.IO.Compression.ZipFile.OpenRead(zip);
+            string Read(string name) => new StreamReader(bundle.GetEntry(name)!.Open()).ReadToEnd();
+            Read("accounts.csv").Should().Contain("export-a-checking").And.NotContain("export-b-checking");
+            Read("app_users.csv").Should().Contain("sub-" + a).And.NotContain(b.ToString(), "the login row lives on primary and is merged in");
+            var manifest = System.Text.Json.JsonSerializer.Deserialize<FlowLedger.Infrastructure.DataSafety.SnapshotManifest>(Read("manifest.json"))!;
+            manifest.TenantId.Should().Be(a);
+            manifest.Tables.Single(t => t.Table == "accounts").Rows.Should().Be(1);
+            manifest.Tables.Single(t => t.Table == "app_users").Rows.Should().Be(1);
+
+            var all = async () => await archive.ExportAsync(null);
+            await all.Should().ThrowAsync<NotSupportedException>("the whole-database dump stays refused on a sharded install");
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
 }

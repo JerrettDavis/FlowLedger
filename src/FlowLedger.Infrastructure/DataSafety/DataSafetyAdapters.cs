@@ -43,11 +43,12 @@ internal sealed class DataSafetyReader(
 /// <summary>Whole-database export and import over <see cref="SnapshotImport"/>; the working folders come from <see cref="BackupSettings"/>, never from a request.</summary>
 internal sealed class DataArchive(
     IConfiguration configuration, BackupSettings settings, FlowLedger.Infrastructure.Encryption.Columns.ColumnExportDecryptor? decryptor = null,
-    FlowLedger.Infrastructure.Sharding.LedgerShards? shards = null) : IDataArchive
+    FlowLedger.Infrastructure.Sharding.LedgerShards? shards = null,
+    FlowLedger.Infrastructure.Sharding.ITenantShardResolver? resolver = null) : IDataArchive
 {
     // ADR 0023 P5: an export bundle or an import is one database's worth of rows. With sharding on, a tenant's rows are on its shard and the
     // host-wide rows (login, registry) on primary, so a single-connection bundle would silently be incomplete (or land on the wrong shard).
-    // Refused until a shard-aware archive exists; per-shard snapshots (Backup) and the tenant-move tool cover the sharded cases.
+    // Import and the whole-database export stay refused; a single tenant's export is shard-aware (#337). Per-shard snapshots (Backup) and the tenant-move tool cover the rest.
     private void RefuseWhenSharded()
     {
         if (shards is { Enabled: true })
@@ -56,10 +57,25 @@ internal sealed class DataArchive(
         }
     }
 
-    public Task<string> ExportAsync(Guid? onlyTenant, CancellationToken ct = default)
+    public async Task<string> ExportAsync(Guid? onlyTenant, CancellationToken ct = default)
     {
-        RefuseWhenSharded();
-        return SnapshotImport.ExportScopedZipAsync(Connection(), Path.Combine(settings.BackupRoot, "exports"), onlyTenant, decryptor, ct);
+        var exports = Path.Combine(settings.BackupRoot, "exports");
+        if (shards is { Enabled: true })
+        {
+            // #337: ONE tenant's export works on a sharded install (its shard plus the host-wide rows on primary). The whole-database dump stays refused.
+            if (onlyTenant is not { } tenant || resolver is null)
+            {
+                throw new NotSupportedException("A whole-database export is not available while TenantProtection:Sharding is on.");
+            }
+
+            var shard = await resolver.ResolveAsync(tenant, ct);
+            var primary = shards.PrimaryConnectionString;
+            return shard == FlowLedger.Infrastructure.Sharding.LedgerShards.Primary
+                ? await SnapshotImport.ExportScopedZipAsync(primary, exports, tenant, decryptor, ct)
+                : await SnapshotImport.ExportTenantAcrossShardsAsync(shards.ConnectionString(shard), primary, exports, tenant, decryptor, ct);
+        }
+
+        return await SnapshotImport.ExportScopedZipAsync(Connection(), exports, onlyTenant, decryptor, ct);
     }
 
     public async Task<DataImportOutcome> ImportAsync(Stream zip, CancellationToken ct = default)

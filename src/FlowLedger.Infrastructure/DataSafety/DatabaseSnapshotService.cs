@@ -219,6 +219,13 @@ internal sealed class DatabaseSnapshotService
         return result;
     }
 
+    /// <summary>Rewrites <c>manifest.json</c> of a snapshot directory (used when two snapshots are merged into one bundle).</summary>
+    internal static Task WriteManifestAsync(string dir, SnapshotManifest manifest, CancellationToken ct = default) =>
+        File.WriteAllTextAsync(Path.Combine(dir, ManifestFileName), JsonSerializer.Serialize(manifest, Json), ct);
+
+    /// <summary>Resolves a table's CSV path inside a snapshot directory (validated against traversal).</summary>
+    internal static string TableCsvPath(string dir, string table) => CsvPath(dir, table);
+
     /// <summary>Re-reads every file and compares hash, size and record count with the manifest.</summary>
     public static async Task<SnapshotVerification> VerifyAsync(string dir, CancellationToken ct = default)
     {
@@ -290,7 +297,7 @@ internal sealed class DatabaseSnapshotService
     private static string Quote(string ident) => "\"" + ident.Replace("\"", "\"\"") + "\"";
 
     /// <summary>One pass: SHA-256, byte length and CSV record count (quote-aware; header excluded).</summary>
-    private static async Task<(long Rows, string Sha256, long Bytes)> InspectAsync(string file, CancellationToken ct)
+    internal static async Task<(long Rows, string Sha256, long Bytes)> InspectAsync(string file, CancellationToken ct)
     {
         using var sha = SHA256.Create();
         await using var fs = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);

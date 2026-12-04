@@ -58,7 +58,7 @@ internal static class PrivacyEndpoints
             }
             catch (NotSupportedException ex)
             {
-                // Sharded installs have no shard-aware per-tenant archive yet (ADR 0023 P5).
+                // Only reachable if the archive cannot resolve the tenant shard; sharded installs export per tenant (#337).
                 return Results.Problem(title: "Export is not available on this installation", detail: ex.Message, statusCode: StatusCodes.Status501NotImplemented);
             }
 
