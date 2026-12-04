@@ -16,8 +16,8 @@ Everything here is **operator-only**. Nothing in the repository rotates, escrows
 | **DEK** (data key), one per tenant and version | none (generated) | Wrapped, in `directory.tenant_keys` in the **directory database**. | Encrypts the catalog columns and is the root of blind fingerprints (the oldest version). | Same as losing the KEK for that tenant; this is also what crypto-shred destroys on purpose. |
 | **Directory key** | `TenantProtection:DirectoryKey` or `:DirectoryKeyFile` | Outside both databases, by design. | `ledger_tenant_id = HMAC-SHA256(directory_key, tenant_ref)` truncated to 128 bits. | Ledger ids can no longer be linked to logins, `tenant_ref` or billing, and every DEK lookup (DEKs are keyed by the ledger id) fails. Treat as total loss. |
 
-Both the KEK and the directory key are 32 random bytes, base64. `LocalKeyProvider` is the only key provider today: it reads the KEK from settings or a
-file and holds it in memory. A KMS or Vault provider is **not implemented** (see [Not covered yet](#not-covered-yet)).
+Both the KEK and the directory key are 32 random bytes, base64. `LocalKeyProvider` is the only key provider shipped: it reads the KEK from settings or a
+file and holds it in memory. The provider is pluggable (see [Extending the key provider](#extending-the-key-provider-kms-vault-transit)); a KMS or Vault provider is **not implemented** here.
 
 How the settings are read, because the details matter when you rotate:
 
@@ -159,12 +159,59 @@ Do this once before you take real signups, and again after any rotation. Use scr
    DEKs that cannot be unwrapped.
 4. Write the date and the key ids you tested into your own operations log.
 
+## Extending the key provider (KMS, Vault Transit)
+
+The KEK boundary is one small interface, `IKeyProvider` (`FlowLedger.SharedKernel.Encryption`). FlowLedger ships **only** the file/env provider (`local`,
+the default) and deliberately has **no cloud dependency**: a KMS or Vault Transit provider is code you add, not something to enable. The extension points are:
+
+| Extension point | Where | What you provide |
+| --- | --- | --- |
+| `IKeyProvider` | `FlowLedger.SharedKernel.Encryption` | `CurrentKekId`, `Wrap(dek, aad)`, `Unwrap(wrapped, aad)`. The KEK never leaves the provider: you wrap and unwrap a 32-byte data key remotely. |
+| `IKeyProviderFactory` | same namespace | `Name` and `Create(settings)`, so the provider can be chosen by configuration. |
+| `TenantEncryption:Provider` | configuration | `local` (default) or the `Name` of a registered factory (case-insensitive). |
+| `TenantEncryption:ProviderSettings:*` | configuration | Free-form settings handed to `Create` as a flat dictionary (`Address`, `Auth:Role`, ...). Put secrets in environment variables or mounted files, as for the KEK. |
+| `KeyProviderContractTests` | `tests/FlowLedger.Infrastructure.Tests/Encryption` | The behavioural contract. Subclass it with four factory methods and your provider is held to the same rules as `LocalKeyProvider`. |
+
+To plug one in, build it in an assembly of your own, register the factory before the host starts
+(`services.AddSingleton<IKeyProviderFactory, MyVaultFactory>()`), and set:
+
+```
+TenantEncryption__Enabled=true
+TenantEncryption__Provider=vault
+TenantEncryption__ProviderSettings__Address=https://vault.internal:8200
+```
+
+With a non-`local` provider `TenantEncryption:Kek`, `:KekPrevious` and `:KekFile` are **ignored**, the factory is resolved on first use, and at startup the host
+wraps and unwraps a random key once (`KeyProviderSelfTestService`) and refuses to start if that fails or if the provider reports a different KEK id than the
+one it wrapped under. An unknown name, or two factories with the same name, is also a startup failure with the registered names listed.
+
+What a provider must guarantee (the contract tests check each of these):
+
+* **Wrap binds the additional data.** `Unwrap` with different `aad`, or a modified blob, must throw `CryptographicException`; callers handle exactly that type.
+* **`WrappedKey.KekId` is the id of the key that wrapped it, and `CurrentKekId` names the key new wraps use.** The id is stored next to every wrapped DEK in
+  `directory.tenant_keys.kek_id`, so it must be stable across restarts and replicas (a key ARN or version id, not a process-local counter) and is not secret.
+* **Rotation:** after you move to a new current key, wraps made under previous keys must still unwrap (that is what `--key-rotate-kek` relies on); an id the
+  provider does not know must throw `CryptographicException`, not return garbage.
+* **Randomised and thread-safe.** The same DEK wrapped twice gives different blobs; the provider is a singleton called from many threads.
+* **Synchronous.** EF value converters are, so the interface is. Keep calls short and bounded (the DEK cache means about one unwrap per tenant and version per
+  `DekCacheTtl`), and set client timeouts: a hung KMS call stalls the request that needs a key.
+* **Never log or return the KEK**, and keep DEK plaintext out of exception messages.
+
+What does not change when you swap the provider: the key hierarchy, the stored wrapped-DEK format (`WrappedKey.Blob` is opaque to FlowLedger, so a provider
+may use any encoding), `--key-rotate-kek` (the "current KEK" is whatever your provider reports), DEK rotation, crypto-shred and the DEK cache TTL.
+**Moving an existing install from `local` to a KMS** is a re-wrap, not a re-encryption: it needs a provider that can still unwrap the old `local` KEK id (for
+example a composite that delegates unknown ids to a `LocalKeyProvider` holding the old KEK) so that `--key-rotate-kek` can re-wrap every DEK under the new
+KEK; keep the old KEK escrowed until the command reports 0 remaining. Not provided here, and not tested against any real KMS.
+
+Still local, by design: the **directory key** (`TenantProtection:DirectoryKey`) is not behind this interface.
+
 ## Not covered yet
 
 Tracked on issue #314; each needs a design or infrastructure decision first, so none of them is in this slice.
 
-* **KMS or Vault Transit key provider.** Only `LocalKeyProvider` exists: the KEK is read from settings or a file and lives in process memory. A hosted
-  provider would keep the KEK out of the process and would also make the per-unwrap audit meaningful on the provider side.
+* **A shipped KMS or Vault Transit key provider.** The extension point exists (see above) but no hosted provider is included: the KEK of the default provider is
+  read from settings or a file and lives in process memory. A hosted provider would keep the KEK out of the process and would also make the per-unwrap audit
+  meaningful on the provider side.
 * **KMS-held directory key and a directory-key re-key migration.** See above: there is no command today, and the key is read from settings or a file.
 * **Separate `BYPASSRLS` connection pool** for the few legitimate unscoped consumers, and the RLS unscoped-mode session setting review.
 * **Guaranteed delivery of the `dek.unwrap` audit.** Needs a durable outbox (or a synchronous, blocking append, which the encryption hook cannot do). The
