@@ -79,6 +79,12 @@ internal sealed class LocalAccountService(
             return new RegisterResult(RegisterOutcome.Accepted, []);
         }
 
+        // Blocked (for example disposable-mail) domain: the same quiet answer, nothing created or sent.
+        if (options.Value.IsBlockedDomain(address))
+        {
+            return new RegisterResult(RegisterOutcome.Accepted, []);
+        }
+
         var existing = await users.FindByEmailAsync(address);
         if (existing is not null)
         {
