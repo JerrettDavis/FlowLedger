@@ -104,7 +104,7 @@ public sealed class KeyLifecycleFixture : IAsyncLifetime
         }
 
         await using var host = services.GetRequiredService<HostDb>().Create();
-        host.AppUsers.Add(AppUserRecord.Create(Guid.NewGuid(), "test", "sub-" + ledgerTenant, null, null, ledgerTenant, false));
+        host.AppUsers.Add(AppUserRecord.Create(Guid.NewGuid(), "test", "sub-" + ledgerTenant, null, null, ledgerTenant, false, FlowLedger.Application.Features.Users.TenantRole.Owner));
         await host.SaveChangesAsync();
         services.GetRequiredService<FlowLedger.Infrastructure.Sharding.ITenantShardResolver>().InvalidateAll();
     }

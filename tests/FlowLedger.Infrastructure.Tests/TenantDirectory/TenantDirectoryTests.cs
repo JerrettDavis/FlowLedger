@@ -283,11 +283,11 @@ public sealed class TenantDirectoryStoreTests(IntegrationTestFixture fixture)
         await conn.OpenAsync();
         await Exec(conn, $"INSERT INTO tenants (id) VALUES ('{a}'), ('{b}')");
         await Exec(conn, $"""
-            INSERT INTO app_users (id, issuer, subject, email, display_name, tenant_id, email_verified) VALUES
-              (gen_random_uuid(), 'https://idp', 'sub-a', 'a@example.com', 'Alice', '{a}', true),
-              (gen_random_uuid(), 'https://idp', 'sub-a2', 'a2@example.com', 'Alice Two', '{a}', false),
-              (gen_random_uuid(), 'https://idp', 'sub-b', 'b@example.com', 'Bob', '{b}', true),
-              (gen_random_uuid(), 'https://idp', 'sub-orphan', 'o@example.com', 'Olly', '{orphan}', true)
+            INSERT INTO app_users (id, issuer, subject, email, display_name, tenant_id, email_verified, tenant_role) VALUES
+              (gen_random_uuid(), 'https://idp', 'sub-a', 'a@example.com', 'Alice', '{a}', true, 'owner'),
+              (gen_random_uuid(), 'https://idp', 'sub-a2', 'a2@example.com', 'Alice Two', '{a}', false, 'owner'),
+              (gen_random_uuid(), 'https://idp', 'sub-b', 'b@example.com', 'Bob', '{b}', true, 'owner'),
+              (gen_random_uuid(), 'https://idp', 'sub-orphan', 'o@example.com', 'Olly', '{orphan}', true, 'owner')
             """);
         return (a, b, orphan);
     }

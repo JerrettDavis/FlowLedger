@@ -66,7 +66,7 @@ public sealed class TenantRekeyTests(ShardMoveFixture fx) : IClassFixture<ShardM
         await using (var db = host.Create())
         {
             await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO tenants (id, status, created_utc) VALUES ({tenant}, 'active', now())");
-            db.AppUsers.Add(AppUserRecord.Create(Guid.NewGuid(), "https://issuer.test", "sub-" + tenant.ToString("N"), null, label, tenant, false));
+            db.AppUsers.Add(AppUserRecord.Create(Guid.NewGuid(), "https://issuer.test", "sub-" + tenant.ToString("N"), null, label, tenant, false, FlowLedger.Application.Features.Users.TenantRole.Owner));
             await db.SaveChangesAsync();
         }
 

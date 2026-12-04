@@ -187,7 +187,7 @@ public sealed class TenantErasureTests(IntegrationTestFixture fixture) : IAsyncL
         // Touch the directory once so the ad-hoc tables exist, then insert the login directly under the chosen tenant.
         await Directory().ListTenantIdsAsync();
         await using var cmd = new NpgsqlCommand(
-            "INSERT INTO app_users (id, issuer, subject, tenant_id) VALUES (gen_random_uuid(), 'iss', @s, @t)", conn);
+            "INSERT INTO app_users (id, issuer, subject, tenant_id, tenant_role) VALUES (gen_random_uuid(), 'iss', @s, @t, 'owner')", conn);
         cmd.Parameters.AddWithValue("s", subject);
         cmd.Parameters.AddWithValue("t", tenantId);
         await cmd.ExecuteNonQueryAsync();

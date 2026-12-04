@@ -45,7 +45,8 @@ public sealed record LinkedIdentity(Guid UserId, string Issuer, string Subject, 
 
 public sealed record LinkCode(string Code, DateTimeOffset ExpiresUtc);
 
-public enum LinkOutcome { Linked, AlreadyLinked, InvalidOrExpired, UnknownUser }
+/// <summary><see cref="LastOwner"/>: with tenant roles on (#353), the login is the only Owner of a tenant that has other logins, so moving it would leave them ownerless; the code is not consumed.</summary>
+public enum LinkOutcome { Linked, AlreadyLinked, InvalidOrExpired, UnknownUser, LastOwner }
 
 /// <summary>Rules for who adopts the pre-multi-user household tenant.</summary>
 /// <param name="LegacyTenantId">The tenant that already holds the household's data.</param>

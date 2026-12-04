@@ -26,5 +26,9 @@ public static class TenancySettings
             bool.TryParse(cfg["Tenancy:TrustUnverifiedEmail"], out var trust) && trust);
     }
 
+    /// <summary><c>Tenancy:Roles:Enabled</c> (#353); default off.</summary>
+    internal static TenantRolesOptions Roles(IConfiguration cfg) =>
+        new(bool.TryParse(cfg[TenantRolesOptions.EnabledKey], out var on) && on);
+
     private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
 }

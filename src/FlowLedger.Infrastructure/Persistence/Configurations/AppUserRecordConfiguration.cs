@@ -1,3 +1,4 @@
+using FlowLedger.Application.Features.Users;
 using FlowLedger.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -19,6 +20,8 @@ internal sealed class AppUserRecordConfiguration : IEntityTypeConfiguration<AppU
         builder.Property(r => r.CreatedUtc).HasColumnName("created_utc").HasDefaultValueSql("now()");
         builder.Property(r => r.LastLoginUtc).HasColumnName("last_login_utc").HasDefaultValueSql("now()");
         builder.Property(r => r.EmailVerified).HasColumnName("email_verified").HasDefaultValue(false);
+        // #353: the migration backfills existing logins as owner and leaves NO column default, so an insert path that forgets the role fails instead of minting an Owner.
+        builder.Property(r => r.Role).HasColumnName("tenant_role").HasMaxLength(16).HasConversion(r => r.ToWire(), v => Enum.Parse<TenantRole>(v, true));
 
         // One login always lands in the same tenant. The name is the one Postgres gave the original inline UNIQUE constraint, so
         // databases created by the old store already have it. (A lower(email) index also exists; EF cannot model expressions, so the

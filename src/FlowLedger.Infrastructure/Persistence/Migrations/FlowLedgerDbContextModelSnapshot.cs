@@ -573,6 +573,12 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_utc");
 
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("role");
+
                     b.Property<Guid>("TargetTenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
@@ -626,6 +632,12 @@ namespace FlowLedger.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_login_utc")
                         .HasDefaultValueSql("now()");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("tenant_role");
 
                     b.Property<string>("Subject")
                         .IsRequired()
