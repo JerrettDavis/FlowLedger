@@ -48,6 +48,7 @@ public static partial class DependencyInjection
         FlowLedger.Infrastructure.Encryption.Columns.BlindFingerprintRegistration.AddBlindFingerprint(services, configuration); // ADR 0023 P4 follow-up; identity while TenantProtection:BlindFingerprint(Read) are false
 
         FlowLedger.Infrastructure.Encryption.KeyLifecycleRegistration.AddKeyLifecycle(services, configuration); // ADR 0023 P6 operator commands; no-op unless the envelope cipher and the directory are on
+        FlowLedger.Infrastructure.AccountLifecycle.AccountLifecycleRegistration.AddAccountLifecycle(services, configuration); // #316 self-service deletion; options only while AccountLifecycle:SelfDelete:Enabled is false
 
         return services;
     }

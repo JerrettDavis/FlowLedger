@@ -89,6 +89,18 @@ internal static class WorkerHostBuilderFactory
                     .WithCronSchedule(valCron, c => c.WithMisfireInstruction(CronTriggerMisfireInstruction.FireAndProceed)));
             }
 
+            // #316: purge accounts whose deletion grace period has ended. Absent entirely unless AccountLifecycle:SelfDelete:Enabled (default off).
+            if (builder.Configuration.GetValue("AccountLifecycle:SelfDelete:Enabled", defaultValue: false))
+            {
+                var purgeCron = builder.Configuration.GetValue("AccountLifecycle:SelfDelete:PurgeCronExpression", defaultValue: "0 25 * * * ?")!;
+                var purgeKey = new JobKey(nameof(ScheduledAccountPurgeJob), "FlowLedger");
+                q.AddJob<ScheduledAccountPurgeJob>(opts => opts.WithIdentity(purgeKey).StoreDurably());
+                q.AddTrigger(opts => opts
+                    .ForJob(purgeKey)
+                    .WithIdentity($"{nameof(ScheduledAccountPurgeJob)}-trigger", "FlowLedger")
+                    .WithCronSchedule(purgeCron, c => c.WithMisfireInstruction(CronTriggerMisfireInstruction.FireAndProceed)));
+            }
+
             // Home Assistant alert push (hourly by default). A no-op for households that have not enabled sharing.
             var haEnabled = builder.Configuration.GetValue("HomeAssistant:Enabled", defaultValue: true);
             var haCron = builder.Configuration.GetValue("HomeAssistant:CronExpression", defaultValue: "0 5 * * * ?")!;

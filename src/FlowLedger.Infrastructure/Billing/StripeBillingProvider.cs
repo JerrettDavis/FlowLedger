@@ -10,7 +10,7 @@ namespace FlowLedger.Infrastructure.Billing;
 /// card data ever reaches FlowLedger. Price ids and redirect URLs come from <see cref="BillingOptions"/>; the request never chooses them.
 /// The signing secret and API key live only in this object and are never logged or placed in an exception message.
 /// </summary>
-internal sealed class StripeBillingProvider : IBillingProvider
+internal sealed class StripeBillingProvider : IBillingProvider, ISubscriptionCanceller
 {
     private readonly StripeBillingOptions _options;
     private readonly BillingCatalogue _catalogue;
@@ -57,6 +57,23 @@ internal sealed class StripeBillingProvider : IBillingProvider
     {
         var options = new Stripe.BillingPortal.SessionCreateOptions { Customer = customerId, ReturnUrl = _options.PortalReturnUrl };
         return await CallAsync(async () => new Uri((await _client.V1.BillingPortal.Sessions.CreateAsync(options, cancellationToken: ct)).Url));
+    }
+
+    public async Task CancelSubscriptionAsync(string subscriptionId, CancellationToken ct)
+    {
+        await CallAsync(async () =>
+        {
+            try
+            {
+                await _client.V1.Subscriptions.CancelAsync(subscriptionId, options: null, requestOptions: null, cancellationToken: ct);
+            }
+            catch (StripeException ex) when (ex.StripeError?.Code == "resource_missing")
+            {
+                // Already gone on the processor side: nothing left to cancel.
+            }
+
+            return true;
+        });
     }
 
     /// <summary>Stripe errors can echo request detail; callers get a fixed message and the cause stays on the inner exception for the server log.</summary>

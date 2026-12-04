@@ -29,7 +29,8 @@ public sealed partial class FlowLedgerApiClient
         await ExecuteAsync("unlink login", async () =>
             (await _http.DeleteAsync($"/api/users/identities/{userId}", ct)).IsSuccessStatusCode);
 
-    public sealed record DeleteMyDataResult(int TotalRows, int FilesDeleted);
+    /// <summary><see cref="Scheduled"/> is true when the server runs the soft-delete lifecycle (#316): nothing is erased until <see cref="PurgeAfterUtc"/>.</summary>
+    public sealed record DeleteMyDataResult(int TotalRows, int FilesDeleted, bool Scheduled = false, DateTimeOffset? PurgeAfterUtc = null);
 
     /// <summary>
     /// Owner self-service erasure (#189): permanently deletes the signed-in tenant's data. <paramref name="confirmation"/> must be the typed
@@ -41,6 +42,10 @@ public sealed partial class FlowLedgerApiClient
             var response = await _http.PostAsJsonAsync("/api/account/delete-my-data", new { confirmation }, JsonOptions, ct);
             return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<DeleteMyDataResult>(JsonOptions, ct) : null;
         });
+
+    /// <summary>Restores an account inside its deletion grace period (#316). False when there was nothing to restore.</summary>
+    public async Task<bool> CancelAccountDeletionAsync(CancellationToken ct = default) =>
+        await ExecuteAsync("restore account", async () => (await _http.PostAsync("/api/account/deletion/cancel", null, ct)).IsSuccessStatusCode);
 
     public async Task<TransactionDto?> CreateTransactionAsync(CreateTransactionRequest request, CancellationToken ct = default)
     {

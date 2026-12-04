@@ -66,6 +66,9 @@ public sealed class ExportMyDataLapsedLicenceTests
         builder.Services.AddSingleton<ITenantContext, Tenant>();
         builder.Services.AddSingleton<IDataArchive, Archive>();
         builder.Services.AddSingleton<ExportMyAccountDataHandler>();
+        builder.Services.AddSingleton(new FlowLedger.Application.Features.Users.AccountLifecycleOptions(false, 30));
+        builder.Services.AddSingleton(new FlowLedger.Application.Features.Users.GetAccountDeletionStatusHandler(null!));
+        builder.Services.AddSingleton(new FlowLedger.Application.Features.Users.CancelAccountDeletionHandler(null!)); // bound only, never invoked: the lifecycle is off
         builder.Services.AddSingleton(new FlowLedger.Application.Features.Users.DeleteMyDataHandler(null!, null!)); // only bound for the delete route, never invoked here
         var app = builder.Build();
         app.MapGroup("/gated").RequireFeatureOf(typeof(GatedHost)).MapGet("/ping", () => Results.Ok("pong"));

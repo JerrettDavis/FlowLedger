@@ -57,6 +57,7 @@ public sealed class KeyLifecycleFixture : IAsyncLifetime
             ["TenantProtection:Sharding"] = "true",
             ["TenantProtection:ColumnEncryption"] = "true",
             ["TenantEncryption:Enabled"] = "true",
+            ["AccountLifecycle:SelfDelete:Enabled"] = "true",
             ["TenantEncryption:Kek"] = kek,
             ["TenantEncryption:KekPrevious"] = previous,
         }).Build();

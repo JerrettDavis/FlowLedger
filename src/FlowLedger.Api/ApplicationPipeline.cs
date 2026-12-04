@@ -71,6 +71,11 @@ internal static class ApplicationPipeline
         app.UseAuthorization();
         app.UseMiddleware<RetiredTenantMiddleware>(); // a tenant id retired by the ledger re-key (#315) is refused like a missing header
         app.UseMiddleware<AuditMiddleware>(); // append-only audit_events row for sensitive endpoints
+        if (app.Services.GetService<FlowLedger.Application.Features.Users.AccountLifecycleOptions>() is { Enabled: true })
+        {
+            app.UseMiddleware<AccountLockMiddleware>(); // #316: 423 for a tenant pending deletion, except /api/account
+        }
+
         return app;
     }
 

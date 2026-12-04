@@ -37,6 +37,8 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
             b.Property(r => r.LedgerRekeyState).HasColumnName("ledger_rekey_state");
             b.Property(r => r.LedgerIndexSalt).HasColumnName("ledger_index_salt");
             b.Property(r => r.LedgerRekeyedUtc).HasColumnName("ledger_rekeyed_utc");
+            b.Property(r => r.DeletionRequestedUtc).HasColumnName("deletion_requested_utc");
+            b.Property(r => r.PurgeAfterUtc).HasColumnName("purge_after_utc");
             b.HasIndex(r => r.LegacyTenantId).IsUnique().HasDatabaseName("ux_directory_tenants_legacy");
         });
 
