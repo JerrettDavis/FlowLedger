@@ -21,14 +21,25 @@ internal static class AccountPages
         ".btn.alt{background:#fff;color:#1b1f23;border:1px solid #8c959f}.msg{margin:.5rem 0;padding:.6rem .8rem;border-radius:8px}" +
         ".err{background:#ffebe9;color:#82071e}.ok{background:#dafbe1;color:#116329}.sep{margin:1.25rem 0 0;text-align:center;color:#57606a;font-size:.9rem}" +
         "p.links{margin:1rem 0 0;font-size:.9rem;display:flex;justify-content:space-between}a{color:#0b5fff}" +
+        "main.wide{width:min(46rem,94vw)}.tpl{border:2px dashed #9a6700;background:#fff8c5;color:#4d2d00}.legal{margin:1rem 0 0;font-size:.85rem;text-align:center}" +
+        "h2{font-size:1.1rem;margin:1.5rem 0 .25rem}.ph{background:#fff8c5;color:#4d2d00;padding:0 .25rem;border-radius:4px}" +
         "@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}main{background:#161b22;border-color:#30363d}input{background:#0d1117;color:#e6edf3;border-color:#6e7681}" +
-        ".btn.alt{background:#161b22;color:#e6edf3;border-color:#6e7681}.err{background:#4c1d1d;color:#ffb3ad}.ok{background:#14351f;color:#9be9a8}a{color:#79b8ff}}";
+        ".btn.alt{background:#161b22;color:#e6edf3;border-color:#6e7681}.tpl,.ph{background:#3b2f0a;color:#f2cc60;border-color:#bb8009}.err{background:#4c1d1d;color:#ffb3ad}.ok{background:#14351f;color:#9be9a8}a{color:#79b8ff}}";
 
     private static string E(string? value) => WebUtility.HtmlEncode(value ?? string.Empty);
 
-    private static string Page(string title, string body) =>
+    private static string Page(string title, string body) => Document(title, body, wide: false);
+
+    /// <summary>The shared page shell (one <c>main</c>, one <c>h1</c>, <c>lang</c> set). <paramref name="wide"/> widens it for reading text such as the legal pages.</summary>
+    internal static string Document(string title, string body, bool wide) =>
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">" +
-        $"<meta name=\"robots\" content=\"noindex\"><title>{E(title)} - FlowLedger</title><style>{Css}</style></head><body><main><h1>{E(title)}</h1>{body}</main></body></html>";
+        $"<meta name=\"robots\" content=\"noindex\"><title>{E(title)} - FlowLedger</title><style>{Css}</style></head><body><main{(wide ? " class=\"wide\"" : string.Empty)}><h1>{E(title)}</h1>{body}</main></body></html>";
+
+    /// <summary>The Privacy / Terms links shown under the sign-in and sign-up forms; empty when the instance shows none (#316).</summary>
+    internal static string LegalFooter(LegalLinks? legal) =>
+        legal is not { Enabled: true }
+            ? string.Empty
+            : $"<p class=\"legal\"><a href=\"{E(legal.TermsHref)}\" rel=\"noopener\">Terms of Service</a> &middot; <a href=\"{E(legal.PrivacyHref)}\" rel=\"noopener\">Privacy Policy</a></p>";
 
     private static string Messages(IEnumerable<string>? errors, string? notice)
     {
@@ -53,7 +64,7 @@ internal static class AccountPages
         $"<input type=\"hidden\" name=\"returnUrl\" value=\"{E(returnUrl)}\">";
 
     public static string Login(PageModel m, string returnUrl, string? email, IEnumerable<string>? errors, string? notice,
-        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen)
+        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen, LegalLinks? legal = null)
     {
         var q = Uri.EscapeDataString(returnUrl);
         var sb = new StringBuilder(Messages(errors, notice));
@@ -82,6 +93,7 @@ internal static class AccountPages
             }
         }
 
+        sb.Append(LegalFooter(legal));
         return Page("Sign in", sb.ToString());
     }
 
@@ -94,7 +106,7 @@ internal static class AccountPages
     internal const string TurnstileScript = "https://challenges.cloudflare.com/turnstile/v0/api.js";
     internal const string CaptchaField = "cf-turnstile-response";
 
-    public static string Register(PageModel m, string returnUrl, string? email, string? displayName, IEnumerable<string>? errors, string? captchaSiteKey = null)
+    public static string Register(PageModel m, string returnUrl, string? email, string? displayName, IEnumerable<string>? errors, string? captchaSiteKey = null, LegalLinks? legal = null)
     {
         var sb = new StringBuilder(Messages(errors, null));
         sb.Append("<form method=\"post\" action=\"/auth/register\">").Append(Hidden(m)).Append(ReturnField(returnUrl));
@@ -103,8 +115,15 @@ internal static class AccountPages
         sb.Append("<label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"email\" required maxlength=\"254\" value=\"").Append(E(email)).Append("\">");
         sb.Append("<p>We will email you a link to confirm the address. You choose your password after opening it.</p>");
         sb.Append(Captcha(captchaSiteKey));
+        if (legal is { Enabled: true })
+        {
+            sb.Append("<p>Please read the <a href=\"").Append(E(legal.TermsHref)).Append("\" rel=\"noopener\">Terms of Service</a> and the <a href=\"")
+                .Append(E(legal.PrivacyHref)).Append("\" rel=\"noopener\">Privacy Policy</a> before creating an account.</p>");
+        }
+
         sb.Append("<button type=\"submit\">Send confirmation link</button></form>");
         sb.Append("<p class=\"links\"><a href=\"/auth/login?returnUrl=").Append(Uri.EscapeDataString(returnUrl)).Append("\">Already have an account?</a></p>");
+        sb.Append(LegalFooter(legal));
         return Page("Create your account", sb.ToString());
     }
 

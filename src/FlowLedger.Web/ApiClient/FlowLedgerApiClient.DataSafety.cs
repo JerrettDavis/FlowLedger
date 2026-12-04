@@ -47,6 +47,9 @@ public sealed partial class FlowLedgerApiClient
     /// <summary>Downloads the signed-in tenant's export zip (CSV per table + manifest). Single-tenant bundles cannot be restored with import.</summary>
     public Task<byte[]?> ExportMyDataAsync(CancellationToken ct = default) => ExportAsync("/api/data/export", ct);
 
+    /// <summary>Self-service export (#316): the signed-in tenant's own data as a zip. Open to every tenant (not the household-only /api/data/export) and never entitlement-gated.</summary>
+    public Task<byte[]?> DownloadAccountExportAsync(CancellationToken ct = default) => ExportAsync("/api/account/export", ct);
+
     /// <summary>Downloads the WHOLE-database dump (every tenant; disaster recovery only; importable into an empty database).</summary>
     public Task<byte[]?> ExportWholeDatabaseAsync(CancellationToken ct = default) => ExportAsync("/api/data/export?scope=all", ct);
 

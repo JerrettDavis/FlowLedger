@@ -1,0 +1,58 @@
+@page "/account/data"
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Your data - FlowLedger</PageTitle>
+
+<PageHeader Title="Your data" />
+<MudText Typo="Typo.body2" Class="mb-4 fl-muted">
+    Download a copy of everything stored for this account. This is always available, including when a subscription has ended.
+</MudText>
+
+<MudPaper Class="pa-4" Outlined="true" Style="max-width:640px">
+    <MudText Typo="Typo.subtitle1" Class="mb-1">Export my data</MudText>
+    <MudText Typo="Typo.body2" Class="mb-3 fl-muted">
+        A .zip with one CSV file per kind of record (accounts, transactions, budgets and so on) plus a manifest with checksums. It contains only this account's data.
+        Treat the file like your bank statements: it is not encrypted.
+    </MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_exporting" OnClick="Export" data-testid="account-export">
+        @(_exporting ? "Preparing..." : "Download my data (.zip)")
+    </MudButton>
+    <div aria-live="polite" role="status" class="mt-2">
+        @if (_done)
+        {
+            <MudText Typo="Typo.caption" data-testid="account-export-done">Your download has started.</MudText>
+        }
+    </div>
+</MudPaper>
+
+@code {
+    private bool _exporting;
+    private bool _done;
+
+    private async Task Export()
+    {
+        _exporting = true;
+        _done = false;
+        try
+        {
+            var bytes = await ApiClient.DownloadAccountExportAsync();
+            if (bytes is not null)
+            {
+                using var ms = new MemoryStream(bytes);
+                using var reference = new DotNetStreamReference(ms);
+                await JS.InvokeVoidAsync("flowledgerDownload", $"flowledger-my-data-{DateTime.Now:yyyyMMdd-HHmm}.zip", reference);
+                _done = true;
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+        finally
+        {
+            _exporting = false;
+        }
+    }
+}

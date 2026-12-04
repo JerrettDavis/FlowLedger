@@ -137,6 +137,8 @@ internal static class TenantIsolationManifest
         ["POST /api/accounts"] = Written(),
         // #189: acts only on the caller's own tenant (id from the tenant context, never the body); proven by SelfServiceErasureTests.
         ["POST /api/account/delete-my-data"] = Written(),
+        // #316: no scope/tenant input, the tenant is the verified context; proven by ExportMyDataTests (two tenants, probing query string).
+        ["GET /api/account/export"] = Written(),
         ["POST /api/assets"] = Written(),
         ["POST /api/assets/{id:guid}/refresh"] = ById("Asset"),
         ["POST /api/assets/{id:guid}/valuations"] = ById("Asset"),

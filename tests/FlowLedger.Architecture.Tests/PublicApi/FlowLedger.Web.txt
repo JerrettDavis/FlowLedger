@@ -23,6 +23,7 @@ class FlowLedger.Web.Components.Layout.AppBar
 class FlowLedger.Web.Components.Layout.MainLayout
 class FlowLedger.Web.Components.Layout.NavMenu
 class FlowLedger.Web.Components.Layout.ReconnectModal
+class FlowLedger.Web.Components.Pages.AccountDataPage
 class FlowLedger.Web.Components.Pages.AccountDetail
 class FlowLedger.Web.Components.Pages.AccountSubscriptionPage
 class FlowLedger.Web.Components.Pages.Accounts
