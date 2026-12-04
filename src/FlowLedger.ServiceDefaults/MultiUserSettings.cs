@@ -25,6 +25,7 @@ public static partial class MultiUserSettings
     public const string SignUpModeKey = "Auth:SignUp:Mode";
     public const string SignUpLegacyOpenKey = "Auth:SignUp:LegacyOpen";
     public const string LegacyEmailTrustKey = "Auth:SignUp:LegacyEmailTrust";
+    public const string RequireLegacyOwnerIssuerKey = "Auth:SignUp:RequireLegacyOwnerIssuer";
     public const string RequireSignedTenantKey = "Api:RequireSignedTenant";
     public const string TenantSigningKeyKey = "Api:TenantSigningKey";
     public const string AllowWellKnownTenantKey = "Tenancy:AllowWellKnownLegacyTenantId";
@@ -163,6 +164,30 @@ public static partial class MultiUserSettings
         }
 
         ValidateHouseholdTenant(cfg, env, logger);
+        ValidateLegacyOwnerIssuer(cfg, logger);
+    }
+
+    /// <summary>
+    /// #313: once other people can sign up, a household owner matched by email or subject alone can be claimed by any issuer that returns that value.
+    /// Warns when the owner is configured but <c>Tenancy:LegacyOwnerIssuer</c> is not pinned; <see cref="RequireLegacyOwnerIssuerKey"/>=true turns the warning into a startup error.
+    /// </summary>
+    public static void ValidateLegacyOwnerIssuer(IConfiguration cfg, ILogger logger)
+    {
+        var ownerConfigured = !string.IsNullOrWhiteSpace(cfg["Tenancy:LegacyOwnerEmail"]) || !string.IsNullOrWhiteSpace(cfg["Tenancy:LegacyOwnerSubject"]);
+        var signUpOn = PublicSignup.Enabled(cfg) || (OidcEnabled(cfg) && AllowsNewTenants(ResolveSignUpMode(cfg), HasAllowlist(cfg)));
+        if (!ownerConfigured || !signUpOn || !string.IsNullOrWhiteSpace(cfg["Tenancy:LegacyOwnerIssuer"]))
+        {
+            return;
+        }
+
+        if (Flag(cfg, RequireLegacyOwnerIssuerKey))
+        {
+            throw new InvalidOperationException(
+                $"Sign-up is enabled and the household owner is configured without Tenancy:LegacyOwnerIssuer, and {RequireLegacyOwnerIssuerKey}=true. " +
+                "Pin the owner's identity provider with Tenancy:LegacyOwnerIssuer (the issuer URL, or flowledger-local for a local account).");
+        }
+
+        LogUnpinnedOwnerIssuer(logger);
     }
 
     public static void ValidateSignUp(IConfiguration cfg, IHostEnvironment env, ILogger logger)
@@ -250,6 +275,10 @@ public static partial class MultiUserSettings
     [LoggerMessage(Level = LogLevel.Warning, Message =
         "Tenancy:TrustUnverifiedEmail=true: an email the IdP did not verify is trusted. Safe only for a self-hosted IdP you administer; otherwise a user who can set an arbitrary email can be merged into another user's tenant.")]
     private static partial void LogTrustUnverifiedEmail(ILogger logger);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message =
+        "Sign-up is enabled but Tenancy:LegacyOwnerIssuer is not pinned: the household owner is matched by email/subject alone, so any identity provider that returns that value can claim the household tenant. Pin the issuer, or set Auth:SignUp:RequireLegacyOwnerIssuer=true to refuse startup until you do.")]
+    private static partial void LogUnpinnedOwnerIssuer(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning, Message =
         "Tenancy:AllowWellKnownLegacyTenantId=true: the household tenant uses the publicly known id. Anyone holding the API key can act as the household owner; consider migrating to a random tenant id.")]

@@ -33,6 +33,26 @@ internal sealed class SignupOptions
 
     public bool Enabled => Mode != PublicSignupMode.Closed;
 
+    /// <summary>
+    /// Email domains (with or without a leading '@') that may not register, matched on the domain and its subdomains (#313: disposable-mail providers).
+    /// Empty by default, so nothing is blocked. Applies to FlowLedger's own email sign-up; the answer to a blocked address is the normal "check your email".
+    /// </summary>
+    public string[] BlockedEmailDomains { get; set; } = [];
+
+    /// <summary>True when the email's domain (or a parent domain) is on <see cref="BlockedEmailDomains"/>.</summary>
+    public bool IsBlockedDomain(string? email)
+    {
+        var at = email?.LastIndexOf('@') ?? -1;
+        if (at < 0 || at == email!.Length - 1)
+        {
+            return false;
+        }
+
+        var domain = email[(at + 1)..].Trim();
+        return BlockedEmailDomains.Select(d => d?.Trim().TrimStart('@') ?? string.Empty).Where(d => d.Length > 0).Any(d =>
+            domain.Equals(d, StringComparison.OrdinalIgnoreCase) || domain.EndsWith("." + d, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>The invite list, shared with the API so both enforce the same one.</summary>
     public SignupInvites Invites => new(AllowedEmails, AllowedEmailDomains);
 

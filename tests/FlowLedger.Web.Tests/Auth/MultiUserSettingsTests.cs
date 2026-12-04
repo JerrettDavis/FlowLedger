@@ -301,6 +301,48 @@ public sealed class MultiUserSettingsTests
         act.Should().NotThrow();
     }
 
+    // ── #313 unpinned household owner issuer while sign-up is on ──────────────────────
+
+    private static readonly (string, string?) OwnerEmail = ("Tenancy:LegacyOwnerEmail", "owner@home.test");
+
+    [Theory]
+    [InlineData("Signup:Mode", "Invite")]
+    [InlineData("Signup:Mode", "Open")]
+    [InlineData("Auth:SignUp:LegacyOpen", "true")]
+    public void An_unpinned_owner_issuer_warns_when_sign_up_is_on(string key, string value)
+    {
+        var log = new CaptureLogger();
+
+        MultiUserSettings.Validate(Cfg(OidcOn1, OidcOn2, RandomTenant, Signing, OwnerEmail, (key, value), ("Auth:Oidc:AllowedEmails:0", "a@x.com")), new Env("Production"), log);
+
+        log.Entries.Should().Contain(e => e.Level == LogLevel.Warning && e.Message.Contains("Tenancy:LegacyOwnerIssuer"));
+    }
+
+    [Fact]
+    public void A_pinned_issuer_or_no_configured_owner_or_closed_sign_up_is_quiet_about_the_issuer()
+    {
+        var log = new CaptureLogger();
+        (string, string?)[] baseCfg = [OidcOn1, OidcOn2, RandomTenant, Signing, ("Signup:Mode", "Open")];
+
+        MultiUserSettings.Validate(Cfg([.. baseCfg, OwnerEmail, ("Tenancy:LegacyOwnerIssuer", "https://idp.test/")]), new Env("Production"), log);
+        MultiUserSettings.Validate(Cfg(baseCfg), new Env("Production"), log);
+        MultiUserSettings.Validate(Cfg(OidcOn1, OidcOn2, RandomTenant, Signing, OwnerEmail), new Env("Production"), log);
+
+        log.Entries.Should().NotContain(e => e.Message.Contains("Tenancy:LegacyOwnerIssuer"));
+    }
+
+    [Fact]
+    public void The_issuer_guard_refuses_startup_only_when_asked_to()
+    {
+        (string, string?)[] cfg = [OidcOn1, OidcOn2, RandomTenant, Signing, OwnerEmail, ("Signup:Mode", "Open")];
+
+        MultiUserSettings.Validate(Cfg(cfg), new Env("Production"), new CaptureLogger());
+        var act = () => MultiUserSettings.Validate(Cfg([.. cfg, (MultiUserSettings.RequireLegacyOwnerIssuerKey, "true")]), new Env("Production"), new CaptureLogger());
+        act.Should().Throw<InvalidOperationException>().WithMessage("*Tenancy:LegacyOwnerIssuer*");
+        MultiUserSettings.Validate(Cfg([.. cfg, (MultiUserSettings.RequireLegacyOwnerIssuerKey, "true"), ("Tenancy:LegacyOwnerIssuer", "https://idp.test/")]),
+            new Env("Production"), new CaptureLogger());
+    }
+
     [Fact]
     public void The_household_tenant_guard_does_not_apply_in_development_or_without_oidc()
     {
