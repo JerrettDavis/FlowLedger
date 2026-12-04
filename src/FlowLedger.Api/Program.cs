@@ -35,6 +35,13 @@ if (args.Contains(DuplicateTenantCleanupCommand.Flag))
     return;
 }
 
+// One-shot orchestrated production rollout (`--rollout [--apply] [--snapshot]`, issue #338): preflight, migrate, populate, backfill, verify, rollback artifact.
+if (args.Contains(RolloutCommand.Flag))
+{
+    Environment.ExitCode = await RolloutCommand.RunAsync(args);
+    return;
+}
+
 // One-shot directory population (`--directory-populate [--dry-run]`, ADR 0023 P2): read-only on the ledger, no web server.
 if (args.Contains(DirectoryPopulateCommand.Flag))
 {

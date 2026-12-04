@@ -340,6 +340,29 @@ internal sealed class KeysSetupVerifier(ISetupHost host, IDatabaseProbe database
     }
 }
 
+/// <summary>Shows what the <c>--rollout</c> command last recorded. Read-only: the wizard never runs migrations or backfills.</summary>
+internal sealed class RolloutSetupVerifier : ISetupVerifier
+{
+    public string Id => SetupRegistry.Rollout;
+
+    public Task<SetupVerifyResult> VerifyAsync(SetupVerifyContext context, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Flags.TryGetValue(SetupRegistry.RolloutStatusFlag, out var status);
+        context.Flags.TryGetValue(SetupRegistry.RolloutDetailFlag, out var detail);
+        var suffix = string.IsNullOrWhiteSpace(detail) ? string.Empty : " " + detail;
+        var result = status switch
+        {
+            "ok" => new SetupVerifyResult(true, "The last rollout applied and verified every stage." + suffix),
+            "planned" => new SetupVerifyResult(false, "Preflight passed and the dry runs are clean, but nothing has been applied. Run --rollout --apply." + suffix),
+            "blocked" => new SetupVerifyResult(false, "Preflight is blocked; nothing was changed." + suffix),
+            "failed" => new SetupVerifyResult(false, "A stage failed. Fix the cause and run --rollout --apply again (it resumes safely)." + suffix),
+            _ => new SetupVerifyResult(false, "No rollout has been run. Run dotnet FlowLedger.Api.dll --rollout on the api host."),
+        };
+        return Task.FromResult(result);
+    }
+}
+
 /// <summary>Provider steps with no safe read-only call to make: required fields are checked by the service, nothing else is claimed.</summary>
 internal sealed class PresenceSetupVerifier : ISetupVerifier
 {
