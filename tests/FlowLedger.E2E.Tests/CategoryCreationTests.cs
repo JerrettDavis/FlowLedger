@@ -24,7 +24,7 @@ public class CategoryCreationTests : E2ETestBase
         await Page.GetByText($"Create “{name}”").First.ClickAsync();
 
         await Assertions.Expect(Page.GetByText($"Created category {name}").First).ToBeVisibleAsync(new() { Timeout = 30_000 });
-        await Page.GetByRole(AriaRole.Button, new() { Name = "Use this category" }).ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Use category" }).ClickAsync();
         AssertNoPageErrors();
     }
 

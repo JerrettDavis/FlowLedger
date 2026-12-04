@@ -126,7 +126,7 @@ internal sealed class DirectoryAccountDeletionStore(
         _locks.TryRemove(tenantId, out _);
     }
 
-    private Guid LedgerId(DirectoryTenantRecord row) => row.LegacyTenantId ?? deriver.Derive(row.TenantRef);
+    private Guid LedgerId(DirectoryTenantRecord row) => LedgerIdentity.Current(row, deriver);
 
     private static AccountDeletionStatus ToStatus(DirectoryTenantRecord? row) =>
         row is { Status: DirectoryTenantRecord.StatusPendingDeletion }

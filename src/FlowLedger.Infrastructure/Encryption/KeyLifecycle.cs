@@ -62,7 +62,7 @@ internal sealed class KeyLifecycle(
     {
         await using var db = directory.Create();
         var record = await db.Set<DirectoryTenantRecord>().AsNoTracking().FirstOrDefaultAsync(t => t.TenantRef == given, ct);
-        return record is null ? given : record.LegacyTenantId ?? deriver.Derive(record.TenantRef);
+        return record is null ? given : LedgerIdentity.Current(record, deriver);
     }
 
     /// <summary>Rewraps every tenant's DEKs under the provider's current KEK. Previous KEKs still unwrap; a key that cannot be unwrapped is reported and left alone.</summary>

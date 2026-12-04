@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
 {
     [DbContext(typeof(DirectoryDbContext))]
-    [Migration("20261204184040_AddAccountDeletion")]
-    partial class AddAccountDeletion
+    [Migration("20261204182100_AddLedgerRekeyState")]
+    partial class AddLedgerRekeyState
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -306,17 +306,21 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_utc");
 
-                    b.Property<DateTimeOffset?>("DeletionRequestedUtc")
+                    b.Property<Guid?>("LedgerIndexSalt")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ledger_index_salt");
+
+                    b.Property<string>("LedgerRekeyState")
+                        .HasColumnType("text")
+                        .HasColumnName("ledger_rekey_state");
+
+                    b.Property<DateTimeOffset?>("LedgerRekeyedUtc")
                         .HasColumnType("timestamp with time zone")
-                        .HasColumnName("deletion_requested_utc");
+                        .HasColumnName("ledger_rekeyed_utc");
 
                     b.Property<Guid?>("LegacyTenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("legacy_tenant_id");
-
-                    b.Property<DateTimeOffset?>("PurgeAfterUtc")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("purge_after_utc");
 
                     b.Property<string>("Status")
                         .IsRequired()

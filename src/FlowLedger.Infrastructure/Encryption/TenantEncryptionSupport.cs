@@ -119,7 +119,7 @@ internal static class TenantEncryptionRegistration
             sp.GetRequiredService<TimeProvider>(), options.DekCacheTtl));
         services.AddSingleton<ITenantKeyManager>(sp => sp.GetRequiredService<TenantKeyManager>());
         services.AddSingleton<IEnvelopeCipher>(sp => new EnvelopeCipher(sp.GetRequiredService<TenantKeyManager>()));
-        services.AddSingleton<IBlindIndexer>(sp => new BlindIndexer(sp.GetRequiredService<TenantKeyManager>()));
+        services.AddSingleton<IBlindIndexer>(sp => new BlindIndexer(sp.GetRequiredService<TenantKeyManager>(), sp.GetService<IIndexSaltSource>()));
         return services;
     }
 }

@@ -21,6 +21,13 @@ if (args.Contains(ShardMoveCommand.Flag))
     return;
 }
 
+// One-shot ledger tenant id re-key and its rollback (`--tenant-rekey <tenant_ref> [--rollback] [--dry-run]`, issue #315); a real run needs TenantProtection:LedgerRekey=true.
+if (args.Contains(TenantRekeyCommand.Flag))
+{
+    Environment.ExitCode = await TenantRekeyCommand.RunAsync(args);
+    return;
+}
+
 // One-shot directory population (`--directory-populate [--dry-run]`, ADR 0023 P2): read-only on the ledger, no web server.
 if (args.Contains(DirectoryPopulateCommand.Flag))
 {

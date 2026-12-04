@@ -70,7 +70,7 @@ internal sealed class EnvelopeCipher(TenantKeyManager keys) : IEnvelopeCipher
 /// <see cref="IBlindIndexer"/>: HMAC-SHA-256 keyed by HKDF(tenant index root, "flowledger.blindindex.v1|column"). Values are normalized
 /// (NFKC, trimmed, upper-invariant) so lookups are case/whitespace tolerant; the plaintext is never stored.
 /// </summary>
-internal sealed class BlindIndexer(TenantKeyManager keys) : IBlindIndexer
+internal sealed class BlindIndexer(TenantKeyManager keys, IIndexSaltSource? salts = null) : IBlindIndexer
 {
     public string Compute(Guid tenantId, string column, string value)
     {
@@ -90,7 +90,16 @@ internal sealed class BlindIndexer(TenantKeyManager keys) : IBlindIndexer
     private string Hash(Guid tenantId, string column, string text)
     {
         var root = keys.IndexRoot(tenantId);
-        var indexKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, root, 32, salt: tenantId.ToByteArray(), info: Encoding.UTF8.GetBytes("flowledger.blindindex.v1|" + column));
+        var indexKey = HKDF.DeriveKey(HashAlgorithmName.SHA256, root, 32, salt: (salts?.SaltFor(tenantId) ?? tenantId).ToByteArray(), info: Encoding.UTF8.GetBytes("flowledger.blindindex.v1|" + column));
         return Convert.ToHexString(HMACSHA256.HashData(indexKey, Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     }
+}
+
+/// <summary>
+/// The id that salts a tenant's blind index key (issue #315). Normally the tenant's own id; after the ledger id re-key it is the id the stored one way hashes were
+/// computed with, so fingerprints keep matching. Implemented by the directory (<see cref="TenantDirectory.LedgerIdentityCache"/>).
+/// </summary>
+internal interface IIndexSaltSource
+{
+    Guid SaltFor(Guid ledgerTenantId);
 }

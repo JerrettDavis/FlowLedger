@@ -12,6 +12,17 @@ internal sealed class DirectoryTenantRecord
     public string Status { get; set; } = "active";
     public DateTimeOffset CreatedUtc { get; set; }
 
+    /// <summary>
+    /// Ledger id re-key state (issue #315, <see cref="LedgerIdentity"/>): null = the ledger still uses <see cref="LegacyTenantId"/> (or the derived id for a tenant created
+    /// after the split); <c>forward</c>/<c>back</c> = a re-key or rollback is in flight (fenced, resumable); <c>rekeyed</c> = the ledger uses the HMAC-derived id.
+    /// </summary>
+    public string? LedgerRekeyState { get; set; }
+
+    /// <summary>The id the tenant's blind fingerprints were hashed with before the re-key (their HKDF salt). One way hashes cannot be recomputed, so the salt must follow the tenant. Null: the ledger id itself.</summary>
+    public Guid? LedgerIndexSalt { get; set; }
+
+    public DateTimeOffset? LedgerRekeyedUtc { get; set; }
+
     /// <summary>Account deletion (#316). <see cref="DeletionRequestedUtc"/> and <see cref="PurgeAfterUtc"/> are set only while <see cref="Status"/> is <see cref="StatusPendingDeletion"/> (the soft-delete grace period).</summary>
     public DateTimeOffset? DeletionRequestedUtc { get; set; }
     public DateTimeOffset? PurgeAfterUtc { get; set; }
