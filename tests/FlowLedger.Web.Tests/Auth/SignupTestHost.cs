@@ -224,6 +224,18 @@ internal sealed partial class TestBrowser
         return await SendAsync(request);
     }
 
+    /// <summary>A raw request (JSON bodies, custom headers) that still carries and records cookies.</summary>
+    public async Task<(HttpResponseMessage Response, string Body)> PostAsync(string url, HttpContent content, Dictionary<string, string>? headers = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+        foreach (var (name, value) in headers ?? [])
+        {
+            request.Headers.TryAddWithoutValidation(name, value);
+        }
+
+        return await SendAsync(request);
+    }
+
     private async Task<(HttpResponseMessage Response, string Body)> SendAsync(HttpRequestMessage request)
     {
         if (_cookies.Count > 0)

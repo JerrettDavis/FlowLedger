@@ -73,6 +73,9 @@ public sealed class NoRuntimeSchemaTests
             ["FlowLedger.Infrastructure/Sharding/LedgerShards.cs"] = "ADR 0023 P5: the shard router owns one bounded NpgsqlDataSource per ledger shard",
             ["FlowLedger.Infrastructure/Sharding/ShardRouting.cs"] = "ADR 0023 P5: hands a request context the data source of its tenant's shard",
             ["FlowLedger.Infrastructure/Persistence/Rls/RlsSession.cs"] = "ADR 0023 P3: sets the row-level-security session settings and opens the explicit unscoped raw connection",
+            ["FlowLedger.Infrastructure/TenantDirectory/TenantRekeyer.cs"] = "ADR 0023 P7: the tenant-rekey tool's test hook carries its open connection",
+            ["FlowLedger.Infrastructure/TenantDirectory/TenantRekeyer.Checks.cs"] = "ADR 0023 P7: tenant-rekey connection and checksum helpers",
+            ["FlowLedger.Infrastructure/TenantDirectory/TenantRekeyer.Data.cs"] = "ADR 0023 P7: the tenant-rekey tool rewrites and verifies tenant data in shard and host transactions",
         };
 
         var root = InfrastructureRoot();

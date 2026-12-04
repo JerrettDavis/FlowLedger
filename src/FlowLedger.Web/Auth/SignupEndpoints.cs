@@ -23,7 +23,7 @@ internal static class SignupEndpoints
     {
         var g = app.MapGroup("/auth").AllowAnonymous().RequireRateLimiting(SignupSetup.RateLimitPolicy);
 
-        g.MapGet("/login", (HttpContext ctx, IAntiforgery af, EnabledExternalProviders providers, LegalLinks legal, string? returnUrl, string? notice) =>
+        g.MapGet("/login", (HttpContext ctx, IAntiforgery af, EnabledExternalProviders providers, LegalLinks legal, IOptions<SignupOptions> signup, string? returnUrl, string? notice) =>
         {
             var target = AuthSetup.SafeLocal(returnUrl);
             if (ctx.User.Identity?.IsAuthenticated == true)
@@ -32,7 +32,7 @@ internal static class SignupEndpoints
             }
 
             return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, null, NoticeText(notice), providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal));
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys));
         });
 
         g.MapPost("/local/login", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IUserResolver resolver,
@@ -50,23 +50,52 @@ internal static class SignupEndpoints
                 _ => "The email or password is incorrect.",
             };
 
+            if (result.Outcome == LoginOutcome.MfaRequired && result.MfaTicket is { } ticket)
+            {
+                return Page(ctx, AccountPages.MfaChallenge(Model(ctx, af), ticket, target, null));
+            }
+
             if (result.Identity is { } local)
             {
-                var user = await resolver.ResolveAsync(
-                    new ResolveRequest(LocalIdentityConstants.Issuer, local.Subject.ToString("D"), local.Email, local.EmailVerified, local.DisplayName,
-                        signup.Value.AllowsNewTenant(local.Email, local.EmailVerified)),
-                    ctx.RequestAborted);
-                if (user is not null)
+                if (await FinishLocalLoginAsync(ctx, local, resolver, signup.Value, target) is { } done)
                 {
-                    await SignInAsync(ctx, local, user, target);
-                    return Results.Redirect(target);
+                    return done;
                 }
 
                 error = "This FlowLedger is invitation-only and that account is not on the invite list.";
             }
 
             return Page(ctx, AccountPages.Login(Model(ctx, af), target, email, [error!], null, providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal), StatusCodes.Status400BadRequest);
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys), StatusCodes.Status400BadRequest);
+        });
+
+        // Step two of a sign-in with a second factor. Always mapped (not behind the Signup:Mfa switches): an enrolled account must be able to finish signing in.
+        g.MapPost("/local/mfa", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IUserResolver resolver,
+            IOptions<SignupOptions> signup, EnabledExternalProviders providers, LegalLinks legal) =>
+        {
+            var target = AuthSetup.SafeLocal(form["returnUrl"].ToString());
+            var result = await accounts.CompleteMfaAsync(form["ticket"].ToString(), form["code"].ToString());
+            if (result.Identity is { } local)
+            {
+                if (await FinishLocalLoginAsync(ctx, local, resolver, signup.Value, target) is { } done)
+                {
+                    return done;
+                }
+
+                return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, ["This FlowLedger is invitation-only and that account is not on the invite list."], null,
+                    providers.Providers, oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys), StatusCodes.Status400BadRequest);
+            }
+
+            if (result.MfaTicket is { } retry && result.Outcome == LoginOutcome.InvalidCredentials)
+            {
+                return Page(ctx, AccountPages.MfaChallenge(Model(ctx, af), retry, target, ["That code is not correct. Try again."]), StatusCodes.Status400BadRequest);
+            }
+
+            var message = result.Outcome == LoginOutcome.LockedOut
+                ? "Too many failed attempts. Try again in 15 minutes, or reset your password."
+                : "That sign-in expired. Enter your email and password again.";
+            return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, [message], null, providers.Providers,
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys), StatusCodes.Status400BadRequest);
         });
 
         g.MapGet("/register", (HttpContext ctx, IAntiforgery af, IOptions<SignupOptions> signup, LegalLinks legal, string? returnUrl) =>
@@ -198,6 +227,76 @@ internal static class SignupEndpoints
             return Results.Redirect("/auth/login?notice=passwordchanged");
         });
 
+        // Second factor management. The page and "turn off" are always there (an enrolled account must be able to leave); enrolment only with Signup:Mfa:Totp.
+        account.MapGet("/security", async (HttpContext ctx, IAntiforgery af, LocalAccountService accounts, LocalPasskeyService passkeys, IOptions<SignupOptions> signup, string? notice) =>
+            await LocalUserAsync(ctx, accounts) is { } status
+                ? Page(ctx, AccountPages.Security(Model(ctx, af), status, signup.Value.Mfa.Totp, null,
+                    notice switch { "totpoff" => "The authenticator app is off.", "passkeyadded" => "Passkey added.", "passkeyremoved" => "Passkey removed.", _ => null },
+                    signup.Value.Mfa.Passkeys ? await passkeys.ListAsync(LocalUserId(ctx.User)!.Value) : null, signup.Value.Mfa.Passkeys))
+                : Results.NotFound());
+
+        account.MapPost("/security/totp/disable", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IOptions<SignupOptions> signup) =>
+        {
+            if (LocalUserId(ctx.User) is not { } userId || await accounts.GetMfaStatusAsync(userId) is not { } status)
+            {
+                return Results.NotFound();
+            }
+
+            var result = await accounts.DisableTotpAsync(userId, form["password"].ToString(), form["code"].ToString());
+            if (result.Outcome != MfaChangeOutcome.Succeeded)
+            {
+                return Page(ctx, AccountPages.Security(Model(ctx, af), status, signup.Value.Mfa.Totp, [MfaMessage(result.Outcome)], null), StatusCodes.Status400BadRequest);
+            }
+
+            await RefreshStampAsync(ctx, result.SecurityStamp!);
+            return Results.Redirect("/auth/security?notice=totpoff");
+        });
+
+        if (app.Services.GetRequiredService<IOptions<SignupOptions>>().Value.Mfa.Totp)
+        {
+            account.MapGet("/security/totp", async (HttpContext ctx, IAntiforgery af, LocalAccountService accounts) =>
+            {
+                if (LocalUserId(ctx.User) is not { } userId)
+                {
+                    return Results.NotFound();
+                }
+
+                if (await accounts.BeginTotpSetupAsync(userId) is not { } setup)
+                {
+                    return Results.Redirect("/auth/security");
+                }
+
+                await RefreshStampAsync(ctx, setup.SecurityStamp); // creating the key rotated the stamp
+                return Page(ctx, AccountPages.TotpEnrol(Model(ctx, af), setup, null));
+            });
+
+            account.MapPost("/security/totp/enable", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts) =>
+            {
+                if (LocalUserId(ctx.User) is not { } userId)
+                {
+                    return Results.NotFound();
+                }
+
+                var result = await accounts.EnableTotpAsync(userId, form["password"].ToString(), form["code"].ToString());
+                if (result.Outcome == MfaChangeOutcome.NotAvailable)
+                {
+                    return Results.Redirect("/auth/security");
+                }
+
+                if (result.Outcome != MfaChangeOutcome.Succeeded)
+                {
+                    return await accounts.BeginTotpSetupAsync(userId) is { } setup
+                        ? Page(ctx, AccountPages.TotpEnrol(Model(ctx, af), setup, [MfaMessage(result.Outcome)]), StatusCodes.Status400BadRequest)
+                        : Results.Redirect("/auth/security");
+                }
+
+                await RefreshStampAsync(ctx, result.SecurityStamp!);
+                return Page(ctx, AccountPages.RecoveryCodes(result.RecoveryCodes));
+            });
+        }
+
+        PasskeyEndpoints.Map(g, account, app);
+
         // Social login: a plain GET challenge (the provider's state/correlation cookies protect the callback). Only providers the configuration enabled exist.
         g.MapGet("/external/{provider}", (HttpContext ctx, string provider, string? returnUrl) =>
             SignupSetup.FindProvider(ctx.RequestServices, provider) is { } p
@@ -211,7 +310,41 @@ internal static class SignupEndpoints
                 : Results.NotFound());
     }
 
-    private static async Task SignInAsync(HttpContext ctx, LocalIdentity local, ResolvedLogin user, string target)
+    /// <summary>Resolves the ledger tenant and signs the session in. Null when the instance is invitation-only and the address is not invited.</summary>
+    internal static async Task<IResult?> FinishLocalLoginAsync(HttpContext ctx, LocalIdentity local, IUserResolver resolver, SignupOptions signup, string target, bool redirect = true)
+    {
+        var user = await resolver.ResolveAsync(
+            new ResolveRequest(LocalIdentityConstants.Issuer, local.Subject.ToString("D"), local.Email, local.EmailVerified, local.DisplayName,
+                signup.AllowsNewTenant(local.Email, local.EmailVerified)),
+            ctx.RequestAborted);
+        if (user is null)
+        {
+            return null;
+        }
+
+        await SignInAsync(ctx, local, user, target, redirect);
+        return Results.Redirect(target);
+    }
+
+    /// <summary>
+    /// Changing the second factor rotates the security stamp, which would end THIS session too. Re-issue the cookie with the new stamp (same claims, same
+    /// start time) so only the account's other sessions are signed out.
+    /// </summary>
+    private static async Task RefreshStampAsync(HttpContext ctx, string newStamp)
+    {
+        var current = await ctx.AuthenticateAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        if (current.Principal?.Identity is not ClaimsIdentity old)
+        {
+            return;
+        }
+
+        var identity = new ClaimsIdentity(old.Claims.Where(c => c.Type != SessionClaims.StampClaim), old.AuthenticationType, old.NameClaimType, old.RoleClaimType);
+        identity.AddClaim(new Claim(SessionClaims.StampClaim, newStamp));
+        await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), current.Properties);
+    }
+
+    /// <param name="redirect">False for script-driven sign-ins (passkeys): the cookie handler would otherwise answer the fetch with a 302 instead of letting the script navigate.</param>
+    private static async Task SignInAsync(HttpContext ctx, LocalIdentity local, ResolvedLogin user, string target, bool redirect = true)
     {
         var now = (ctx.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow();
         var identity = new ClaimsIdentity("local", "name", "role");
@@ -223,13 +356,13 @@ internal static class SignupEndpoints
         SessionClaims.Add(identity, user, SessionClaims.Local, now);
         identity.AddClaim(new Claim(SessionClaims.StampClaim, local.SecurityStamp));
 
-        var props = new AuthenticationProperties { RedirectUri = target };
+        var props = new AuthenticationProperties { RedirectUri = redirect ? target : null };
         // Just resolved: the first periodic mapping re-check is due one interval from now.
         props.Items[TenantMappingValidator.CheckedItem] = now.ToString("O", CultureInfo.InvariantCulture);
         await ctx.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity), props);
     }
 
-    private static AccountPages.PageModel Model(HttpContext ctx, IAntiforgery af)
+    internal static AccountPages.PageModel Model(HttpContext ctx, IAntiforgery af)
     {
         var tokens = af.GetAndStoreTokens(ctx);
         return new AccountPages.PageModel(tokens.FormFieldName, tokens.RequestToken ?? string.Empty);
@@ -242,10 +375,24 @@ internal static class SignupEndpoints
 
     private static string? ClientIp(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString();
 
+    internal static Guid? LocalUserId(ClaimsPrincipal user) =>
+        IsLocalSession(user) && Guid.TryParse(user.FindFirstValue("sub"), out var id) ? id : null;
+
+    private static async Task<MfaStatus?> LocalUserAsync(HttpContext ctx, LocalAccountService accounts) =>
+        LocalUserId(ctx.User) is { } id ? await accounts.GetMfaStatusAsync(id) : null;
+
+    internal static string MfaMessage(MfaChangeOutcome outcome) => outcome switch
+    {
+        MfaChangeOutcome.InvalidPassword => "The password is incorrect.",
+        MfaChangeOutcome.InvalidCode => "That code is not correct.",
+        MfaChangeOutcome.LockedOut => "Too many failed attempts. Try again in 15 minutes.",
+        _ => "That is not available.",
+    };
+
     private static bool IsLocalSession(ClaimsPrincipal user) =>
         string.Equals(user.FindFirstValue(SessionClaims.LoginSourceClaim), SessionClaims.Local, StringComparison.Ordinal);
 
-    private static IResult Page(HttpContext ctx, string html, int status = StatusCodes.Status200OK, bool captcha = false)
+    internal static IResult Page(HttpContext ctx, string html, int status = StatusCodes.Status200OK, bool captcha = false)
     {
         if (captcha)
         {

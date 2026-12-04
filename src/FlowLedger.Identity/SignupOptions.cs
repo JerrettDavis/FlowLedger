@@ -31,6 +31,9 @@ internal sealed class SignupOptions
     /// <summary>Human verification on the register and forgot-password forms (<c>Signup:Captcha</c>; off by default).</summary>
     public CaptchaOptions Captcha { get; set; } = new();
 
+    /// <summary>Second factor for local accounts (<c>Signup:Mfa</c>; every switch off by default, #313).</summary>
+    public MfaOptions Mfa { get; set; } = new();
+
     public bool Enabled => Mode != PublicSignupMode.Closed;
 
     /// <summary>
@@ -65,4 +68,23 @@ internal sealed class SignupOptions
     /// <summary>The public origin for emailed links, or null when not configured (or not an absolute http(s) URL).</summary>
     public Uri? PublicBase =>
         Uri.TryCreate(PublicBaseUrl?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" ? uri : null;
+}
+
+/// <summary>
+/// Switches for the second factor. They gate ENROLMENT only: an account that already has a second factor is challenged at every local sign-in
+/// whether or not the switch is still on, so turning one off can never silently downgrade an enrolled account.
+/// </summary>
+internal sealed class MfaOptions
+{
+    /// <summary>Let signed-in local accounts enrol an authenticator app (TOTP, RFC 6238).</summary>
+    public bool Totp { get; set; }
+
+    /// <summary>
+    /// Let local accounts register WebAuthn passkeys and sign in with them. Needs <c>Signup:PublicBaseUrl</c> (the passkey's relying party is that origin).
+    /// A passkey is created with user verification required, so a passkey sign-in counts as password + second factor.
+    /// </summary>
+    public bool Passkeys { get; set; }
+
+    /// <summary>Name shown in the authenticator app next to the account email.</summary>
+    public string Issuer { get; set; } = "FlowLedger";
 }

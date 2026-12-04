@@ -10,7 +10,7 @@
         {
             <div class="d-flex align-center" style="gap:8px;flex-wrap:wrap">
                 <MudTooltip Text="Adds any default categories you don't have yet, such as the Business ones. Nothing you have is changed.">
-                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="AddMissingDefaults" Disabled="_addingDefaults" aria-label="Add missing default categories">Add missing defaults</MudButton>
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="AddMissingDefaults" Disabled="_addingDefaults" aria-label="Add missing defaults to categories">Add missing defaults</MudButton>
                 </MudTooltip>
                 <MudTextField T="string" Value="_search" ValueChanged="OnSearch" Immediate="true" DebounceInterval="120"
                               Placeholder="Search categories" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"

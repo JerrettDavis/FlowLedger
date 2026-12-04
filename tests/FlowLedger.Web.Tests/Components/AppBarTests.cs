@@ -25,7 +25,7 @@ public sealed class AppBarTests : BunitContext, IAsyncLifetime
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") });
     }
 
-    private IRenderedComponent<AppBar> RenderBar(string environment = "production", HttpMessageHandler? handler = null)
+    private IRenderedComponent<AppBar> RenderBar(string environment = "production", HttpMessageHandler? handler = null, string? backupAlert = null)
     {
         Services.AddMudServices();
         Services.AddSingleton(new FlowLedgerApiClient(
@@ -35,7 +35,7 @@ public sealed class AppBarTests : BunitContext, IAsyncLifetime
         JSInterop.Mode = JSRuntimeMode.Loose;
         this.AddAuthorization();
         return Render<AppBar>(p => p
-            .Add(b => b.Status, new LayoutStatus(environment, null))
+            .Add(b => b.Status, new LayoutStatus(environment, backupAlert))
             .Add(b => b.IsOwner, true));
     }
 
@@ -61,6 +61,23 @@ public sealed class AppBarTests : BunitContext, IAsyncLifetime
     public void Header_has_no_last_synced_text_before_the_first_sync()
     {
         RenderBar().FindAll("[data-testid='last-synced']").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Connect_and_sync_accessible_name_contains_its_visible_label()
+    {
+        var button = RenderBar("demo").Find("button[aria-label='Connect & Sync']");
+
+        button.TextContent.Should().Contain("Connect & Sync");
+    }
+
+    [Fact]
+    public void Backup_alert_link_keeps_its_visible_text_in_the_accessible_name()
+    {
+        const string alert = "Backup needs attention";
+        var link = RenderBar(backupAlert: alert).Find("a[aria-label='Backup warning: Backup needs attention']");
+
+        link.TextContent.Should().Contain(alert);
     }
 
     [Theory]

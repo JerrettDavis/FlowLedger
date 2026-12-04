@@ -192,8 +192,16 @@ internal static class TenantDirectoryRegistration
         services.AddSingleton(settings);
         services.AddSingleton(directory);
         services.AddSingleton<ILedgerTenantIdDeriver>(new HmacLedgerTenantIdDeriver(settings.ResolveKey()!));
+        services.AddSingleton(sp => new LedgerIdentityCache(directory, sp.GetRequiredService<ILedgerTenantIdDeriver>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<FlowLedger.Infrastructure.Encryption.IIndexSaltSource>(sp => sp.GetRequiredService<LedgerIdentityCache>());   // issue #315: blind fingerprint salt follows a re-keyed tenant
         services.AddSingleton<ITenantKeyStore, DirectoryTenantKeyStore>();
         services.AddScoped(sp => new DirectoryPopulator(sp.GetRequiredService<FlowLedger.Infrastructure.Persistence.HostDb>(), directory, sp.GetRequiredService<TimeProvider>()));
+        services.AddScoped(sp => new TenantRekeyer(
+            sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>(), sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ITenantShardResolver>(), directory,
+            sp.GetRequiredService<ILedgerTenantIdDeriver>(), sp.GetRequiredService<LedgerIdentityCache>(), sp.GetService<FlowLedger.Infrastructure.Encryption.TenantKeyManager>(),
+            sp.GetService<FlowLedger.SharedKernel.Encryption.IEnvelopeCipher>(), DependencyInjection.SecretsKeyRing(configuration, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey"),
+            sp.GetRequiredService<FlowLedger.Application.Features.Users.ITenantErasure>(), sp.GetService<FlowLedger.Infrastructure.HostStores.IAuditLog>(), sp.GetRequiredService<TimeProvider>(),
+            TimeSpan.FromSeconds(Math.Max(configuration.GetValue("TenantProtection:ShardCacheSeconds", 30), (int)LedgerIdentityCache.Ttl.TotalSeconds) + 2)));
         FlowLedger.Infrastructure.Billing.BillingInfrastructureRegistration.AddBillingInfrastructure(services, configuration);   // ADR 0024 B2; no-op unless Billing:Mode is Enabled
         return services;
     }

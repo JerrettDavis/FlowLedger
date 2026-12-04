@@ -307,6 +307,18 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("deletion_requested_utc");
 
+                    b.Property<Guid?>("LedgerIndexSalt")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ledger_index_salt");
+
+                    b.Property<string>("LedgerRekeyState")
+                        .HasColumnType("text")
+                        .HasColumnName("ledger_rekey_state");
+
+                    b.Property<DateTimeOffset?>("LedgerRekeyedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ledger_rekeyed_utc");
+
                     b.Property<Guid?>("LegacyTenantId")
                         .HasColumnType("uuid")
                         .HasColumnName("legacy_tenant_id");

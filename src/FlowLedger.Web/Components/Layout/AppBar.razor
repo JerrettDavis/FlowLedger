@@ -30,7 +30,7 @@
     @if (Status.BackupAlert is not null && Status.BackupAlert != _dismissedBackupAlert && Status.Environment == "production")
     {
         <MudChip T="string" Size="Size.Small" Class="fl-hide-xs" Color="Color.Error" Variant="Variant.Filled" Href="data"
-                 aria-label="Backup warning">@Status.BackupAlert</MudChip>
+                 aria-label="@($"Backup warning: {Status.BackupAlert}")">@Status.BackupAlert</MudChip>
         <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Inherit"
                        OnClick="DismissBackupAlertAsync" aria-label="Dismiss backup warning" Class="mr-1" />
     }
@@ -66,7 +66,7 @@
     {
         <MudTooltip Text="Connect simulated provider and sync demo data">
             <MudButton StartIcon="@Icons.Material.Filled.CloudSync" Color="Color.Inherit" Variant="Variant.Text"
-                       OnClick="Sync.ConnectAndSyncAsync" Disabled="Sync.Syncing" aria-label="Connect and sync demo data">
+                       OnClick="Sync.ConnectAndSyncAsync" Disabled="Sync.Syncing" aria-label="Connect &amp; Sync">
                 <span class="fl-bar-label">Connect &amp; Sync</span>
             </MudButton>
         </MudTooltip>

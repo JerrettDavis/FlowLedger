@@ -64,7 +64,7 @@ internal static class AccountPages
         $"<input type=\"hidden\" name=\"returnUrl\" value=\"{E(returnUrl)}\">";
 
     public static string Login(PageModel m, string returnUrl, string? email, IEnumerable<string>? errors, string? notice,
-        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen, LegalLinks? legal = null)
+        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen, LegalLinks? legal = null, bool passkeys = false)
     {
         var q = Uri.EscapeDataString(returnUrl);
         var sb = new StringBuilder(Messages(errors, notice));
@@ -91,6 +91,13 @@ internal static class AccountPages
             {
                 sb.Append("<a class=\"btn alt\" href=\"/auth/oidc?returnUrl=").Append(q).Append("\">Organisation sign-in</a>");
             }
+        }
+
+        if (passkeys)
+        {
+            sb.Append("<p class=\"sep\">or</p><button type=\"button\" class=\"btn alt\" data-passkey-login data-field=\"").Append(E(m.AntiforgeryField))
+                .Append("\" data-token=\"").Append(E(m.AntiforgeryToken)).Append("\" data-return=\"").Append(E(returnUrl)).Append("\">Sign in with a passkey</button>")
+                .Append("<div class=\"msg err\" role=\"alert\" id=\"passkey-msg\" hidden></div><script src=\"").Append(PasskeyScript.Path).Append("\" defer></script>");
         }
 
         sb.Append(LegalFooter(legal));
@@ -168,6 +175,101 @@ internal static class AccountPages
         sb.Append("<label for=\"password\">New password (at least 10 characters)</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" required minlength=\"10\" maxlength=\"256\">");
         sb.Append("<button type=\"submit\">Set new password</button></form>");
         return Page("Choose a new password", sb.ToString());
+    }
+
+    /// <summary>Step two of a sign-in: the password was right and the account has a second factor. The ticket is a short-lived, encrypted pointer, not a session.</summary>
+    public static string MfaChallenge(PageModel m, string ticket, string returnUrl, IEnumerable<string>? errors)
+    {
+        var sb = new StringBuilder(Messages(errors, null));
+        sb.Append("<form method=\"post\" action=\"/auth/local/mfa\">").Append(Hidden(m)).Append(ReturnField(returnUrl));
+        sb.Append("<input type=\"hidden\" name=\"ticket\" value=\"").Append(E(ticket)).Append("\">");
+        sb.Append("<p>Enter the 6 digit code from your authenticator app, or one of your recovery codes.</p>");
+        sb.Append("<label for=\"code\">Code</label><input id=\"code\" name=\"code\" type=\"text\" inputmode=\"numeric\" autocomplete=\"one-time-code\" required maxlength=\"64\" autofocus>");
+        sb.Append("<button type=\"submit\">Verify</button></form>");
+        sb.Append("<p class=\"links\"><a href=\"/auth/login\">Start again</a></p>");
+        return Page("Two-step verification", sb.ToString());
+    }
+
+    /// <summary>The account security page: second-factor status and the way into enrolment (when the operator turned it on) or removal.</summary>
+    public static string Security(PageModel m, MfaStatus status, bool totpEnrolmentOpen, IEnumerable<string>? errors, string? notice,
+        IReadOnlyList<PasskeyView>? passkeys = null, bool passkeysOpen = false)
+    {
+        var sb = new StringBuilder(Messages(errors, notice));
+        if (status.TotpEnabled)
+        {
+            sb.Append("<p>Authenticator app: <strong>on</strong>. Recovery codes left: ").Append(status.RecoveryCodesLeft).Append(".</p>");
+            sb.Append("<form method=\"post\" action=\"/auth/security/totp/disable\">").Append(Hidden(m));
+            sb.Append("<label for=\"password\">Current password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required maxlength=\"256\">");
+            sb.Append("<label for=\"code\">Authenticator or recovery code</label><input id=\"code\" name=\"code\" type=\"text\" inputmode=\"numeric\" autocomplete=\"one-time-code\" required maxlength=\"64\">");
+            sb.Append("<button type=\"submit\">Turn off authenticator app</button></form>");
+        }
+        else if (totpEnrolmentOpen)
+        {
+            sb.Append("<p>Authenticator app: <strong>off</strong>. Add a second step to your sign-in.</p><a class=\"btn\" href=\"/auth/security/totp\">Set up authenticator app</a>");
+        }
+        else
+        {
+            sb.Append("<p>Authenticator app: <strong>off</strong>. Second-step sign-in is not available on this server.</p>");
+        }
+
+        if (passkeysOpen)
+        {
+            sb.Append("<h2>Passkeys</h2>");
+            if (passkeys is { Count: > 0 })
+            {
+                sb.Append("<ul>");
+                foreach (var key in passkeys)
+                {
+                    sb.Append("<li>").Append(E(key.Name)).Append(" <form method=\"post\" action=\"/auth/security/passkeys/remove\" style=\"display:inline\">").Append(Hidden(m))
+                        .Append("<input type=\"hidden\" name=\"id\" value=\"").Append(E(key.Id)).Append("\">")
+                        .Append("<label for=\"rm-").Append(E(key.Id)).Append("\">Password to remove</label><input id=\"rm-").Append(E(key.Id))
+                        .Append("\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required maxlength=\"256\"><button type=\"submit\">Remove</button></form></li>");
+                }
+
+                sb.Append("</ul>");
+            }
+            else
+            {
+                sb.Append("<p>No passkeys yet. A passkey replaces your password and second step with your device lock.</p>");
+            }
+
+            sb.Append("<label for=\"passkey-name\">Name (for example &quot;Laptop&quot;)</label><input id=\"passkey-name\" type=\"text\" maxlength=\"").Append(LocalPasskeyService.MaxNameLength).Append("\">");
+            sb.Append("<label for=\"passkey-password\">Current password</label><input id=\"passkey-password\" type=\"password\" autocomplete=\"current-password\" maxlength=\"256\">");
+            sb.Append("<button type=\"button\" data-passkey-add data-field=\"").Append(E(m.AntiforgeryField)).Append("\" data-token=\"").Append(E(m.AntiforgeryToken)).Append("\">Add a passkey</button>");
+            sb.Append("<div class=\"msg err\" role=\"alert\" id=\"passkey-msg\" hidden></div><script src=\"").Append(PasskeyScript.Path).Append("\" defer></script>");
+        }
+
+        sb.Append("<p class=\"links\"><a href=\"/auth/change-password\">Change password</a><a href=\"/\">Back to FlowLedger</a></p>");
+        return Page("Account security", sb.ToString());
+    }
+
+    /// <summary>The enrolment step: the secret (also as a link a phone can open) and a form that proves the app works.</summary>
+    public static string TotpEnrol(PageModel m, TotpSetup setup, IEnumerable<string>? errors)
+    {
+        var sb = new StringBuilder(Messages(errors, null));
+        sb.Append("<p>In your authenticator app choose &quot;enter a setup key&quot; (time-based) and type this key:</p>");
+        sb.Append("<p><code>").Append(E(setup.SharedKey)).Append("</code></p>");
+        sb.Append("<p>On a phone you can also <a href=\"").Append(E(setup.OtpAuthUri.AbsoluteUri)).Append("\">open it in the app directly</a>.</p>");
+        sb.Append("<form method=\"post\" action=\"/auth/security/totp/enable\">").Append(Hidden(m));
+        sb.Append("<label for=\"code\">6 digit code from the app</label><input id=\"code\" name=\"code\" type=\"text\" inputmode=\"numeric\" autocomplete=\"one-time-code\" required maxlength=\"16\">");
+        sb.Append("<label for=\"password\">Current password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required maxlength=\"256\">");
+        sb.Append("<button type=\"submit\">Turn on</button></form>");
+        sb.Append("<p class=\"links\"><a href=\"/auth/security\">Cancel</a></p>");
+        return Page("Set up authenticator app", sb.ToString());
+    }
+
+    /// <summary>Shown exactly once, right after enabling.</summary>
+    public static string RecoveryCodes(IReadOnlyList<string> codes)
+    {
+        var sb = new StringBuilder("<div class=\"msg ok\" role=\"status\">Authenticator app is on.</div>");
+        sb.Append("<p>Keep these recovery codes somewhere safe. Each works once if you lose your phone. They are not shown again.</p><ul>");
+        foreach (var code in codes)
+        {
+            sb.Append("<li><code>").Append(E(code)).Append("</code></li>");
+        }
+
+        sb.Append("</ul><a class=\"btn\" href=\"/auth/security\">Done</a>");
+        return Page("Recovery codes", sb.ToString());
     }
 
     /// <summary>A terminal message with a link onward (confirmation result, "check your email", password changed).</summary>

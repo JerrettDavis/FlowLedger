@@ -104,7 +104,7 @@ public sealed class SharedComponentTests : IAsyncDisposable
             .Add(c => c.OnClick, () => clicked++));
 
         var button = cut.Find("button");
-        button.GetAttribute("aria-label").Should().Be("Change category");
+        button.GetAttribute("aria-label").Should().Contain("Change category").And.Contain("Food").And.Contain("Groceries");
         button.Click();
 
         clicked.Should().Be(1);

@@ -18,18 +18,18 @@
             <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" OnClick="() => ShiftAsync(-1)" aria-label="Previous month" />
             <MudText Typo="Typo.subtitle1" Class="fl-num" aria-live="polite">@MonthTitle(_selected)</MudText>
             <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" OnClick="() => ShiftAsync(1)" aria-label="Next month" />
-            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="GoToTodayAsync" Disabled="@(_selected == CurrentMonth)" aria-label="Jump to this month">This month</MudButton>
+            <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="GoToTodayAsync" Disabled="@(_selected == CurrentMonth)" aria-label="This month">This month</MudButton>
             <MudSelect T="int" Value="_monthCount" ValueChanged="SetMonthCountAsync" Label="Months shown" Dense="true" Variant="Variant.Outlined" Style="width:min(130px,100%)" aria-label="Months shown">
                 <MudSelectItem T="int" Value="3">3 (prev · this · next)</MudSelectItem>
                 <MudSelectItem T="int" Value="6">6</MudSelectItem>
                 <MudSelectItem T="int" Value="12">12</MudSelectItem>
             </MudSelect>
             <MudButton StartIcon="@Icons.Material.Filled.Sync" Variant="Variant.Outlined" Color="Color.Primary"
-                       OnClick="RefreshAsync" Disabled="_busy" aria-label="Check transactions and tick paid rows">Update from payments</MudButton>
+                       OnClick="RefreshAsync" Disabled="_busy" aria-label="Update from payments">Update from payments</MudButton>
             <MudButton StartIcon="@Icons.Material.Filled.Add" Variant="Variant.Filled" Color="Color.Primary"
-                       OnClick="() => EditAsync(null, null)" aria-label="Add a row">Add row</MudButton>
+                       OnClick="() => EditAsync(null, null)" aria-label="Add row">Add row</MudButton>
             <MudButton StartIcon="@Icons.Material.Filled.UploadFile" Variant="Variant.Text"
-                       OnClick="ImportAsync" aria-label="Import from CSV">Import</MudButton>
+                       OnClick="ImportAsync" aria-label="Import">Import</MudButton>
     </ChildContent>
 </PageHeader>
 
@@ -137,7 +137,7 @@
                                                 aria-label="@SlotLabel(row, m, slot, slotLate)"
                                                 title="@SlotTitle(slot)"
                                                 @onclick="() => ToggleSlotAsync(row, m, slot)">
-                                            @(slot.Due is { } due ? Format.DayMonth(due) : "—") @(slot.Paid ? (slot.Source == "Auto" ? "✓ auto" : "✓") : slotLate ? "!" : "·")
+                                            @SlotText(slot, slotLate)
                                         </button>
                                     }
                                     </div>
@@ -150,7 +150,7 @@
                                             aria-label="@CellLabel(row, m, cell, late)"
                                             title="@CellTitle(cell)"
                                             @onclick="() => ToggleAsync(row, m, cell)">
-                                        @(cell?.Paid == true ? (cell.Source == "Auto" ? "✓ auto" : "✓") : late ? "!" : "·")
+                                        @CellText(cell, late)
                                     </button>
                                 }
                                 </td>
@@ -363,8 +363,11 @@
     private static bool IsSlotLate(SheetSlotDto slot) =>
         !slot.Paid && slot.Due is { } due && due < DateOnly.FromDateTime(DateTime.Today);
 
+    private static string SlotText(SheetSlotDto slot, bool late) =>
+        $"{(slot.Due is { } due ? Format.DayMonth(due) : "—")} {(slot.Paid ? slot.Source == "Auto" ? "✓ auto" : "✓" : late ? "!" : "·")}";
+
     private static string SlotLabel(SheetRowDto row, string month, SheetSlotDto slot, bool late) =>
-        $"{row.Name}, {(slot.Due is { } d ? Format.DayMonth(d) : ShortMonth(month))}: {(slot.Paid ? "paid" : late ? "overdue, not marked paid" : "not paid")}. Activate to {(slot.Paid ? "mark unpaid" : "mark paid")}.";
+        $"{SlotText(slot, late)}. {row.Name}, {(slot.Due is { } d ? Format.DayMonth(d) : ShortMonth(month))}: {(slot.Paid ? "paid" : late ? "overdue, not marked paid" : "not paid")}. Activate to {(slot.Paid ? "mark unpaid" : "mark paid")}.";
 
     private static string? SlotTitle(SheetSlotDto slot) =>
         slot.Paid
@@ -463,8 +466,11 @@
         return month == today.ToString("yyyy-MM") && due < today.Day;
     }
 
+    private static string CellText(SheetCellDto? cell, bool late) =>
+        cell?.Paid == true ? cell.Source == "Auto" ? "✓ auto" : "✓" : late ? "!" : "·";
+
     private static string CellLabel(SheetRowDto row, string month, SheetCellDto? cell, bool late) =>
-        $"{row.Name}, {ShortMonth(month)}: {(cell?.Paid == true ? "paid" : late ? "overdue, not marked paid" : "not paid")}. Activate to {(cell?.Paid == true ? "mark unpaid" : "mark paid")}.";
+        $"{CellText(cell, late)}. {row.Name}, {ShortMonth(month)}: {(cell?.Paid == true ? "paid" : late ? "overdue, not marked paid" : "not paid")}. Activate to {(cell?.Paid == true ? "mark unpaid" : "mark paid")}.";
 
     private static string? CellTitle(SheetCellDto? cell) =>
         cell?.Paid == true

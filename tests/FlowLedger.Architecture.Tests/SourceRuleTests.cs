@@ -357,7 +357,7 @@ public sealed class SourceRuleTests
     private static readonly HashSet<string> FrameworkOptionsTypes = new(StringComparer.Ordinal)
     {
         "JsonSerializerOptions", "DialogOptions", "ParallelOptions", "DistributedCacheEntryOptions", "ScheduleJobOptions", "MemoryCacheEntryOptions",
-        "FixedWindowRateLimiterOptions", "FileStreamOptions", "SessionOptions", "HealthCheckOptions",
+        "FixedWindowRateLimiterOptions", "CookieOptions", "FileStreamOptions", "SessionOptions", "HealthCheckOptions",
         // Stripe.net request builders (ADR 0024 B2): the arguments of one API call, not bound settings.
         "RequestOptions", "CustomerCreateOptions", "SessionCreateOptions", "SessionLineItemOptions", "SessionAutomaticTaxOptions", "SessionCustomerUpdateOptions",
     };
