@@ -584,9 +584,26 @@ than one login and not on the one you are using).
   linking. It is not deleted.
 - Another person, such as a spouse, who signs in with their own login gets their own
   **separate** data. Do not link their login unless you want them to see everything.
-- Linked logins have identical access: there is no read-only or admin role. (Shared
-  households with roles are listed as future work in ADR 0008.)
+- Until the operator switches on tenant roles (`Tenancy__Roles__Enabled`, see below), linked logins have identical
+  access. With roles on, each login has a role and the page shows it.
 - The page only makes sense when sign-in is enabled. Without sign-in there is only one household, so there is nothing to link.
+
+### Roles (when the operator has switched them on)
+
+| Role | Can do |
+|---|---|
+| **Viewer** | Read everything in the account. Cannot change anything (simulators and queries still work). |
+| **Member** | Viewer, plus add and edit money data: accounts, transactions, budgets, goals, imports, syncs, reports. |
+| **Admin** | Member, plus bank connections, integrations, Home Assistant, categorisation rules and aliases, and invite logins (codes for member or viewer only). |
+| **Owner** | Admin, plus everything about the account itself: full data export, delete-account request and restore, billing, changing roles, making another login an owner, and unlinking logins. |
+
+- The person who created the account is its owner, and so is every login that existed before roles were switched on.
+- A **link code carries a role** (default **member**). Pick it from the list next to **Generate code**; the login that uses the code gets that role.
+  Only an owner can create admin or owner codes.
+- Owners change a login's role in the **Role** column and can use **Make owner** to hand ownership to another login (you become an admin).
+- An account always keeps at least one owner: the last owner cannot be demoted, unlinked, or link away to another account.
+- Menu items and buttons your role cannot use are hidden. If you reach one anyway you get a "your role does not allow this" message.
+- Every role change, ownership transfer and link code is written to the audit log (with the role that was granted).
 
 ## Connectors
 
