@@ -231,6 +231,11 @@ internal static class BillingOptionsValidator
             {
                 errors.Add($"Billing:ProviderCostPlans:{i}:IncludedActiveUsers must not be negative.");
             }
+
+            if (plan.CapacityAlertPercent is < 0 or > 100)
+            {
+                errors.Add($"Billing:ProviderCostPlans:{i}:CapacityAlertPercent must be between 0 and 100.");
+            }
         }
     }
 

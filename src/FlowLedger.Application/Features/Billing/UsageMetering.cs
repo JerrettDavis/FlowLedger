@@ -47,7 +47,14 @@ internal interface IMarginDataSource
 
 /// <summary>One provider's line in a month: its usage against the configured cost plan.</summary>
 internal sealed record ProviderMarginLine(
-    string Provider, int ActiveUsers, bool PlanConfigured, string? PlanName, decimal ProviderCost, int? BreakEvenActiveUsers);
+    string Provider, int ActiveUsers, bool PlanConfigured, string? PlanName, decimal ProviderCost, int? BreakEvenActiveUsers)
+{
+    /// <summary>Users the plan's base fee covers; null when no plan is configured.</summary>
+    public int? IncludedActiveUsers { get; init; }
+
+    /// <summary>One of <see cref="ProviderCapacity"/>: whether active users are within, nearing or past the plan's included users.</summary>
+    public string CapacityStatus { get; init; } = ProviderCapacity.Ok;
+}
 
 
 /// <summary>One month of the operator margin report.</summary>
@@ -129,7 +136,11 @@ internal sealed class ConnectivityMarginService(BillingOptions options, IMarginD
             var plan = options.ProviderCostPlans.FirstOrDefault(p => string.Equals(p.Name, u.Provider, StringComparison.OrdinalIgnoreCase));
             return plan is null
                 ? new ProviderMarginLine(u.Provider, u.ActiveTenants, false, null, 0m, null)
-                : new ProviderMarginLine(u.Provider, u.ActiveTenants, true, plan.Name, MarginCalculator.ProviderCost(plan, u.ActiveTenants), MarginCalculator.BreakEvenActiveUsers(options, plan));
+                : new ProviderMarginLine(u.Provider, u.ActiveTenants, true, plan.Name, MarginCalculator.ProviderCost(plan, u.ActiveTenants), MarginCalculator.BreakEvenActiveUsers(options, plan))
+                {
+                    IncludedActiveUsers = plan.IncludedActiveUsers,
+                    CapacityStatus = ProviderCapacity.Assess(plan, u.ActiveTenants),
+                };
         }).ToList();
 
         var revenue = MarginCalculator.Revenue(options, baseHolders, activeUsers, addOns, packages);

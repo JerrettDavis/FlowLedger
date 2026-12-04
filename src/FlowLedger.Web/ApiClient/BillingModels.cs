@@ -40,7 +40,7 @@ public sealed record BillingRedirectDto(string Url);
 
 /// <summary>One provider's line in a month of the operator margin report.</summary>
 public sealed record BillingProviderMarginDto(
-    string Provider, int ActiveUsers, bool PlanConfigured, string? PlanName, decimal ProviderCost, int? BreakEvenActiveUsers);
+    string Provider, int ActiveUsers, bool PlanConfigured, string? PlanName, decimal ProviderCost, int? BreakEvenActiveUsers, int? IncludedActiveUsers = null, string? CapacityStatus = null);
 
 /// <summary>One month of <c>GET /api/billing/margin</c> (household operator only).</summary>
 public sealed record BillingMonthlyMarginDto(

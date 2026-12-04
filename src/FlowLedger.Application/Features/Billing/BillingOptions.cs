@@ -196,4 +196,10 @@ internal sealed class ProviderCostPlanOptions
     public int IncludedActiveUsers { get; set; }
 
     public decimal PerAdditionalUser { get; set; }
+
+    /// <summary>
+    /// Percent of <see cref="IncludedActiveUsers"/> at which the margin report flags the provider as nearing its included users
+    /// (<c>capacityStatus: near</c>); 0 turns the flag off. Report-only: nothing is gated or billed on it.
+    /// </summary>
+    public int CapacityAlertPercent { get; set; } = 80;
 }
