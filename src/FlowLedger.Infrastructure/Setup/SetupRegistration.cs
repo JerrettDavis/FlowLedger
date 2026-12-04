@@ -14,6 +14,9 @@ internal static class SetupRegistration
             sp.GetRequiredService<HostDb>(),
             DependencyInjection.SecretsKeyRing(configuration, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey"),
             sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.AddSingleton(sp => new RolloutStatusRecorder(sp.GetRequiredService<ISetupStore>(), sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        services.AddScoped<FlowLedger.Infrastructure.DataSafety.IBackupEvidence>(sp => new FlowLedger.Infrastructure.DataSafety.RunnerBackupEvidence(
+            sp.GetRequiredService<FlowLedger.Infrastructure.DataSafety.BackupRunStore>(), sp.GetRequiredService<FlowLedger.Infrastructure.DataSafety.BackupRunner>()));
         services.AddSingleton<ISetupHost, SetupHost>();
         services.AddSingleton<IDatabaseProbe>(sp => new DatabaseRoleProbe(sp.GetRequiredService<HostDb>()));
         services.AddSingleton<ISmtpProbe, SmtpProbe>();

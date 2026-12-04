@@ -487,6 +487,22 @@ Stripe verified in the wizard in **test mode**, products/prices/portal/webhook c
 
 ---
 
+## One-command rollout (`--rollout`, issue #338)
+
+The migrate and backfill commands of Stages 1 to 3 can be driven by one orchestrator. It runs only the stages whose flag is already on (`TenantProtection:Directory`, `:ColumnEncryption`, `:BlindFingerprint` or `:BlindFingerprintRead`) and never edits configuration, so the stage-by-stage flag order above still applies.
+
+```bash
+dotnet FlowLedger.Api.dll --rollout                      # plan: preflight + dry runs; changes nothing
+dotnet FlowLedger.Api.dll --rollout --apply --snapshot   # verified snapshot, then migrate, populate, backfill, each followed by its verify
+```
+
+* **Preflight** blocks (exit 3, nothing changed) unless the newest backup run is Ok, its restore drill passed and it finished within the last 60 minutes (`--max-backup-age-minutes N`), and every stage's dry run exits 0.
+* **Apply** stops at the first failing stage or verify (exit 1); re-run the same command to resume, because each underlying command is idempotent.
+* **Rollback artifact**: `rollout-<utc>.json` and `.md` in `--artifact-dir` (default `./rollout-artifacts`), written before the first change and refreshed after every stage. It names the snapshot to restore and the undo for each stage, in reverse order.
+* **Wizard**: the *Data rollout* step shows the last recorded status (`ok`, `planned`, `blocked`, `failed`); it is read-only and never gates the wizard.
+
+---
+
 ## Key rotation and crypto-shred (operations, ADR 0023 P6)
 
 All three need `TenantEncryption:Enabled` and `TenantProtection:Directory` (otherwise exit 2).

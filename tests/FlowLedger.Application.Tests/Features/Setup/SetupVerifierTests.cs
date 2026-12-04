@@ -199,4 +199,21 @@ public sealed class SetupVerifierTests
         generated.Ok.Should().BeTrue();
         google.Ok.Should().BeTrue();
     }
+
+    [Fact]
+    public async Task The_rollout_step_shows_what_the_rollout_command_recorded()
+    {
+        var verifier = new RolloutSetupVerifier();
+        Task<SetupVerifyResult> With(string? status) => verifier.VerifyAsync(
+            Context("rollout", flags: status is null ? [] : new Dictionary<string, string?> { [SetupRegistry.RolloutStatusFlag] = status, [SetupRegistry.RolloutDetailFlag] = "detail-text" }), default);
+
+        (await With(null)).Ok.Should().BeFalse();
+        (await With("planned")).Ok.Should().BeFalse();
+        (await With("blocked")).Message.Should().Contain("detail-text");
+        (await With("failed")).Ok.Should().BeFalse();
+        var ok = await With("ok");
+        ok.Ok.Should().BeTrue();
+        ok.Message.Should().Contain("detail-text");
+        SetupRegistry.Find(SetupRegistry.Rollout)!.Optional.Should().BeTrue("the rollout status must never gate the wizard");
+    }
 }

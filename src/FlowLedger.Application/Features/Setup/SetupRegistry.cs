@@ -15,6 +15,7 @@ internal static class SetupRegistry
     public const string SimpleFin = "simplefin";
     public const string Mx = "mx";
     public const string GoLive = "go-live";
+    public const string Rollout = "rollout";
 
     /// <summary>The <c>Signup:Mode</c> / <c>Billing:Mode</c> pair is stored as ordinary fields of the go-live step.</summary>
     /// <summary>Pseudo configuration key holding "id=price_id" pairs. The configuration source expands it to <c>Billing:AddOns:{index}:PriceId</c> or <c>Billing:Packages:{index}:PriceId</c> using the add-on and package lists in configuration.</summary>
@@ -25,6 +26,11 @@ internal static class SetupRegistry
 
     /// <summary>Prefix of the pseudo configuration keys that hold wizard flags (live-key confirmation, key backup confirmation). Never fed to the host.</summary>
     public const string FlagPrefix = "setup:flag:";
+
+    /// <summary>Written by the <c>--rollout</c> operator command (issue #338): <c>ok</c>, <c>planned</c>, <c>blocked</c> or <c>failed</c>, and a one-line detail. Read-only for the wizard.</summary>
+    public static string RolloutStatusFlag => FlagPrefix + "rollout:status";
+
+    public static string RolloutDetailFlag => FlagPrefix + "rollout:detail";
 
     public static string LiveConfirmedFlag => FlagPrefix + "stripe:live-confirmed";
 
@@ -190,6 +196,19 @@ internal static class SetupRegistry
             [],
             Mx,
             Displays: ctx => [new SetupDisplay("Webhook URL", (ctx.PublicBaseUrl ?? "https://<your public address>") + "/api/integrations/mx/webhooks")],
+            Optional: true));
+
+        steps.Add(new(Rollout, "Data rollout (migrate and backfill)", "Go live",
+            "Status of the one-command production rollout: migrations, directory population and the encryption backfills, each with a dry run, an apply and a verify. The wizard only shows the result; the command is run by you.",
+            [
+                "Run on the api host: dotnet FlowLedger.Api.dll --rollout (preflight and dry runs, changes nothing), then --rollout --apply.",
+                "Preflight demands a verified backup (snapshot plus passing restore drill) from the last hour; add --snapshot to take one first.",
+                "A rollback artifact (what ran, the snapshot to restore, the exact undo commands per stage) is written to the --artifact-dir before anything changes.",
+            ],
+            [],
+            [],
+            [Keys],
+            Rollout,
             Optional: true));
 
         steps.Add(new(GoLive, "Go live", "Go live",
