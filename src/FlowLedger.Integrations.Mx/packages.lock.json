@@ -19,9 +19,9 @@
       },
       "Meziantou.Analyzer": {
         "type": "Direct",
-        "requested": "[3.0.342, )",
-        "resolved": "3.0.342",
-        "contentHash": "g8p2VDRGOui0eTVEOG0MOS6ib4IPNVDwSSier3o95S1xeJltMF8ntpuBWzzmn6A6Y5a0VcEmeGkrMLNXPs/QeQ=="
+        "requested": "[3.0.344, )",
+        "resolved": "3.0.344",
+        "contentHash": "SoujFQ4sDV+tx0NzVKq6mfjpguPJHySmylKoSJvh/FlHc38Dd4R43a9kNF1zH8inxtB40pzkbgUuk5Sk2l3PWA=="
       },
       "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
         "type": "Direct",
@@ -41,9 +41,9 @@
       },
       "PatternKit.Core": {
         "type": "Direct",
-        "requested": "[0.147.39, )",
-        "resolved": "0.147.39",
-        "contentHash": "IdEt1Z17jgjO45l7JlBt6SLx9N15DEoPeEFB4VgTpFI9sSniiih9qCQFKOtO7TjpoZN4iOD7f8VdJKHc+V0NaA=="
+        "requested": "[0.147.40, )",
+        "resolved": "0.147.40",
+        "contentHash": "N3pvcz3I7DhDovNadi+E+TmykgbgbVy0HRqOE5eE84bzCuCn+M5KIvoX207gGPEjiELKqgPEXuD5Ws0Fcsox7Q=="
       },
       "Microsoft.Extensions.AmbientMetadata.Application": {
         "type": "Transitive",

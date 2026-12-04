@@ -73,7 +73,11 @@ hard erase of `POST /api/account/delete-my-data` with a soft delete. With the fl
    on it crypto-shreds (destroys every data key, so ciphertext in backups can never be opened) and erases the rows and files on the tenant's own shard; with encryption off
    it erases live rows only (backups stay readable until retention expires them). Then the directory logins and the Stripe customer mapping are removed and the tenant row
    is kept as a `deleted` tombstone. A failed purge stays pending and is retried. Audited as `tenant.account-purge` (no tenant id on the row, so it outlives the erasure).
-4. **What is lost.** Erasure removes the tenant's own `audit_events` rows, including its `tenant.self_export` trail; the purge row above is the surviving record.
-   The first sign-in after a purge with the same identity creates a brand new tenant.
+4. **What is lost.** Erasure removes the tenant's own `audit_events` rows, including its `tenant.self_export` trail. Two rows carry no tenant id and so survive:
+the purge row above, and one `operator.account-export` row per account export (written next to `tenant.self_export`, also for refused or failed attempts). Its
+target is `tenantRef=<sha256> scope=own-tenant status=<http status>` plus the time and trace id: no tenant id, user, file name, row count or content. `tenantRef`
+is the lowercase hex SHA-256 of `flowledger.tenant-ref:<tenant id in D format>`, so an operator who knows a tenant id can recompute it to answer "was this
+account exported before it was purged?" and nobody can read the id back from the row. The row is not touched by the crypto-shred (it holds no ciphertext).
+The first sign-in after a purge with the same identity creates a brand new tenant.
 
 Not covered: a UI banner for locked sessions beyond the Linked logins page, an owner/admin role, and per-processor retention of invoices at Stripe (their policy applies).

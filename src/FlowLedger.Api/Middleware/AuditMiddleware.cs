@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using FlowLedger.Infrastructure.HostStores;
 using FlowLedger.SharedKernel;
 
@@ -61,6 +63,16 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         ["ConfirmSetupKeyBackup"] = "setup.confirm_key_backup",
         ["SetSetupMode"] = "setup.set_mode",
     };
+
+    /// <summary>Audit action of the tenant-less operator record written next to <c>tenant.self_export</c> (#316/#337).</summary>
+    internal const string OperatorExportAction = "operator.account-export";
+
+    /// <summary>
+    /// Stable, non-reversible reference to a tenant for records that must outlive it: SHA-256 of a fixed label plus the tenant id, as lowercase hex.
+    /// An operator who knows a tenant id can recompute it to find that tenant's export history; the row itself never carries the id.
+    /// </summary>
+    internal static string TenantRef(Guid tenantId) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"flowledger.tenant-ref:{tenantId:D}")));
 
     public async Task InvokeAsync(HttpContext context, IAuditLog audit, TimeProvider clock)
     {
@@ -134,6 +146,43 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         catch (Exception ex)
         {
             ApiLog.AuditNotRecorded(logger, ex, action);
+        }
+
+        if (action == "tenant.self_export")
+        {
+            await TryRecordOperatorExportAsync(context, audit, clock, statusOverride);
+        }
+    }
+
+    /// <summary>
+    /// Owner decision on #316/#337: the evidence that an export happened must survive a purge. <c>tenant.self_export</c> carries the tenant id, so
+    /// tenant erasure and the crypto-shred delete it with the rest of the tenant. This second row has NO tenant id (erasure deletes audit rows by that
+    /// column, so it stays), only a one-way tenant reference, the time, the scope and the outcome. It never holds file names, row counts or content.
+    /// </summary>
+    private async Task TryRecordOperatorExportAsync(HttpContext context, IAuditLog audit, TimeProvider clock, int? statusOverride)
+    {
+        try
+        {
+            var tenant = context.RequestServices.GetService<ITenantContext>();
+            if (tenant is null)
+            {
+                return;
+            }
+
+            var status = statusOverride ?? context.Response.StatusCode;
+            await audit.AppendAsync(new AuditEvent(
+                OperatorExportAction,
+                "system/account-export",
+                null,
+                $"tenantRef={TenantRef(tenant.TenantId)} scope=own-tenant status={status}",
+                null,
+                Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier,
+                status,
+                clock.GetUtcNow()), CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            ApiLog.AuditNotRecorded(logger, ex, OperatorExportAction);
         }
     }
 }

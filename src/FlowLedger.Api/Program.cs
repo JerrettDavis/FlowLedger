@@ -35,6 +35,13 @@ if (args.Contains(KekEscrowCommand.Flag))
     return;
 }
 
+// One-shot guided cleanup of the ADR 0014 mirrored second tenant (`--duplicate-tenant-cleanup [--snapshot | --remove <tenant> --confirm <token>]`, issue #338).
+if (args.Contains(DuplicateTenantCleanupCommand.Flag))
+{
+    Environment.ExitCode = await DuplicateTenantCleanupCommand.RunAsync(args);
+    return;
+}
+
 // One-shot directory population (`--directory-populate [--dry-run]`, ADR 0023 P2): read-only on the ledger, no web server.
 if (args.Contains(DirectoryPopulateCommand.Flag))
 {
