@@ -1,1 +1,2 @@
+class FlowLedger.Identity.Migrations.AddEmailOutbox
 class FlowLedger.Identity.Migrations.InitialIdentity

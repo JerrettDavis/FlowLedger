@@ -8,6 +8,8 @@ namespace FlowLedger.Identity;
 internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbContext> options)
     : IdentityUserContext<ApplicationUser, Guid>(options)
 {
+    public DbSet<EmailOutboxMessage> EmailOutbox => Set<EmailOutboxMessage>();
+
     public const string Schema = "identity";
     public const string MigrationsHistoryTable = "__ef_migrations_history";
 
@@ -19,6 +21,16 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
         {
             b.ToTable("users");
             b.Property(u => u.DisplayName).HasMaxLength(200);
+        });
+        builder.Entity<EmailOutboxMessage>(b =>
+        {
+            b.ToTable("email_outbox");
+            b.HasKey(m => m.Id);
+            b.Property(m => m.Kind).HasMaxLength(40).IsRequired();
+            b.Property(m => m.Payload).IsRequired();
+            b.Property(m => m.LastError).HasMaxLength(200);
+            b.Property(m => m.Version).IsConcurrencyToken();
+            b.HasIndex(m => new { m.Status, m.NextAttemptAt });
         });
         builder.Entity<IdentityUserClaim<Guid>>().ToTable("user_claims");
         builder.Entity<IdentityUserLogin<Guid>>().ToTable("user_logins");

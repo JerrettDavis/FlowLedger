@@ -41,6 +41,18 @@ internal sealed class SmtpOptions
 
     public int TimeoutSeconds { get; set; } = 30;
 
+    /// <summary>
+    /// Off by default. On: emails go through a table in the identity database instead of the in-memory queue, so a restart loses nothing and every instance
+    /// shares the work (#313). All instances must then share the data-protection key ring (<c>DataProtection:KeyPath</c>), which encrypts the stored links.
+    /// </summary>
+    public bool DurableOutbox { get; set; }
+
+    /// <summary>Durable outbox: how often an idle worker looks for due emails.</summary>
+    public int OutboxPollSeconds { get; set; } = 5;
+
+    /// <summary>Durable outbox: days a sent or dead row (without its body) is kept before it is deleted.</summary>
+    public int OutboxRetentionDays { get; set; } = 7;
+
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Host);
 
     public bool UsesImplicitTls => Port == 465;
@@ -100,6 +112,16 @@ internal sealed class SmtpOptions
         if (TimeoutSeconds is < 1 or > 300)
         {
             errors.Add($"{SectionName}:TimeoutSeconds must be between 1 and 300.");
+        }
+
+        if (OutboxPollSeconds is < 1 or > 3600)
+        {
+            errors.Add($"{SectionName}:OutboxPollSeconds must be between 1 and 3600.");
+        }
+
+        if (OutboxRetentionDays is < 1 or > 365)
+        {
+            errors.Add($"{SectionName}:OutboxRetentionDays must be between 1 and 365.");
         }
 
         return errors;

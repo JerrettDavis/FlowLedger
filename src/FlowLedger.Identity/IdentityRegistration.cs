@@ -86,10 +86,20 @@ internal static class IdentityRegistration
 
             smtp.ResolveSecrets();
             services.AddSingleton(Microsoft.Extensions.Options.Options.Create(smtp));
-            services.AddSingleton<AccountEmailQueue>();
             services.AddSingleton<IAccountMailTransport, MailKitAccountMailTransport>();
-            services.AddSingleton<IAccountEmailSender, SmtpAccountEmailSender>();
-            services.AddHostedService<AccountEmailDispatcher>();
+            if (smtp.DurableOutbox)
+            {
+                // Flag on: the identity database is the queue (shared by every instance, survives restarts).
+                services.AddSingleton<OutboxPayloadProtector>();
+                services.AddSingleton<IAccountEmailSender, DbAccountEmailSender>();
+                services.AddHostedService<EmailOutboxDispatcher>();
+            }
+            else
+            {
+                services.AddSingleton<AccountEmailQueue>();
+                services.AddSingleton<IAccountEmailSender, SmtpAccountEmailSender>();
+                services.AddHostedService<AccountEmailDispatcher>();
+            }
         }
         else
         {
