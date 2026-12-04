@@ -22,6 +22,10 @@ internal static class SetupRegistration
             client.BaseAddress = new Uri(configuration["Setup:Stripe:BaseUrl"] ?? "https://api.stripe.com/");
             client.Timeout = TimeSpan.FromSeconds(15);
         });
+        services.AddHttpClient<ISimpleFinProbe, SimpleFinProbe>(client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+        services.AddHttpClient<IMxProbe, MxProbe>(client => client.Timeout = TimeSpan.FromSeconds(15))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddHttpClient<ITurnstileProbe, TurnstileProbe>(client =>
         {
             client.BaseAddress = new Uri("https://challenges.cloudflare.com/");

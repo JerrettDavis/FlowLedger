@@ -76,6 +76,7 @@ class FlowLedger.Web.Components.Shared.FocusHeadingOnNavigate
 class FlowLedger.Web.Components.Shared.PageHeader
 class FlowLedger.Web.Components.Shared.QueryChart
 class FlowLedger.Web.Components.Shared.ResultTable
+class FlowLedger.Web.Components.Shared.SetupChecklistCard
 class FlowLedger.Web.Components.Shared.StatusMessage
 class FlowLedger.Web.Components.Shared.SubmitReason
 class FlowLedger.Web.Components._Imports

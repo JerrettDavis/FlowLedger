@@ -19,7 +19,9 @@ switched off with `Setup__Enabled=false` (the routes then answer 404).
 | Turnstile | `Signup:Captcha:*` | asks Cloudflare whether the secret is real, with a dummy token |
 | Google, Facebook, Microsoft, Apple, X | client id and secret; shows the redirect URI to register and a link to each console | credentials present (Apple: secret or team/key/private key); no provider call |
 | Stripe | secret key, webhook signing secret, checkout and portal return URLs, price ids (base, connectivity, add-ons), the webhook URL to register ({PublicBaseUrl}/api/billing/stripe/webhook), dashboard deep links | retrieves the account and every price (GET only); checks mode, archived, one-time prices |
-| Quiltt, SimpleFIN, MX | credentials | presence only; test the connector itself on the Connectors page |
+| Quiltt | `Quiltt:*` credentials | presence only: Quiltt has no read-only credential check (minting a session creates a profile); test the connector on the Connectors page |
+| SimpleFIN | `SimpleFin:AccessUrl` | https access URL with credentials, then one read-only `GET /accounts?balances-only=1` (the Bridge limits daily requests, so do not verify repeatedly) |
+| MX | `Mx:*` credentials | one read-only `GET /users?records_per_page=1` against the sandbox or production host chosen on the step; nothing is created |
 | Go live | `Signup:Mode` (Closed, Invite, Open) and `Billing:Mode` (Disabled, Enabled) | readiness gate, below |
 
 **Stripe test mode first.** Test keys (`sk_test_`, `rk_test_`) work as they are. A live key is refused (on save and on verify, before any call to Stripe)
@@ -98,4 +100,5 @@ provider, and no test contains a real key.
 
 * The wizard does not create Stripe products, prices, webhooks or the portal configuration: those are made in the Stripe dashboard (deep links are shown). Verification only reads.
 * The web host does not read wizard values (see above). A future change could let it fetch them over the existing signed API channel.
-* Verification of Quiltt, SimpleFIN, MX and the social providers is presence only; the provider consoles are where the redirect URI is proven.
+* Verification of Quiltt and the social providers is presence only; the provider consoles are where the redirect URI is proven. SimpleFIN and MX are probed with one read-only call each (10 to 15 second timeout, credentials only in the Authorization header, never in a log or response).
+* The dashboard shows household owners a short onboarding prompt linking to /setup while required steps remain unverified.
