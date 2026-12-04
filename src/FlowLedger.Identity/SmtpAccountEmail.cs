@@ -39,7 +39,7 @@ internal sealed class MailKitAccountMailTransport(IOptions<SmtpOptions> options)
             await client.AuthenticateAsync(o.UserName, o.Password ?? string.Empty, ct);
         }
 
-        await client.SendAsync(message, ct);
+        await client.SendAsync(new MailKit.SendRequest(message), ct);
         await client.DisconnectAsync(true, ct);
     }
 }
