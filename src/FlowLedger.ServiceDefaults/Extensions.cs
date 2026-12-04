@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Http;using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
@@ -142,6 +142,28 @@ public static class Extensions
         return builder;
     }
 
+    /// <summary>
+    /// <c>/ready</c> body: the plain-text overall status by default (probes and scripts match on it), or, for a caller sending
+    /// <c>Accept: application/json</c>, <c>{"status","checks":[{"name","status"}]}</c> so a Degraded result names the check (#322).
+    /// Descriptions and exceptions are deliberately omitted: the endpoint is anonymous, and the reason is in the Error log.
+    /// </summary>
+    public static Task WriteReadinessResponseAsync(HttpContext context, HealthReport report)
+    {
+        var wantsJson = context.Request.GetTypedHeaders().Accept
+            .Any(a => a.MediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase));
+        if (!wantsJson)
+        {
+            context.Response.ContentType = "text/plain";
+            return context.Response.WriteAsync(report.Status.ToString());
+        }
+
+        return context.Response.WriteAsJsonAsync(new
+        {
+            status = report.Status.ToString(),
+            checks = report.Entries.Select(e => new { name = e.Key, status = e.Value.Status.ToString() }),
+        });
+    }
+
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
         // Health endpoints are mapped in ALL environments and are explicitly anonymous,
@@ -158,7 +180,8 @@ public static class Extensions
         // a dependency is down; /alive is unaffected so an orchestrator restarts a dead process, not a starved one.
         app.MapHealthChecks(ReadinessEndpointPath, new HealthCheckOptions
         {
-            Predicate = r => r.Tags.Contains("ready")
+            Predicate = r => r.Tags.Contains("ready"),
+            ResponseWriter = WriteReadinessResponseAsync
         })
         .AllowAnonymous();
 
