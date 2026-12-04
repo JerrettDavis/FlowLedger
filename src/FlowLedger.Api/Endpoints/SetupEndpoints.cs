@@ -15,7 +15,7 @@ internal static class SetupEndpoints
 
     internal sealed record LiveConfirmationRequest(bool Confirmed, string? Phrase);
 
-    internal sealed record KeyBackupRequest(string? KeyId);
+    internal sealed record KeyBackupRequest(string? KeyId, string? ReadBack = null);
 
     internal sealed record SetModeRequest(string? SignupMode, string? BillingMode);
 
@@ -62,7 +62,7 @@ internal static class SetupEndpoints
             .RequireRateLimiting("write");
 
         group.MapPost("/keys/{purpose}/confirm-backup", async (string purpose, KeyBackupRequest request, SetupService setup, CancellationToken ct) =>
-                Map(await setup.ConfirmKeyBackupAsync(purpose, request.KeyId, ct)))
+                Map(await setup.ConfirmKeyBackupAsync(purpose, request.KeyId, request.ReadBack, ct)))
             .WithName("ConfirmSetupKeyBackup")
             .WithSummary("Record that the generated key was saved somewhere safe")
             .RequireRateLimiting("write");

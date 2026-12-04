@@ -198,6 +198,23 @@ internal sealed class KeyLifecycle(
         return new CryptoShredReport(tenant, true, token, destroyed, columnEncryptionOn, blindFingerprintOn, result, warnings);
     }
 
+    /// <summary>
+    /// Escrow read-back (issue #338 a): proves <paramref name="escrowKey"/> by unwrapping every directory data key with a provider built from that key alone.
+    /// Read-only apart from one audit row (<c>key.kek-escrow-verify</c>, with key ids and counts, never key material).
+    /// </summary>
+    public async Task<KekEscrowReport> VerifyEscrowAsync(byte[] escrowKey, CancellationToken ct)
+    {
+        List<DirectoryTenantKeyRecord> rows;
+        await using (var db = directory.Create())
+        {
+            rows = await db.TenantKeys.AsNoTracking().ToListAsync(ct);
+        }
+
+        var report = KekEscrow.Check(escrowKey, provider.CurrentKekId, rows.Select(r => new WrappedDekRow(r.LedgerTenantId, r.Version, r.KekId, r.WrappedBlob)));
+        await RecordAsync("key.kek-escrow-verify", $"escrow={report.EscrowKekId} current={report.CurrentKekId} keys={report.KeysTotal} unwrapped={report.Unwrapped} otherKek={report.OnOtherKek} failed={report.Failures.Count} proven={report.Proven}", ct);
+        return report;
+    }
+
     private async Task RecordAsync(string action, string detail, CancellationToken ct)
     {
         if (audit is not null)

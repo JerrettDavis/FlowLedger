@@ -299,6 +299,19 @@ public sealed class SetupServiceTests
         signing.Value.Should().MatchRegex("^[0-9a-f]{64}$");
     }
 
+    [Fact]
+    public async Task Confirming_a_kek_or_directory_key_backup_needs_the_key_read_back_from_escrow()
+    {
+        var (service, _, _, _) = Build();
+        var kek = (await service.GenerateKeyAsync("kek", default)).Value!;
+        var signing = (await service.GenerateKeyAsync("secrets-key", default)).Value!;
+
+        (await service.ConfirmKeyBackupAsync("kek", kek.KeyId, null, default)).Status.Should().Be(409);
+        (await service.ConfirmKeyBackupAsync("kek", kek.KeyId, Convert.ToBase64String(new byte[32]), default)).Status.Should().Be(409);
+        (await service.ConfirmKeyBackupAsync("kek", kek.KeyId, " " + kek.Value + " ", default)).Status.Should().Be(200);
+        (await service.ConfirmKeyBackupAsync("secrets-key", signing.KeyId, null, default)).Status.Should().Be(200, "recoverable keys keep the plain confirmation");
+    }
+
     [Theory]
     [InlineData("https://flow.example.com", false, true)]
     [InlineData("https://flow.example.com/", false, false)]

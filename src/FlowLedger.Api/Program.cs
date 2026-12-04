@@ -28,6 +28,13 @@ if (args.Contains(TenantRekeyCommand.Flag))
     return;
 }
 
+// One-shot KEK generation and escrow read-back (`--kek-escrow generate|verify --escrow-file F`, issue #338).
+if (args.Contains(KekEscrowCommand.Flag))
+{
+    Environment.ExitCode = await KekEscrowCommand.RunAsync(args);
+    return;
+}
+
 // One-shot directory population (`--directory-populate [--dry-run]`, ADR 0023 P2): read-only on the ledger, no web server.
 if (args.Contains(DirectoryPopulateCommand.Flag))
 {

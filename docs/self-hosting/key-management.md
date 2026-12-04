@@ -47,6 +47,15 @@ Do this **before** the first DEK exists (rollout Stage 0, then again after every
    directory key cannot be joined to the ledger; a ledger backup restored without the KEK is ciphertext.
 6. Re-check escrow whenever you rotate, and at least once a year by restoring from it (see [Rehearse a recovery](#rehearse-a-recovery)).
 
+Two commands own the KEK part of this (issue #338, both idempotent, neither prints key material):
+
+```bash
+dotnet FlowLedger.Api.dll --kek-escrow generate --escrow-file /secure/kek.txt   # creates the file once; re-running only reports its key id
+dotnet FlowLedger.Api.dll --kek-escrow verify   --escrow-file /fetched/copy.txt # the read-back
+```
+
+`verify` exits `0` only when the copy is the KEK this host runs with and, with the directory store on, a provider built from that copy alone unwraps every wrapped data key. Exit `3` means not proven (different key, data keys still on a previous KEK, or an unwrap failure); exit `2` means no KEK or no usable file. Run it against the copy you fetched from escrow, not the file on the host. The wizard enforces the same idea for the KEK and the directory key: *Confirm backup* needs the key pasted back from the escrow copy and its fingerprint must match, so a tick-box alone is not accepted.
+
 The setup wizard's *Encryption and directory keys* step can generate keys once and asks you to confirm the backup. Treat that confirmation as a
 reminder, not as proof: only a read-back is proof.
 
