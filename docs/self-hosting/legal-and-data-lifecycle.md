@@ -55,7 +55,8 @@ Every signed-in tenant can download their own data at **Settings, Your data** (`
 - **Always available:** the route is deliberately outside entitlement gating, so a lapsed or cancelled subscription never blocks it. Do not add `RequireFeatureOf` to it.
 - **Audited** as `tenant.self_export` in the `audit_events` log (see [observability](observability.md#audit-log)); the temporary zip is deleted from the server as soon as it has been sent.
 - **Not portable back in:** a single-tenant bundle is for portability and review; it cannot be imported with `POST /api/data/import` (that restores a whole-database dump).
-- **Limit:** with `TenantProtection:Sharding` on there is no shard-aware per-tenant archive yet, so the route answers `501` and an operator must produce exports with the per-shard tools. This is a known gap.
+- **Sharded installs (#337):** with `TenantProtection:Sharding` on, the export reads the tenant's own shard plus its host-wide rows on primary (login, link codes) and merges them into one bundle; the manifest is recomputed and re-verified. Only the whole-database dump (`/api/data/export?scope=all`) stays refused on sharded installs.
+- **Owner decision (#337):** the export may carry decrypted values of app-encrypted columns, and only the authenticated tenant owner can request it (the route is behind the default authenticated-user fallback policy and acts on the session's tenant only). Every export is audit-logged (`tenant.self_export`, with status code, caller and IP).
 
 ## Deleting an account
 
