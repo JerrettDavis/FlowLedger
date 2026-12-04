@@ -47,7 +47,16 @@ internal sealed class ApiAuthHeaderHandler(IOptions<ApiAuthOptions> options, Flo
             && request.Headers.TryGetValues("X-Tenant-Id", out var tenantValues)
             && Guid.TryParse(tenantValues.FirstOrDefault(), out var tenantId))
         {
-            request.Headers.TryAddWithoutValidation("X-Tenant-Sig", TenantAssertionSigner.SignV2(_options.TenantSigningKey, tenantId, DateTimeOffset.UtcNow, request.Method.Method, TenantAssertionSigner.PathOf(request.RequestUri)));
+            var path = TenantAssertionSigner.PathOf(request.RequestUri);
+            var tenantSig = TenantAssertionSigner.SignV2(_options.TenantSigningKey, tenantId, DateTimeOffset.UtcNow, request.Method.Method, path);
+            request.Headers.TryAddWithoutValidation("X-Tenant-Sig", tenantSig);
+
+            // #353: vouch for the acting login too (bound to this request's tenant signature). Ignored by the API unless Tenancy:Roles:Enabled.
+            request.Headers.Remove("X-Login-Sig");
+            if (request.Headers.TryGetValues("X-Login-Id", out var loginValues) && Guid.TryParse(loginValues.FirstOrDefault(), out var loginId))
+            {
+                request.Headers.TryAddWithoutValidation("X-Login-Sig", TenantAssertionSigner.SignLogin(_options.TenantSigningKey, tenantId, loginId, tenantSig, request.Method.Method, path));
+            }
         }
 
         return base.SendAsync(request, cancellationToken);

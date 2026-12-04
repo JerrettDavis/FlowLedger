@@ -20,7 +20,7 @@ public sealed class TenantRevalidatingAuthenticationStateProvider(
         await using var scope = scopeFactory.CreateAsyncScope();
         var stillMapped = await IsStillValidAsync(
             authenticationState.User,
-            (tenant, ct) => TenantMappingValidator.ListUserIdsAsync(scope.ServiceProvider, tenant, ct),
+            (tenant, ct) => TenantMappingValidator.ListUserIdsAsync(scope.ServiceProvider, tenant, ct, TenantMappingValidator.LoginOf(authenticationState.User)),
             cancellationToken,
             oidc.SessionAbsoluteMaxDays);
 

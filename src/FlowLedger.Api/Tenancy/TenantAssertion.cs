@@ -96,6 +96,25 @@ public static class TenantAssertion
         return acceptLegacy && Verify(key, tenantId, header, now);
     }
 
+    // ---- login (#353) ------------------------------------------------------------------------------------------------------------
+
+    /// <summary>MAC the Web app sends as <c>X-Login-Sig</c>: binds the acting login to the tenant, the request's tenant signature, method and path.</summary>
+    public static string SignLogin(string key, Guid tenantId, Guid loginId, string tenantSignature, string method, string path)
+        => Convert.ToHexString(HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes(key),
+            Encoding.UTF8.GetBytes($"login\n{tenantId:N}\n{loginId:N}\n{tenantSignature}\n{method.ToUpperInvariant()}\n{path}"))).ToLowerInvariant();
+
+    public static bool VerifyLogin(string key, Guid tenantId, Guid loginId, string? tenantSignature, string? header, string method, string path)
+    {
+        if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(tenantSignature) || string.IsNullOrEmpty(header))
+        {
+            return false;
+        }
+
+        var expected = Encoding.ASCII.GetBytes(SignLogin(key, tenantId, loginId, tenantSignature, method, path));
+        return CryptographicOperations.FixedTimeEquals(expected, Encoding.ASCII.GetBytes(header.ToLowerInvariant()));
+    }
+
     private static bool WithinWindow(long ts, DateTimeOffset now)
     {
         var age = now.ToUnixTimeSeconds() - ts;

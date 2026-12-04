@@ -35,6 +35,10 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         ["RedeemLinkCode"] = "user.link",
         ["UnlinkLogin"] = "user.unlink",
 
+        // Tenant roles (#353). The new role is part of the route (role change) or the query (link code), so the trail records what was granted.
+        ["ChangeLoginRole"] = "user.role_change",
+        ["TransferOwnership"] = "user.ownership_transfer",
+
         // Key rotation and destructive edits (#193).
         ["ReencryptSecrets"] = "secrets.reencrypt",
         ["SealRawArchive"] = "archive.seal",
@@ -122,8 +126,14 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
                 // Tenant could not be resolved (fails closed elsewhere); audit the attempt without one.
             }
 
+            // #353: with roles on, name the login that acted (the tenant context alone cannot tell the household's logins apart).
+            var login = tenantId is { } tid ? context.RequestServices.GetService<FlowLedger.Api.Tenancy.IActingLogin>()?.LoginFor(tid) : null;
             var principal = context.User.Identity is { IsAuthenticated: true, Name: { Length: > 0 } n } ? n : "anonymous";
             var actor = userId == Guid.Empty ? principal : $"{principal}/{userId}";
+            if (login is { } actingLogin && context.RequestServices.GetService<FlowLedger.Application.Features.Users.TenantRolesOptions>() is { Enabled: true })
+            {
+                actor += $"/login={actingLogin:N}";
+            }
             // Decoded path: strip control characters so a crafted %0d%0a cannot forge a line in anything that later prints the row.
             var target = context.Request.Path.Value is { } rawPath ? string.Concat(rawPath.Where(c => !char.IsControl(c))) : null;
 
@@ -132,6 +142,13 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
             {
                 var clean = string.Concat(p.Where(c => !char.IsControl(c)));
                 target += "?pattern=" + (clean.Length > 120 ? clean[..120] : clean);
+            }
+
+            // The role a link code grants (validated to a known role name, so nothing a caller typed reaches the log).
+            if (target is not null && context.Request.Query.TryGetValue("role", out var roleValue)
+                && FlowLedger.Application.Features.Users.TenantRoles.TryParse(roleValue.ToString(), out var grantedRole))
+            {
+                target += "?role=" + FlowLedger.Application.Features.Users.TenantRoles.ToWire(grantedRole);
             }
 
             await audit.AppendAsync(new AuditEvent(

@@ -89,6 +89,7 @@ internal static class ServiceRegistration
             var policy = new AuthorizationPolicyBuilder()
                 .AddAuthenticationSchemes(ApiKeyAuthenticationHandler.SchemeName)
                 .RequireAuthenticatedUser()
+                .AddRequirements(TenantRoleRequirement.Instance) // #353: per-endpoint tenant role (no-op unless Tenancy:Roles:Enabled)
                 .Build();
 
             options.DefaultPolicy = policy;
@@ -96,6 +97,9 @@ internal static class ServiceRegistration
             options.AddPolicy(HouseholdPolicy.Name, HouseholdPolicy.Build());
         });
         services.AddScoped<IAuthorizationHandler, HouseholdOperatorHandler>();
+        services.AddScoped<IAuthorizationHandler, TenantRoleHandler>();
+        services.AddScoped<TenantRoleAccessor>();
+        services.AddScoped<IActingLogin, HeaderActingLogin>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, HouseholdAuthorizationResultHandler>();
 
         services.AddOptions<ApiOptions>()
