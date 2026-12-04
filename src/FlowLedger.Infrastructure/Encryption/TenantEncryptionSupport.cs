@@ -77,7 +77,7 @@ internal static class EnvelopeValueConverters
 }
 
 /// <summary>Settings for tenant envelope encryption (<c>TenantEncryption:*</c>), read once at registration. Off by default; nothing is registered while off.</summary>
-internal sealed record TenantEncryptionSettings(bool Enabled, string? Kek, string? KekPrevious, string? KekFile, TimeSpan DekCacheTtl)
+internal sealed record TenantEncryptionSettings(bool Enabled, string? Kek, string? KekPrevious, string? KekFile, TimeSpan DekCacheTtl, string Provider = KeyProviderSelection.LocalName)
 {
     public const string SectionName = "TenantEncryption";
 
@@ -89,7 +89,8 @@ internal sealed record TenantEncryptionSettings(bool Enabled, string? Kek, strin
             section["Kek"],
             section["KekPrevious"],
             section["KekFile"],
-            section.GetValue<TimeSpan?>("DekCacheTtl") ?? TimeSpan.FromMinutes(5));
+            section.GetValue<TimeSpan?>("DekCacheTtl") ?? TimeSpan.FromMinutes(5),
+            string.IsNullOrWhiteSpace(section["Provider"]) ? KeyProviderSelection.LocalName : section["Provider"]!.Trim());
     }
 }
 internal static class TenantEncryptionRegistration
@@ -104,14 +105,27 @@ internal static class TenantEncryptionRegistration
             return services;
         }
 
-        var provider = LocalKeyProvider.From(options.Kek, options.KekPrevious, options.KekFile)
-            ?? throw new InvalidOperationException("TenantEncryption:Enabled is true but no KEK is configured (TenantEncryption:Kek or :KekFile).");
         if (options.DekCacheTtl <= TimeSpan.Zero)
         {
             throw new InvalidOperationException("TenantEncryption:DekCacheTtl must be positive.");
         }
 
-        services.AddSingleton<IKeyProvider>(provider);
+        if (KeyProviderSelection.IsLocal(options.Provider))
+        {
+            // Default and unchanged: the KEK comes from TenantEncryption:Kek / :KekPrevious / :KekFile and fails at startup when missing.
+            var provider = LocalKeyProvider.From(options.Kek, options.KekPrevious, options.KekFile)
+                ?? throw new InvalidOperationException("TenantEncryption:Enabled is true but no KEK is configured (TenantEncryption:Kek or :KekFile).");
+            services.AddSingleton<IKeyProvider>(provider);
+        }
+        else
+        {
+            // #314 extension point: a factory registered in DI (by the host or an extension assembly) builds the provider. Resolved on first use, then
+            // proven with a wrap/unwrap round trip at startup so a misconfigured KMS stops the host instead of the first encrypted write.
+            var settings = KeyProviderSelection.SettingsOf(configuration);
+            services.AddSingleton<IKeyProvider>(sp => KeyProviderSelection.Resolve(options.Provider, sp.GetServices<IKeyProviderFactory>(), settings));
+            services.AddHostedService<KeyProviderSelfTestService>();
+        }
+
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<IDekUnwrapAuditor>(
             services, sp => sp.GetService<IAuditLog>() is { } log ? new AuditLogDekUnwrapAuditor(log) : new NullDekUnwrapAuditor());
         services.AddSingleton(sp => new TenantKeyManager(

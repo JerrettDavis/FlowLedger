@@ -54,6 +54,22 @@ public interface IKeyProvider
     byte[] Unwrap(WrappedKey wrapped, ReadOnlySpan<byte> aad);
 }
 
+/// <summary>
+/// Extension point (#314): builds a named <see cref="IKeyProvider"/> from configuration, so a KMS or Vault Transit provider can be added without touching
+/// FlowLedger itself. Register an implementation in DI (<c>services.AddSingleton&lt;IKeyProviderFactory, MyFactory&gt;()</c>) and select it with
+/// <c>TenantEncryption:Provider = "&lt;Name&gt;"</c>; its settings are the keys under <c>TenantEncryption:ProviderSettings</c>. The built-in file/env provider is
+/// <c>local</c> and stays the default. See docs/self-hosting/key-management.md, "Extending the key provider".
+/// </summary>
+public interface IKeyProviderFactory
+{
+    /// <summary>The value of <c>TenantEncryption:Provider</c> that selects this factory. Case-insensitive; <c>local</c> is reserved.</summary>
+    string Name { get; }
+
+    /// <summary>Builds the provider. Called once per process. Throw <see cref="InvalidOperationException"/> with an actionable message when the settings are incomplete.</summary>
+    /// <param name="settings"><c>TenantEncryption:ProviderSettings:*</c> flattened to colon-separated keys relative to that section.</param>
+    IKeyProvider Create(IReadOnlyDictionary<string, string?> settings);
+}
+
 /// <summary>One stored, wrapped data key of a tenant. Versions start at 1; older versions stay readable after <see cref="ITenantKeyManager.RotateDek"/>.</summary>
 public sealed record TenantKeyRecord(Guid TenantId, int Version, WrappedKey Wrapped, DateTimeOffset CreatedUtc);
 
