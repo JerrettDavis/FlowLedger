@@ -40,8 +40,8 @@ public class RecurringFlowsTests : E2ETestBase
         await NavigateAsync("/recurring-flows");
         await WaitForLoadAsync();
         await AssertNoErrorAlertVisible();
-        // aria-label="Add recurring flow" from RecurringFlows.razor
-        var btn = Page!.GetByRole(AriaRole.Button, new() { Name = "Add recurring flow" });
+        // aria-label="Add Flow" from RecurringFlows.razor
+        var btn = Page!.GetByRole(AriaRole.Button, new() { Name = "Add Flow" });
         (await btn.CountAsync()).Should().BeGreaterThan(0);
         (await btn.IsVisibleAsync()).Should().BeTrue();
         AssertNoPageErrors();

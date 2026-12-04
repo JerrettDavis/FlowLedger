@@ -40,8 +40,8 @@ public class AccountsTests : E2ETestBase
         await NavigateAsync("/accounts");
         await WaitForLoadAsync();
         await AssertNoErrorAlertVisible();
-        // aria-label="Add new account" from Accounts.razor
-        var btn = Page!.GetByRole(AriaRole.Button, new() { Name = "Add new account" });
+        // aria-label="Add Account" from Accounts.razor
+        var btn = Page!.GetByRole(AriaRole.Button, new() { Name = "Add Account" });
         (await btn.CountAsync()).Should().BeGreaterThan(0);
         (await btn.IsVisibleAsync()).Should().BeTrue();
         AssertNoPageErrors();
@@ -79,7 +79,7 @@ public class AccountsTests : E2ETestBase
         // NetworkIdle fires (Playwright does not track WebSocket traffic as network activity).
         // Clicking before the circuit is live is silently ignored by the browser.
         // Use the retry helper to keep clicking until the dialog appears.
-        var btn = Page!.GetByRole(AriaRole.Button, new() { Name = "Add new account" });
+        var btn = Page!.GetByRole(AriaRole.Button, new() { Name = "Add Account" });
         await ClickUntilVisibleAsync(btn, "Create Account", intervalMs: 600, timeoutMs: 15000);
         // MudDialog title "Create Account" from DialogService.ShowAsync in Accounts.razor
         var dialogTitle = Page!.GetByText("Create Account");
