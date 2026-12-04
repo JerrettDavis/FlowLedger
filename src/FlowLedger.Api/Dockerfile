@@ -4,7 +4,7 @@
 # ── Stage 1: restore ─────────────────────────────────────────────────────────
 # Copy only the manifest files (csproj + packages.lock.json) first so the restore layer is cached until a
 # .csproj or central-package file changes.
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d AS restore
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS restore
 WORKDIR /src
 # Locked restore everywhere below (the publish stage inherits it): a drifting dependency fails the build (#190).
 ENV RestoreLockedMode=true
@@ -60,7 +60,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /healthprobe main.go
 FROM restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a AS data-dirs
 RUN mkdir -p /data/objects /data/backups && chown 1654:1654 /data/objects /data/backups
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled-extra@sha256:c8dd08a50d8ffd19bd8da72edee05a7ac15b486a5b1869cf46fdb370bf1fbc76 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled-extra@sha256:34effe1dcde0312696c4d45bcb8782f8b3f8dbc7b05510e4c80b3d7ba23252b6 AS runtime
 WORKDIR /app
 
 COPY --from=healthprobe /healthprobe /usr/local/bin/healthprobe
