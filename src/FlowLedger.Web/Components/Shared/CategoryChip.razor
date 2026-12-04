@@ -8,7 +8,7 @@
 @if (OnClick.HasDelegate)
 {
     <button type="button" class="fl-catchip @(uncategorized ? "fl-catchip-empty" : null)" style="--fl-cat:@CategoryColors.For(Path)"
-            @onclick="OnClick" aria-label="@AriaLabel" title="@(uncategorized ? "Choose a category" : $"{Path} — change category")">
+            @onclick="OnClick" aria-label="@(AriaLabel is null ? null : $"{AriaLabel} {parent}{leaf}")" title="@(uncategorized ? "Choose a category" : $"{Path} — change category")">
         @if (!uncategorized) { <span class="fl-catchip-dot"></span> }
         @if (parent is not null) { <span class="fl-catchip-parent">@parent</span> }
         <span class="fl-catchip-leaf">@leaf</span>

@@ -30,7 +30,7 @@
         {
             var linked = !string.IsNullOrWhiteSpace(a.ExternalAccountRef) || !string.IsNullOrWhiteSpace(a.Institution);
             <a class="fl-account-chip" href="@($"transactions?account={a.Id}")"
-               title="@a.Name — @Format.Money(a.BalanceAmount)" aria-label="@($"{a.Name}, balance {Format.Money(a.BalanceAmount)}. View transactions")">
+               title="@a.Name — @Format.Money(a.BalanceAmount)" aria-label="@($"{a.Name} {Format.Money(a.BalanceAmount)}. View transactions")">
                 <MudBadge Content="@("")" Dot="true" Color="Color.Success" Visible="@linked" Overlap="true">
                     <MudAvatar Color="@AccountColor(a.AccountType)" Variant="Variant.Filled">
                         <MudIcon Icon="@AccountIcon(a.AccountType)" />

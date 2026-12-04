@@ -78,7 +78,7 @@ else
                             <MudNumericField T="decimal" Value="@_stub[key]" ValueChanged="@(v => _stub[key] = v)" Label="@f.Label" Margin="Margin.Dense" Format="@Format.MoneyInputFormat"
                                              Adornment="Adornment.Start" AdornmentText="@Format.CurrencyAdornment" HelperText="@f.Help" aria-label="@f.Label" />
                         }
-                        <MudButton Variant="Variant.Outlined" OnClick="ProjectStub" Disabled="_busy || _stubDate is null" aria-label="Project from pay stub">Project to year end</MudButton>
+                        <MudButton Variant="Variant.Outlined" OnClick="ProjectStub" Disabled="_busy || _stubDate is null" aria-label="Project to year end from pay stub">Project to year end</MudButton>
                         @if (_projection is { } pr)
                         {
                             <MudAlert Severity="Severity.Info" Dense="true" role="status">
@@ -86,7 +86,7 @@ else
                                 federal withholding @Format.Money(pr.ProjectedFederalWithholding), state withholding @Format.Money(pr.ProjectedStateWithholding).
                                 <ul>@foreach (var n in pr.Notes) { <li>@n</li> }</ul>
                             </MudAlert>
-                            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UseProjection" aria-label="Use projected figures">Use these figures in the profile</MudButton>
+                            <MudButton Variant="Variant.Filled" Color="Color.Secondary" OnClick="UseProjection" aria-label="Use these figures in the profile">Use these figures in the profile</MudButton>
                         }
                     </div>
                 </MudExpansionPanel>

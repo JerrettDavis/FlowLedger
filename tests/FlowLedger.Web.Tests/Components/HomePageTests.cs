@@ -53,6 +53,15 @@ public sealed class HomePageTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public void Account_links_keep_the_visible_name_and_balance_in_the_accessible_name()
+    {
+        var cut = RenderHome(FailInsightsAndForecast);
+
+        var link = cut.Find("a[title='Checking — $1,234.50']");
+        link.GetAttribute("aria-label").Should().StartWith("Checking $1,234.50");
+    }
+
+    [Fact]
     public void Failed_forecast_shows_unavailable_instead_of_a_zero_balance_or_no_overdraft_claim()
     {
         var cut = RenderHome(FailInsightsAndForecast);
