@@ -27,7 +27,7 @@ deterministic, idempotent (`DROP POLICY IF EXISTS` + `CREATE POLICY`) and LF onl
 FLOWLEDGER_REGENERATE_RLS=1 dotnet test tests/FlowLedger.Infrastructure.Tests --filter RowLevelSecurityArchitectureTests
 ```
 
-`RowLevelSecuritySql.GenerateRollback` emits the inverse (drop policies, `NO FORCE`, `DISABLE`); run it before switching the flag off
+`RowLevelSecuritySql.GenerateRollback` emits the inverse (drop policies, `NO FORCE`, `DISABLE`); it is checked in as `tenant-rls.rollback.generated.sql` next to the forward artifact (same regenerate command, same drift test) so an operator can `psql -f` it; run it before switching the flag off
 for good, because a forced policy with no tenant hides every row from a role without `BYPASSRLS`.
 
 When the flag is on, `DatabaseMigrationService` applies the generated SQL after every migrate (including when nothing is pending),

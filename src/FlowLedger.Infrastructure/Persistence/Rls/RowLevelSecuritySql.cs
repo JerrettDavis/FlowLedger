@@ -59,7 +59,9 @@ internal static class RowLevelSecuritySql
     public static string GenerateRollback(IModel model)
     {
         var sb = new StringBuilder();
-        sb.Append("-- GENERATED from the EF model by RowLevelSecuritySql (ADR 0023 P3): disables row-level security.\n");
+        sb.Append("-- GENERATED from the EF model by RowLevelSecuritySql (ADR 0023 P3): disables row-level security. Do not edit by hand.\n");
+        sb.Append("-- Regenerate: FLOWLEDGER_REGENERATE_RLS=1 dotnet test tests/FlowLedger.Infrastructure.Tests --filter RowLevelSecurityArchitectureTests\n");
+        sb.Append("-- Operator rollback: run as the table owner (the migration role) BEFORE setting TenantProtection:RowLevelSecurity=false. Idempotent.\n");
         foreach (var t in Tables(model))
         {
             var table = TenantDataCatalog.QualifiedName(t);
