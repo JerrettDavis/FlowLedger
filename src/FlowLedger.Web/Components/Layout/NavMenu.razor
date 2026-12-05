@@ -25,12 +25,18 @@
     </MudNavGroup>
     <MudNavGroup Title="Organize" Icon="@Icons.Material.Filled.Tune" Expanded="true">
         <MudNavLink Href="categories" Icon="@Icons.Material.Filled.Category">Categories</MudNavLink>
-        <MudNavLink Href="rules" Icon="@Icons.Material.Filled.Rule">Rules</MudNavLink>
+        @if (_isAdmin)
+        {
+            <MudNavLink Href="rules" Icon="@Icons.Material.Filled.Rule">Rules</MudNavLink>
+        }
         <MudNavLink Href="duplicates" Icon="@Icons.Material.Filled.CopyAll">Duplicates</MudNavLink>
     </MudNavGroup>
     <MudNavGroup Title="Settings" Icon="@Icons.Material.Filled.Settings" Expanded="true">
-        <MudNavLink Href="integrations" Icon="@Icons.Material.Filled.Hub">Integrations</MudNavLink>
-        <MudNavLink Href="home-assistant" Icon="@Icons.Material.Filled.Home">Home Assistant</MudNavLink>
+        @if (_isAdmin)
+        {
+            <MudNavLink Href="integrations" Icon="@Icons.Material.Filled.Hub">Integrations</MudNavLink>
+            <MudNavLink Href="home-assistant" Icon="@Icons.Material.Filled.Home">Home Assistant</MudNavLink>
+        }
         <MudNavLink Href="local-ai" Icon="@Icons.Material.Filled.AutoAwesome">Local AI</MudNavLink>
         <MudNavLink Href="settings/tax" Icon="@Icons.Material.Filled.Badge">Tax profile</MudNavLink>
         @if (_household)
@@ -43,8 +49,11 @@
             }
         }
         <MudNavLink Href="account/logins" Icon="@Icons.Material.Filled.ManageAccounts">Linked logins</MudNavLink>
-        <MudNavLink Href="account/data" Icon="@Icons.Material.Filled.Download">Your data</MudNavLink>
-        @if (BillingUi.IsEnabled(Config))
+        @if (_isOwner)
+        {
+            <MudNavLink Href="account/data" Icon="@Icons.Material.Filled.Download">Your data</MudNavLink>
+        }
+        @if (BillingUi.IsEnabled(Config) && _isOwner)
         {
             <MudNavLink Href="account/subscription" Icon="@Icons.Material.Filled.CreditCard">Subscription</MudNavLink>
         }
@@ -59,11 +68,20 @@
 
     [Inject] private IConfiguration Config { get; set; } = default!;
 
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
     private bool _household;
+    private bool _isAdmin = true;
+    private bool _isOwner = true;
 
     protected override async Task OnParametersSetAsync()
     {
         var user = AuthState is null ? null : (await AuthState).User;
         _household = FlowLedger.Web.Auth.HouseholdAccess.IsHousehold(user, Oidc);
+
+        // #353: hide what the API's tenant role would refuse (no-op unless Tenancy:Roles:Enabled).
+        var role = Services.GetService<FlowLedger.Web.Auth.CurrentTenantRole>(); // absent (e.g. a bare test host) = unrestricted
+        _isAdmin = role is null || await role.AtLeastAsync("admin");
+        _isOwner = role is null || await role.AtLeastAsync("owner");
     }
 }

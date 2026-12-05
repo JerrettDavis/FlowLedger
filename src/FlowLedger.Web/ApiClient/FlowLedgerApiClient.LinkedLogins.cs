@@ -4,18 +4,31 @@ public sealed partial class FlowLedgerApiClient
 {
 
     // ── Linked logins (several IdP accounts → one tenant) ───────────────────────────────────────────
-    public sealed record LinkedLoginDto(Guid UserId, string Issuer, string Subject, string? Email, string? DisplayName, DateTimeOffset LastLoginUtc);
-    public sealed record LinkCodeDto(string Code, DateTimeOffset ExpiresUtc);
+    /// <summary><see cref="Role"/> is viewer, member, admin or owner (#353).</summary>
+    public sealed record LinkedLoginDto(Guid UserId, string Issuer, string Subject, string? Email, string? DisplayName, DateTimeOffset LastLoginUtc, string Role = "owner");
+    public sealed record LinkCodeDto(string Code, DateTimeOffset ExpiresUtc, string Role = "member");
 
     public async Task<IReadOnlyList<LinkedLoginDto>> GetLinkedLoginsAsync(CancellationToken ct = default) =>
         await GetJsonAsync<List<LinkedLoginDto>>("/api/users/identities", "load linked logins", ct: ct) ?? [];
 
-    public async Task<LinkCodeDto?> CreateLinkCodeAsync(CancellationToken ct = default) =>
+    /// <summary>Issues a link code; the login that redeems it gets <paramref name="role"/> (null = the server default, member).</summary>
+    public async Task<LinkCodeDto?> CreateLinkCodeAsync(string? role = null, CancellationToken ct = default) =>
         await ExecuteAsync("create link code", async () =>
         {
-            var response = await _http.PostAsync("/api/users/link-code", null, ct);
+            var url = role is null ? "/api/users/link-code" : $"/api/users/link-code?role={Uri.EscapeDataString(role)}";
+            var response = await _http.PostAsync(url, null, ct);
             return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<LinkCodeDto>(JsonOptions, ct) : null;
         });
+
+    /// <summary>Sets a login's role (owner only). False when the server refused (last owner, unknown login, roles off).</summary>
+    public async Task<bool> SetLoginRoleAsync(Guid userId, string role, CancellationToken ct = default) =>
+        await ExecuteAsync("change login role", async () =>
+            (await _http.PutAsync($"/api/users/identities/{userId}/role/{Uri.EscapeDataString(role)}", null, ct)).IsSuccessStatusCode);
+
+    /// <summary>Makes <paramref name="userId"/> an owner and demotes the caller to admin (owner only).</summary>
+    public async Task<bool> MakeOwnerAsync(Guid userId, CancellationToken ct = default) =>
+        await ExecuteAsync("transfer ownership", async () =>
+            (await _http.PostAsync($"/api/users/identities/{userId}/make-owner", null, ct)).IsSuccessStatusCode);
 
     /// <summary>Links the signed-in login to the tenant that issued <paramref name="code"/>. True on success.</summary>
     public async Task<bool> RedeemLinkCodeAsync(Guid userId, string code, CancellationToken ct = default) =>

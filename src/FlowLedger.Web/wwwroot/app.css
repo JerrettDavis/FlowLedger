@@ -180,6 +180,9 @@ html, body {
 @media (max-width: 1279.98px) { html .fl-hide-lg { display: none; } }
 @media (max-width: 959.98px) { html .fl-hide-md { display: none; } }
 @media (max-width: 599.98px) { html .fl-hide-sm { display: none; } }
+/* Shown only on phones, where the wide column it replaces is hidden. */
+html .fl-show-sm { display: none; }
+@media (max-width: 599.98px) { html .fl-show-sm { display: block; } }
 
 /* Touch devices: icon buttons meet the 44px target size. */
 @media (pointer: coarse) {

@@ -65,6 +65,13 @@ holds. A key that already exists on the host, or that was generated and confirme
 protects); rotation follows the existing procedure (`Secrets:EncryptionKeyPrevious`, then `POST /api/data/reencrypt-secrets`; the wizard's own sealed
 values are re-sealed by the same job).
 
+## After go-live: roles for the people you invite
+
+Once sign-up is open the people who join are tenants of their own; people they link to their account (a spouse, an accountant) can be given a role
+(`Tenancy__Roles__Enabled=true` on the API and the Web app, see [multi-user-auth.md](multi-user-auth.md)). The wizard does not set it: it is a separate,
+reversible switch. Suggested order: finish the steps above, deploy, switch roles on, then confirm on **Linked logins** that your own login shows as
+**owner** before inviting anyone. The setup wizard itself stays household-operator only; roles do not give anyone `/setup`.
+
 ## Readiness gate
 
 | To switch on | Needs verified |

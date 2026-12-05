@@ -176,7 +176,10 @@ numbers are never sent.
 - Each person who signs in gets their own **private workspace** (a tenant). Everything is
   partitioned by workspace; users cannot see each other's data.
 - **Linked logins** (several sign-ins you attach to one workspace with a link code) all see
-  the same data and have the same permissions. There is no read-only or admin role yet.
+  the same data. On installations where the operator has switched on tenant roles each login is
+  a **viewer, member, admin or owner** (a link code carries the role, default member; the person
+  who created the workspace is its owner); otherwise all linked logins have the same permissions.
+  See [Roles](user-guide-advanced.md#roles-when-the-operator-has-switched-them-on).
 - The **original household owner** has extra visibility of installation-wide tools: Data &
   Backups, whole-database export and backup, and the only workspace where provider
   credentials sync. Other users get a 403 from those tools.

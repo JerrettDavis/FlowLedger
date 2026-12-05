@@ -42,6 +42,7 @@ builder.Services.AddMudServices();
 // Scoped so each circuit (browser tab) gets its own independent theme state.
 builder.Services.AddScoped<ThemeService>();
 builder.Services.AddScoped<SyncCoordinator>();
+builder.Services.AddScoped<FlowLedger.Web.Auth.CurrentTenantRole>(); // #353: hides what the API's tenant role would refuse
 
 // -- Display currency + locale (display-only, no FX) --
 builder.Services.AddScoped<DisplaySettingsService>();
