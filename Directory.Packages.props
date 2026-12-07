@@ -14,10 +14,10 @@
   ============================================================ -->
   <ItemGroup>
     <PackageVersion Include="Aspire.Hosting" Version="13.4.3" />
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.0" />
-    <PackageVersion Include="Aspire.Hosting.Redis" Version="17.0.0" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting.Redis" Version="17.0.1" />
     <PackageVersion Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.4.3" />
     <PackageVersion Include="Aspire.StackExchange.Redis" Version="13.4.3" />
   </ItemGroup>
@@ -102,7 +102,7 @@
        Serilog
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="Serilog" Version="4.4.1" />
+    <PackageVersion Include="Serilog" Version="4.4.2" />
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageVersion Include="Serilog.Sinks.OpenTelemetry" Version="4.2.0" />
@@ -130,7 +130,7 @@
     <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.extensibility.core" Version="2.9.3" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
     <!-- Pinned to 7.x: 8.x moved to a commercial (Xceed) license and changed the API. -->
     <PackageVersion Include="FluentAssertions" Version="7.2.2" />
@@ -192,8 +192,8 @@
          LZ4 out-of-bounds read vulnerability. Aspire.Hosting 13.4.3 pulls 2.5.192
          transitively. 2.5.301 is the patched release on the 2.5.x line (3.1.7 on 3.x).
          Forced via a direct PackageReference in FlowLedger.AppHost.csproj. -->
-    <PackageVersion Include="MessagePack" Version="3.1.12" />
-    <PackageVersion Include="MessagePack.Annotations" Version="3.1.12" />
+    <PackageVersion Include="MessagePack" Version="4.0.0" />
+    <PackageVersion Include="MessagePack.Annotations" Version="4.0.0" />
     <!-- Microsoft.OpenApi pinned to 2.7.5 (>= 2.7.5 clears GHSA-v5pm-xwqc-g5wc).
          DO NOT bump to Microsoft.OpenApi 3.x while on Microsoft.AspNetCore.OpenApi 10.0.x:
          AspNetCore.OpenApi 10.0.10's OpenApiXmlCommentSupport source generator targets the
