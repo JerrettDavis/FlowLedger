@@ -69,7 +69,7 @@ values are re-sealed by the same job).
 
 Once sign-up is open the people who join are tenants of their own; people they link to their account (a spouse, an accountant) can be given a role
 (`Tenancy__Roles__Enabled=true` on the API and the Web app, see [multi-user-auth.md](multi-user-auth.md)). The wizard does not set it: it is a separate,
-reversible switch. Suggested order: finish the steps above, deploy, switch roles on, then confirm on **Linked logins** that your own login shows as
+reversible switch, but the **Tenant roles** step shows whether this API is enforcing it. Suggested order: finish the steps above, deploy, switch roles on, then confirm on **Linked logins** that your own login shows as
 **owner** before inviting anyone. The setup wizard itself stays household-operator only; roles do not give anyone `/setup`.
 
 ## Readiness gate
