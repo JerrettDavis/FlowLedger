@@ -16,6 +16,7 @@ internal static class SetupRegistry
     public const string Mx = "mx";
     public const string GoLive = "go-live";
     public const string Rollout = "rollout";
+    public const string Roles = "roles";
 
     /// <summary>The <c>Signup:Mode</c> / <c>Billing:Mode</c> pair is stored as ordinary fields of the go-live step.</summary>
     /// <summary>Pseudo configuration key holding "id=price_id" pairs. The configuration source expands it to <c>Billing:AddOns:{index}:PriceId</c> or <c>Billing:Packages:{index}:PriceId</c> using the add-on and package lists in configuration.</summary>
@@ -209,6 +210,19 @@ internal static class SetupRegistry
             [],
             [Keys],
             Rollout,
+            Optional: true));
+
+        steps.Add(new(Roles, "Tenant roles", "Go live",
+            "Shows whether per-login tenant roles (viewer, member, admin, owner) are enforced on this API. Read-only: the switch is a deploy setting, not a button here.",
+            [
+                "Deploy the new Web build first, then set Tenancy__Roles__Enabled=true on both the API and the Web app. With the flag on, an API request without a signed login header gets 403.",
+                "Needs OIDC sign-in and Api__TenantSigningKey. Roles do not give anyone /setup.",
+                "After switching on, open Linked logins and confirm your own login shows as owner before inviting anyone. Unset the flag to roll back; no data changes.",
+            ],
+            [],
+            [],
+            [Keys],
+            Roles,
             Optional: true));
 
         steps.Add(new(GoLive, "Go live", "Go live",

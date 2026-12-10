@@ -1,4 +1,5 @@
 using FlowLedger.Application.Features.Setup;
+using FlowLedger.Application.Features.Users;
 using FluentAssertions;
 
 namespace FlowLedger.Application.Tests.Features.Setup;
@@ -215,5 +216,18 @@ public sealed class SetupVerifierTests
         ok.Ok.Should().BeTrue();
         ok.Message.Should().Contain("detail-text");
         SetupRegistry.Find(SetupRegistry.Rollout)!.Optional.Should().BeTrue("the rollout status must never gate the wizard");
+    }
+
+    [Fact]
+    public async Task Roles_verifier_reports_the_flag_and_never_gates()
+    {
+        var off = await new RolesSetupVerifier(new TenantRolesOptions(false)).VerifyAsync(Context("roles"), default);
+        var missing = await new RolesSetupVerifier().VerifyAsync(Context("roles"), default);
+        var on = await new RolesSetupVerifier(new TenantRolesOptions(true)).VerifyAsync(Context("roles"), default);
+
+        off.Ok.Should().BeFalse();
+        missing.Ok.Should().BeFalse();
+        on.Ok.Should().BeTrue();
+        SetupRegistry.Find(SetupRegistry.Roles)!.Optional.Should().BeTrue("roles status must never gate the wizard");
     }
 }

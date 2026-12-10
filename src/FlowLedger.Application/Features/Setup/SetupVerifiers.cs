@@ -363,6 +363,17 @@ internal sealed class RolloutSetupVerifier : ISetupVerifier
     }
 }
 
+/// <summary>Shows whether tenant roles are enforced on this API (#353). Read-only; it cannot see the Web app's copy of the flag, so the message says both must match.</summary>
+internal sealed class RolesSetupVerifier(Users.TenantRolesOptions? options = null) : ISetupVerifier
+{
+    public string Id => SetupRegistry.Roles;
+
+    public Task<SetupVerifyResult> VerifyAsync(SetupVerifyContext context, CancellationToken ct) =>
+        Task.FromResult(options is { Enabled: true }
+            ? new SetupVerifyResult(true, "Roles are enforced on this API. Confirm the Web app has Tenancy__Roles__Enabled=true too, and that Linked logins shows you as owner.")
+            : new SetupVerifyResult(false, "Roles are off: every linked login is an owner. To enable, deploy the new Web build first, then set Tenancy__Roles__Enabled=true on the API and the Web app."));
+}
+
 /// <summary>Provider steps with no safe read-only call to make: required fields are checked by the service, nothing else is claimed.</summary>
 internal sealed class PresenceSetupVerifier : ISetupVerifier
 {
