@@ -1,0 +1,380 @@
+@* The pre-flight rehearsals hub of the setup wizard (#338): four stages in dependency order, each with its stored result and its action in place.
+   Pasted key material goes to the server once and is dropped from this component immediately; nothing here keeps, logs or redisplays it. *@
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
+@inject ISnackbar Snackbar
+@inject IDialogService Dialogs
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" aria-label="Loading rehearsals" />
+}
+else if (_overview is null)
+{
+    <MudAlert Severity="Severity.Info">The rehearsals could not be loaded. Reload the page to try again.</MudAlert>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mt-3" id="rehearsal-progress" aria-live="polite">
+        @_overview.PassedCount of @_overview.TotalCount rehearsals passed. They never gate go-live: they tell you what has been proven.
+    </MudText>
+
+    @foreach (var stage in _overview.Stages.OrderBy(s => s.Order))
+    {
+        <MudPaper Class="pa-3 mt-3" Outlined="true">
+            <section aria-labelledby="@HeadingId(stage)">
+                <div class="d-flex align-center flex-wrap fl-setup-row">
+                    <MudText Typo="Typo.subtitle1" HtmlTag="h3" id="@HeadingId(stage)">@stage.Order. @stage.Title</MudText>
+                    <MudChip T="string" Size="Size.Small" Color="@StateColor(stage.State)">@StateText(stage.State)</MudChip>
+                    @if (stage.DateUtc is { } at)
+                    {
+                        <MudText Typo="Typo.caption" Class="fl-muted">@at.ToLocalTime().ToString("g")</MudText>
+                    }
+                </div>
+                <MudText Typo="Typo.body2" Class="mt-1">@stage.Detail</MudText>
+                @if (stage.Prerequisite is { Length: > 0 } prerequisite)
+                {
+                    <MudText Typo="Typo.body2" Class="mt-1 fl-muted">@prerequisite</MudText>
+                }
+
+                @if (stage.Notes.Count > 0)
+                {
+                    <ul class="fl-setup-list mt-1">
+                        @foreach (var note in stage.Notes)
+                        {
+                            <li><MudText Typo="Typo.body2">@note</MudText></li>
+                        }
+                    </ul>
+                }
+
+                @switch (stage.Id)
+                {
+                    case "escrow":
+                        @EscrowPanel(stage)
+                        break;
+                    case "duplicates":
+                        @DuplicatesPanel
+                        break;
+                    case "stripe":
+                        @StripePanel
+                        break;
+                    case "smtp":
+                        @SmtpPanel
+                        break;
+                }
+            </section>
+        </MudPaper>
+    }
+
+    @if (_busy)
+    {
+        <MudProgressCircular Class="mt-3" Size="Size.Small" Indeterminate="true" aria-label="Working" />
+    }
+}
+
+@code {
+    private RenderFragment EscrowPanel(FlowLedger.Web.ApiClient.RehearsalStageDto stage) => __builder =>
+    {
+        @if (stage.State != "not-applicable")
+        {
+        <MudText Typo="Typo.body2" Class="mt-3">
+            Fetch the key-encryption key from your escrow copy (the file or vault entry you saved, not this screen) and paste it. The server proves it is the running key and that it opens
+            every wrapped data key on its own, then discards it. Only pass or fail, the date and the key id are kept.
+        </MudText>
+        <MudTextField T="string" @bind-Value="_kek" Immediate="true" Label="KEK from your escrow copy" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="fl-mono mt-2"
+                      autocomplete="off" spellcheck="false" />
+        <MudTextField T="string" @bind-Value="_directoryKey" Immediate="true" Label="Directory key from your escrow copy (optional)" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense" Class="fl-mono mt-2"
+                      autocomplete="off" spellcheck="false" />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-2" Disabled="@(_busy || string.IsNullOrWhiteSpace(_kek))" OnClick="ProveEscrowAsync">Prove the escrow copy</MudButton>
+        @if (_escrow is { } proof)
+        {
+            <MudAlert Severity="@(proof.Proven ? Severity.Success : Severity.Error)" Class="mt-3" aria-live="polite">@proof.Message</MudAlert>
+            <ul class="mt-2">
+                @foreach (var line in proof.Lines)
+                {
+                    <li>@line</li>
+                }
+            </ul>
+        }
+        }
+    };
+
+    private RenderFragment DuplicatesPanel => __builder =>
+    {
+        <MudText Typo="Typo.body2" Class="mt-3">
+            ADR 0014 recorded a second household tenant that mirrors @(_dupes?.ExpectedMirrorRows ?? 735) rows of the first. Check, take a verified snapshot, then remove the duplicate with its typed confirmation.
+            This covers the primary shard only; tenants on other shards are not checked or removed.
+        </MudText>
+        <div class="d-flex flex-wrap fl-setup-row mt-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_busy" OnClick="DetectAsync">Check for a duplicate tenant</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_busy" OnClick="SnapshotAsync">Take a verified snapshot</MudButton>
+        </div>
+        @if (_snapshot is { } snapshot)
+        {
+            <MudAlert Severity="@(snapshot.Ok ? Severity.Success : Severity.Error)" Class="mt-3" aria-live="polite">@snapshot.Message</MudAlert>
+        }
+
+        @if (_dupes is { } report)
+        {
+            <MudText Typo="Typo.subtitle2" HtmlTag="h4" Class="mt-3">Tenants</MudText>
+            <ul class="fl-setup-list">
+                @foreach (var t in report.Tenants)
+                {
+                    <li>
+                        <MudText Typo="Typo.body2">
+                            <strong>@t.Id.ToString("D")</strong> (@t.Status)@(t.IsHousehold ? ", the household tenant, cannot be removed" : "")@(t.Recommended ? ", suggested for removal" : ""):
+                            @t.Logins login(s)@(t.Emails.Count > 0 ? " (" + string.Join(", ", t.Emails) + ")" : ""), @t.Accounts account(s), @t.Transactions transaction(s),
+                            created @t.CreatedUtc.ToLocalTime().ToString("d")@(t.LastLoginUtc is { } seen ? ", last sign-in " + seen.ToLocalTime().ToString("d") : "").
+                        </MudText>
+                    </li>
+                }
+            </ul>
+            @foreach (var pair in report.Pairs)
+            {
+                <MudText Typo="Typo.body2">
+                    Mirror: @pair.TenantA.ToString("D") (@pair.RowsA rows) and @pair.TenantB.ToString("D") (@pair.RowsB rows) share @pair.Matched rows, @Format.Ratio(pair.Coverage) of the smaller tenant.
+                    @(pair.MatchesAdr ? "That matches the " + report.ExpectedMirrorRows + " rows ADR 0014 recorded." : "ADR 0014 recorded " + report.ExpectedMirrorRows + "; the data may have changed since, so compare before you remove anything.")
+                </MudText>
+            }
+
+            <MudText Typo="Typo.body2" Class="mt-1">@report.Reasoning</MudText>
+            <MudText Typo="Typo.body2" Class="mt-1">
+                Verified backup: @BackupText(report.Backup). Removal needs one from the last hour and the key escrow rehearsal (stage 1) passed.
+            </MudText>
+
+            @foreach (var t in report.Tenants.Where(x => x.Removable))
+            {
+                var label = Short(t.Id);
+                <MudPaper Class="pa-3 mt-2" Outlined="true">
+                    <MudText Typo="Typo.subtitle2" HtmlTag="h4">Remove tenant @label</MudText>
+                    <MudText Typo="Typo.body2">
+                        This erases every row and file of tenant @t.Id.ToString("D") and cannot be undone except from the snapshot. To confirm, type
+                        <code>@t.ConfirmationToken</code> exactly.
+                    </MudText>
+                    <MudTextField T="string" Immediate="true" Value="@ConfirmationFor(t.Id)" ValueChanged="@(v => _confirm[t.Id] = v ?? string.Empty)" Label="@($"Confirmation for tenant {label}")"
+                                  Variant="Variant.Outlined" Margin="Margin.Dense" Class="fl-mono mt-2" autocomplete="off" spellcheck="false" />
+                    <MudButton Variant="Variant.Filled" Color="Color.Error" Class="mt-2"
+                               Disabled="@(_busy || !string.Equals(ConfirmationFor(t.Id), t.ConfirmationToken, StringComparison.Ordinal))" OnClick="@(() => RemoveAsync(t))">Remove tenant @label</MudButton>
+                </MudPaper>
+            }
+        }
+
+        @if (_removal is { } removal)
+        {
+            <MudAlert Severity="@(removal.Ok ? Severity.Success : Severity.Warning)" Class="mt-3" aria-live="polite">
+                @removal.Message (@removal.Rows rows, @removal.Files files erased.)
+            </MudAlert>
+        }
+    };
+
+    private RenderFragment StripePanel => __builder =>
+    {
+        <MudText Typo="Typo.body2" Class="mt-3">
+            Preview shows what would be created from your billing catalogue and changes nothing. Create then makes the products, monthly prices, webhook endpoint and customer portal in Stripe,
+            saves the price ids and the webhook signing secret (encrypted) and verifies the Stripe step. It is safe to repeat. This is test mode: going live and registering for Stripe Tax stay manual in the Stripe dashboard.
+        </MudText>
+        <div class="d-flex flex-wrap fl-setup-row mt-2">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_busy" OnClick="@(() => ProvisionAsync(true))">Preview the Stripe setup</MudButton>
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@_busy" OnClick="@(() => ProvisionAsync(false))">Create the Stripe setup</MudButton>
+        </div>
+        @if (_provision is { } plan)
+        {
+            <MudAlert Severity="@(plan.Ok ? Severity.Success : Severity.Warning)" Class="mt-3" aria-live="polite">@plan.Summary</MudAlert>
+            <ul class="mt-2">
+                @foreach (var a in plan.Actions)
+                {
+                    <li><strong>@a.Target</strong> (@a.Operation): @a.Detail</li>
+                }
+            </ul>
+        }
+    };
+
+    private RenderFragment SmtpPanel => __builder =>
+    {
+        <MudText Typo="Typo.body2" Class="mt-3">
+            Send one real test email through the saved settings, then check the From domain's SPF, DKIM and DMARC records. Check the spam folder: the test only proves the server accepted the message.
+        </MudText>
+        <MudTextField T="string" @bind-Value="_testEmailTo" Immediate="true" Label="Send the test email to" InputType="InputType.Email" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" autocomplete="email" />
+        <div class="d-flex flex-wrap fl-setup-row mt-2">
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || string.IsNullOrWhiteSpace(_testEmailTo))" OnClick="SendTestEmailAsync">Send the test email</MudButton>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_busy" OnClick="CheckDnsAsync">Check SPF, DKIM and DMARC</MudButton>
+        </div>
+        @if (_sent is { } sent)
+        {
+            <MudAlert Severity="@(sent.Ok ? Severity.Success : Severity.Error)" Class="mt-3" aria-live="polite">@sent.Message</MudAlert>
+        }
+
+        @if (_dns is { } dns)
+        {
+            <MudAlert Severity="@(dns.Checks.Any(c => c.Status == "fail") ? Severity.Warning : Severity.Success)" Class="mt-3" aria-live="polite">@dns.Summary</MudAlert>
+            <ul class="mt-2">
+                @foreach (var c in dns.Checks)
+                {
+                    <li><strong>@c.Name</strong> (@c.Status): @c.Detail</li>
+                }
+            </ul>
+            @foreach (var r in dns.Records)
+            {
+                <MudTextField T="string" Label="@($"{r.Type} record at {r.Fqdn}")" Value="@r.Value" ReadOnly="true" Variant="Variant.Outlined" Margin="Margin.Dense" Class="fl-mono mt-2" HelperText="@r.Purpose" />
+            }
+        }
+    };
+
+    /// <summary>The wizard step this panel belongs to; its status is refreshed after every action.</summary>
+    [Parameter] public EventCallback<FlowLedger.Web.ApiClient.SetupStepDto> OnStepChanged { get; set; }
+
+    /// <summary>Asked to reload the overview after Stripe provisioning changes other steps.</summary>
+    [Parameter] public EventCallback OnOverviewStale { get; set; }
+
+    private const string StepId = "rehearsal";
+
+    private FlowLedger.Web.ApiClient.RehearsalOverviewDto? _overview;
+    private FlowLedger.Web.ApiClient.EscrowRehearsalOutcomeDto? _escrow;
+    private FlowLedger.Web.ApiClient.DuplicateDetectionDto? _dupes;
+    private FlowLedger.Web.ApiClient.DuplicateSnapshotOutcomeDto? _snapshot;
+    private FlowLedger.Web.ApiClient.DuplicateRemovalOutcomeDto? _removal;
+    private FlowLedger.Web.ApiClient.SetupProvisionOutcomeDto? _provision;
+    private FlowLedger.Web.ApiClient.SetupTestEmailOutcomeDto? _sent;
+    private FlowLedger.Web.ApiClient.SetupDnsReportDto? _dns;
+    private readonly Dictionary<Guid, string> _confirm = [];
+    private string? _kek;
+    private string? _directoryKey;
+    private string? _testEmailTo;
+    private bool _loading = true;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _overview = await ApiClient.GetSetupRehearsalsAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+
+        _loading = false;
+    }
+
+    private static string HeadingId(FlowLedger.Web.ApiClient.RehearsalStageDto stage) => "rehearsal-" + stage.Id;
+
+    private static string Short(Guid id) => id.ToString("N")[..8];
+
+    private string ConfirmationFor(Guid id) => _confirm.GetValueOrDefault(id, string.Empty);
+
+    private static string StateText(string state) => state switch
+    {
+        "passed" => "Passed",
+        "failed" => "Failed",
+        "not-applicable" => "Not applicable",
+        _ => "Not run",
+    };
+
+    private static Color StateColor(string state) => state switch
+    {
+        "passed" => Color.Success,
+        "failed" => Color.Error,
+        _ => Color.Default,
+    };
+
+    private static string BackupText(FlowLedger.Web.ApiClient.DuplicateBackupDto backup) =>
+        backup.FinishedUtc is null
+            ? "none yet"
+            : $"{(backup.Verified ? "verified" : "not verified")}, {backup.AgeMinutes} minute(s) old{(backup.Fresh ? "" : ", too old or not verified for removal")}";
+
+    private async Task ProveEscrowAsync() => await RunAsync(async () =>
+    {
+        var kek = _kek ?? string.Empty;
+        var directoryKey = string.IsNullOrWhiteSpace(_directoryKey) ? null : _directoryKey;
+        // Dropped from the component before the call returns, whatever the answer: the operator pastes again to retry.
+        _kek = null;
+        _directoryKey = null;
+        _escrow = await ApiClient.ProveSetupEscrowAsync(kek, directoryKey);
+        _overview = _escrow.Overview;
+    });
+
+    private async Task DetectAsync() => await RunAsync(async () =>
+    {
+        _dupes = await ApiClient.DetectSetupDuplicatesAsync();
+        _removal = null;
+        _overview = _dupes.Overview;
+    });
+
+    private async Task SnapshotAsync() => await RunAsync(async () =>
+    {
+        _snapshot = await ApiClient.SnapshotSetupDuplicatesAsync();
+        _overview = _snapshot.Overview;
+        if (_dupes is { } report)
+        {
+            _dupes = new FlowLedger.Web.ApiClient.DuplicateDetectionDto
+            {
+                Tenants = report.Tenants,
+                Pairs = report.Pairs,
+                Reasoning = report.Reasoning,
+                ExpectedMirrorRows = report.ExpectedMirrorRows,
+                Scope = report.Scope,
+                Backup = _snapshot.Backup,
+                Overview = _snapshot.Overview,
+            };
+        }
+    });
+
+    private async Task RemoveAsync(FlowLedger.Web.ApiClient.DuplicateTenantDto tenant)
+    {
+        // The typed token is the real gate; the dialog is the same last "are you sure" every destructive action in the app gets.
+        if (!await Dialogs.ConfirmAsync("Remove duplicate tenant", $"Erase every row and file of tenant {tenant.Id:D}? This cannot be undone except from the snapshot.", "Remove"))
+        {
+            return;
+        }
+
+        await RemoveConfirmedAsync(tenant);
+    }
+
+    private async Task RemoveConfirmedAsync(FlowLedger.Web.ApiClient.DuplicateTenantDto tenant) => await RunAsync(async () =>
+    {
+        _removal = await ApiClient.RemoveSetupDuplicateAsync(tenant.Id, ConfirmationFor(tenant.Id));
+        _overview = _removal.Overview;
+        _confirm.Remove(tenant.Id);
+        _dupes = null; // the list is stale after an erasure: check again
+    });
+
+    private async Task ProvisionAsync(bool dryRun) => await RunAsync(async () =>
+    {
+        _provision = await ApiClient.ProvisionSetupStripeAsync(dryRun, replaceWebhook: false);
+        if (!dryRun)
+        {
+            await OnOverviewStale.InvokeAsync();
+        }
+    });
+
+    private async Task SendTestEmailAsync() => await RunAsync(async () =>
+    {
+        _sent = await ApiClient.SendSetupTestEmailAsync(_testEmailTo ?? string.Empty);
+    });
+
+    private async Task CheckDnsAsync() => await RunAsync(async () =>
+    {
+        _dns = await ApiClient.CheckSetupEmailDnsAsync(null);
+    });
+
+    /// <summary>Runs one action, then reloads the stored results and refreshes the wizard step's own status.</summary>
+    private async Task RunAsync(Func<Task> action)
+    {
+        _busy = true;
+        try
+        {
+            await action();
+            _overview = await ApiClient.GetSetupRehearsalsAsync();
+            var verified = await ApiClient.VerifySetupStepAsync(StepId);
+            await OnStepChanged.InvokeAsync(verified.Step);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

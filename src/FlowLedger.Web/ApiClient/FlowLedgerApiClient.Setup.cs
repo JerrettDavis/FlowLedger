@@ -46,6 +46,24 @@ public sealed partial class FlowLedgerApiClient
     public Task<SetupModeOutcomeDto> SetSetupModeAsync(string? signupMode, string? billingMode, CancellationToken ct = default) =>
         SetupCallAsync<SetupModeOutcomeDto>("save the modes", HttpMethod.Put, "/api/setup/mode", new { signupMode, billingMode }, ct);
 
+    // -- Pre-flight rehearsals hub (#338). Stripe and email run through the calls above. --
+
+    public Task<RehearsalOverviewDto> GetSetupRehearsalsAsync(CancellationToken ct = default) =>
+        SetupCallAsync<RehearsalOverviewDto>("read the rehearsals", HttpMethod.Get, "/api/setup/rehearsals", null, ct);
+
+    /// <summary>Proves the pasted escrow copies. The values are checked on the server and discarded; the client keeps nothing.</summary>
+    public Task<EscrowRehearsalOutcomeDto> ProveSetupEscrowAsync(string kek, string? directoryKey, CancellationToken ct = default) =>
+        SetupCallAsync<EscrowRehearsalOutcomeDto>("check the escrow copy", HttpMethod.Post, "/api/setup/rehearsals/escrow/prove", new { kek, directoryKey }, ct);
+
+    public Task<DuplicateDetectionDto> DetectSetupDuplicatesAsync(CancellationToken ct = default) =>
+        SetupCallAsync<DuplicateDetectionDto>("check for duplicate tenants", HttpMethod.Post, "/api/setup/rehearsals/duplicates/detect", null, ct);
+
+    public Task<DuplicateSnapshotOutcomeDto> SnapshotSetupDuplicatesAsync(CancellationToken ct = default) =>
+        SetupCallAsync<DuplicateSnapshotOutcomeDto>("take the snapshot", HttpMethod.Post, "/api/setup/rehearsals/duplicates/snapshot", null, ct);
+
+    public Task<DuplicateRemovalOutcomeDto> RemoveSetupDuplicateAsync(Guid tenantId, string confirmation, CancellationToken ct = default) =>
+        SetupCallAsync<DuplicateRemovalOutcomeDto>("remove the duplicate tenant", HttpMethod.Post, "/api/setup/rehearsals/duplicates/remove", new { tenantId, confirmation }, ct);
+
     /// <summary>One setup call: a failure throws with the server's own explanation (never the request, which may hold a secret).</summary>
     private async Task<T> SetupCallAsync<T>(string operation, HttpMethod method, string url, object? body, CancellationToken ct)
         where T : class
