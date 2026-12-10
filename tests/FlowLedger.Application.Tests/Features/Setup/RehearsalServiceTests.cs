@@ -80,6 +80,8 @@ public sealed class RehearsalServiceTests
 
         public string? CurrentKekId { get; set; } = "kek-current";
 
+        public string? DirectoryKeyId { get; set; }
+
         public string Outcome { get; set; } = "proven";
 
         public List<string> Seen { get; } = [];
@@ -146,7 +148,7 @@ public sealed class RehearsalServiceTests
     private readonly FakeDuplicates _dupes = new();
 
     private RehearsalService Service(bool withEscrow = true, bool withDuplicates = true) =>
-        new(_store, _host, TestClock.Provider, NullLogger<RehearsalService>.Instance, withEscrow ? _escrow : null, withDuplicates ? _dupes : null);
+        new(_store, TestClock.Provider, NullLogger<RehearsalService>.Instance, withEscrow ? _escrow : null, withDuplicates ? _dupes : null);
 
     private static RehearsalStageView Stage(RehearsalOverview overview, string id) => overview.Stages.Single(s => s.Id == id);
 
@@ -189,7 +191,7 @@ public sealed class RehearsalServiceTests
     [Fact]
     public async Task A_proven_escrow_is_recorded_without_the_pasted_key_anywhere()
     {
-        _host.Config["TenantProtection:DirectoryKey"] = ConfiguredDirectoryKey;
+        _escrow.DirectoryKeyId = SetupKeys.KeyId(ConfiguredDirectoryKey);
         var service = Service();
 
         var result = await service.ProveEscrowAsync(PastedKek, ConfiguredDirectoryKey, default);
@@ -208,7 +210,7 @@ public sealed class RehearsalServiceTests
     [Fact]
     public async Task A_wrong_directory_key_fails_the_stage_even_when_the_kek_proves()
     {
-        _host.Config["TenantProtection:DirectoryKey"] = ConfiguredDirectoryKey;
+        _escrow.DirectoryKeyId = SetupKeys.KeyId(ConfiguredDirectoryKey);
         var service = Service();
 
         var result = await service.ProveEscrowAsync(PastedKek, PastedDirectoryKey, default);

@@ -81,6 +81,8 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
 
         public string? CurrentKekId => "aabbccdd";
 
+        public string? DirectoryKeyId => null;
+
         public void Reset() => Available = true;
 
         public Task<EscrowProof> ProveAsync(string pastedKek, CancellationToken ct) => Task.FromResult(pastedKek == ValidKek

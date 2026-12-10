@@ -4,6 +4,7 @@ using FlowLedger.Application.Features.Users;
 using FlowLedger.Infrastructure.DataSafety;
 using FlowLedger.Infrastructure.Encryption;
 using FlowLedger.SharedKernel.Encryption;
+using Microsoft.Extensions.Configuration;
 
 namespace FlowLedger.Infrastructure.Setup;
 
@@ -11,11 +12,33 @@ namespace FlowLedger.Infrastructure.Setup;
 /// Adapts <see cref="KeyLifecycle.VerifyEscrowAsync"/> to the wizard's escrow rehearsal port (issue #338). The pasted key is parsed into a byte array, handed to
 /// the check and zeroed; no message built here contains it. The check itself writes one audit row with key ids and counts, never key material.
 /// </summary>
-internal sealed class KeyLifecycleEscrowRehearsal(KeyLifecycle? lifecycle, IKeyProvider? provider) : IEscrowRehearsal
+internal sealed class KeyLifecycleEscrowRehearsal(KeyLifecycle? lifecycle, IKeyProvider? provider, IConfiguration configuration) : IEscrowRehearsal
 {
     public bool Available => lifecycle is not null && provider is not null;
 
     public string? CurrentKekId => provider?.CurrentKekId;
+
+    /// <summary>The same sources the directory store reads its key from: the inline value, else the first valid line of the key file.</summary>
+    public string? DirectoryKeyId
+    {
+        get
+        {
+            var inline = configuration["TenantProtection:DirectoryKey"];
+            if (!string.IsNullOrWhiteSpace(inline))
+            {
+                return SetupKeys.KeyId(inline.Trim());
+            }
+
+            var path = configuration["TenantProtection:DirectoryKeyFile"];
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            {
+                return null;
+            }
+
+            var line = File.ReadAllLines(path).Select(l => l.Trim()).FirstOrDefault(l => SecretBox.TryParseKey(l) is not null);
+            return line is null ? null : SetupKeys.KeyId(line);
+        }
+    }
 
     public async Task<EscrowProof> ProveAsync(string pastedKek, CancellationToken ct)
     {

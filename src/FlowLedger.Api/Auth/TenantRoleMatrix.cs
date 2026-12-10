@@ -26,7 +26,7 @@ internal static class TenantRoleMatrix
             "LocalAiSimilarTransactions", "LocalAiStatus", "ListMerchantAliases", "GetQuerySchema", "GetRecurringFlow", "ListRecurringFlows",
             "ListRecurringSuggestions", "RunReport", "GetReport", "ListReports", "GetBillSheet", "GetStatus", "GetStrategies", "ListAccountRates",
             "GetMarketRates", "ListSubscriptions", "GetSyncEstimate", "GetSyncStatus", "GetTaxProfile", "CountSameMerchantTransactions",
-            "GetTransaction", "ListTransactions", "GetProcessingWindow", "GetAccountDeletion", "GetSetupOverview", "GetSetupStep",
+            "GetTransaction", "ListTransactions", "GetProcessingWindow", "GetAccountDeletion", "GetSetupOverview", "GetSetupStep", "GetSetupRehearsals",
 
             // POSTs that only compute or read.
             "PlanDebtPayoff", "SimulateFire", "SimulateGoal", "SimulateGrowth", "SimulateLadder", "SimulatePast", "SimulateRefinance",
@@ -65,6 +65,7 @@ internal static class TenantRoleMatrix
 
             // Setup wizard (also household-only) and local AI models.
             "SaveSetupStep", "VerifySetupStep", "ConfirmSetupLive", "ProvisionSetupStripe", "SendSetupTestEmail", "CheckSetupEmailDns", "GenerateSetupKey", "ConfirmSetupKeyBackup", "SetSetupMode",
+            "ProveSetupEscrow", "DetectSetupDuplicateTenant", "SnapshotSetupDuplicateTenant", "RemoveSetupDuplicateTenant",
             "LocalAiDownloadModel", "LocalAiRemoveModel",
 
             // Inviting a login (an Admin may only issue Member and Viewer codes; see UserEndpoints).

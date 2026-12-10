@@ -43,6 +43,12 @@ internal interface IEscrowRehearsal
     /// <summary>Id of the KEK this host runs with, or null when unavailable.</summary>
     string? CurrentKekId { get; }
 
+    /// <summary>
+    /// Key id (<see cref="SetupKeys.KeyId"/>) of the directory key this host runs with, from <c>TenantProtection:DirectoryKey</c> or the first valid line of
+    /// <c>TenantProtection:DirectoryKeyFile</c>, or null when none is configured. Only the id leaves the adapter.
+    /// </summary>
+    string? DirectoryKeyId { get; }
+
     Task<EscrowProof> ProveAsync(string pastedKek, CancellationToken ct);
 }
 

@@ -10,7 +10,6 @@ namespace FlowLedger.Application.Features.Setup;
 /// </summary>
 internal sealed partial class RehearsalService(
     ISetupStore store,
-    ISetupHost host,
     TimeProvider clock,
     ILogger<RehearsalService> logger,
     IEscrowRehearsal? escrow = null,
@@ -71,24 +70,24 @@ internal sealed partial class RehearsalService(
         string? directoryId = null;
         if (!string.IsNullOrWhiteSpace(directoryKey))
         {
-            var configured = host.ConfigValue("TenantProtection:DirectoryKey");
-            if (string.IsNullOrWhiteSpace(configured))
+            var configuredId = escrow.DirectoryKeyId;
+            if (configuredId is null)
             {
                 passed = false;
-                lines.Add("Directory key: not configured on this host (TenantProtection__DirectoryKey), so there is nothing to compare it with.");
+                lines.Add("Directory key: not configured on this host (TenantProtection__DirectoryKey or TenantProtection__DirectoryKeyFile), so there is nothing to compare it with.");
             }
-            else if (string.Equals(SetupKeys.KeyId(directoryKey.Trim()), SetupKeys.KeyId(configured.Trim()), StringComparison.Ordinal))
+            else if (string.Equals(SetupKeys.KeyId(directoryKey.Trim()), configuredId, StringComparison.Ordinal))
             {
-                directoryId = SetupKeys.KeyId(configured.Trim());
+                directoryId = configuredId;
                 lines.Add($"Directory key: the escrow copy matches the configured key (id {directoryId}).");
             }
             else
             {
                 passed = false;
-                lines.Add($"Directory key: the escrow copy does not match the configured key (the configured key's id is {SetupKeys.KeyId(configured.Trim())}). Fetch the right copy and try again.");
+                lines.Add($"Directory key: the escrow copy does not match the configured key (the configured key's id is {configuredId}). Fetch the right copy and try again.");
             }
         }
-        else if (!string.IsNullOrWhiteSpace(host.ConfigValue("TenantProtection:DirectoryKey")))
+        else if (escrow.DirectoryKeyId is not null)
         {
             lines.Add("Directory key: not rehearsed this time. Paste it as well to prove that copy too.");
         }

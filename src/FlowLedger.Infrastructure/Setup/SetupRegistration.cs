@@ -20,7 +20,7 @@ internal static class SetupRegistration
         // Pre-flight rehearsals hub (#338): the escrow proof needs the key lifecycle (present only with column encryption and the directory on); the duplicate-tenant
         // cleanup reads and erases through the host-wide unscoped context, the same path as backup-now and tenant offboarding.
         services.AddScoped<IEscrowRehearsal>(sp => new KeyLifecycleEscrowRehearsal(
-            sp.GetService<FlowLedger.Infrastructure.Encryption.KeyLifecycle>(), sp.GetService<FlowLedger.SharedKernel.Encryption.IKeyProvider>()));
+            sp.GetService<FlowLedger.Infrastructure.Encryption.KeyLifecycle>(), sp.GetService<FlowLedger.SharedKernel.Encryption.IKeyProvider>(), configuration));
         services.AddScoped<IDuplicateTenantRehearsal>(sp => new DuplicateTenantRehearsal(sp.GetRequiredService<FlowLedger.Infrastructure.DataSafety.DuplicateTenantCleanup>()));
         services.AddSingleton<ISetupHost, SetupHost>();
         services.AddSingleton<IDatabaseProbe>(sp => new DatabaseRoleProbe(sp.GetRequiredService<HostDb>()));
