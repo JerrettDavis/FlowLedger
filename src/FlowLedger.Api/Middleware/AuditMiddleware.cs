@@ -69,6 +69,12 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         ["ProvisionSetupStripe"] = "setup.provision_stripe",
         ["SendSetupTestEmail"] = "setup.test_email",
         ["CheckSetupEmailDns"] = "setup.check_email_dns",
+
+        // Pre-flight rehearsals (#338). Route only: the pasted escrow keys and the typed confirmation are never recorded.
+        ["ProveSetupEscrow"] = "setup.rehearsal_escrow",
+        ["DetectSetupDuplicateTenant"] = "setup.rehearsal_duplicates_detect",
+        ["SnapshotSetupDuplicateTenant"] = "setup.rehearsal_duplicates_snapshot",
+        ["RemoveSetupDuplicateTenant"] = "setup.rehearsal_duplicates_remove",
     };
 
     /// <summary>Audit action of the tenant-less operator record written next to <c>tenant.self_export</c> (#316/#337).</summary>

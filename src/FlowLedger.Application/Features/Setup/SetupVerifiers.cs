@@ -374,6 +374,24 @@ internal sealed class RolesSetupVerifier(Users.TenantRolesOptions? options = nul
             : new SetupVerifyResult(false, "Roles are off: every linked login is an owner. To enable, deploy the new Web build first, then set Tenancy__Roles__Enabled=true on the API and the Web app."));
 }
 
+/// <summary>
+/// Reads the stored results of the pre-flight rehearsals (issue #338). Read-only: it runs nothing (the actions are the hub's buttons), so Verify only
+/// refreshes this step's own status from what the four stages last recorded.
+/// </summary>
+internal sealed class RehearsalSetupVerifier(RehearsalService rehearsals) : ISetupVerifier
+{
+    public string Id => SetupRegistry.Rehearsal;
+
+    public async Task<SetupVerifyResult> VerifyAsync(SetupVerifyContext context, CancellationToken ct)
+    {
+        var overview = await rehearsals.GetOverviewAsync(ct);
+        var outstanding = overview.Stages.Where(s => s.State is not (RehearsalState.Passed or RehearsalState.NotApplicable)).Select(s => s.Title).ToList();
+        return outstanding.Count == 0
+            ? new SetupVerifyResult(true, "Every rehearsal has passed (or has nothing to rehearse on this host).")
+            : new SetupVerifyResult(false, $"{overview.PassedCount} of {overview.TotalCount} rehearsals passed. Still to do: {string.Join("; ", outstanding)}.");
+    }
+}
+
 /// <summary>Provider steps with no safe read-only call to make: required fields are checked by the service, nothing else is claimed.</summary>
 internal sealed class PresenceSetupVerifier : ISetupVerifier
 {

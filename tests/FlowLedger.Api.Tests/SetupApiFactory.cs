@@ -22,6 +22,10 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
 
     internal CapturingLogs Logs { get; } = new();
 
+    internal FakeEscrow Escrow { get; } = new();
+
+    internal FakeDuplicates Duplicates { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
@@ -42,6 +46,10 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
             services.RemoveAll<ISmtpProbe>();
             services.RemoveAll<ITurnstileProbe>();
             services.RemoveAll<IDatabaseProbe>();
+            services.RemoveAll<IEscrowRehearsal>();
+            services.RemoveAll<IDuplicateTenantRehearsal>();
+            services.AddSingleton<IEscrowRehearsal>(Escrow);
+            services.AddSingleton<IDuplicateTenantRehearsal>(Duplicates);
             // Api:TenantSigningKey would make every request need a signed tenant assertion, so the keys step is shown the key through an overlay instead.
             var hostType = services.Single(d => d.ServiceType == typeof(ISetupHost)).ImplementationType!;
             services.RemoveAll<ISetupHost>();
@@ -59,7 +67,70 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
         Stripe.Reset();
         Smtp.Reset();
         Turnstile.Reset();
+        Escrow.Reset();
+        Duplicates.Reset();
         Logs.Clear();
+    }
+
+    /// <summary>Stands in for the key lifecycle: proves a pasted KEK equal to <see cref="ValidKek"/>. Nothing here touches key material beyond that comparison.</summary>
+    internal sealed class FakeEscrow : IEscrowRehearsal
+    {
+        public const string ValidKek = "ESCROW-KEK-FAKE-not-a-real-key-0001";
+
+        public bool Available { get; set; } = true;
+
+        public string? CurrentKekId => "aabbccdd";
+
+        public void Reset() => Available = true;
+
+        public Task<EscrowProof> ProveAsync(string pastedKek, CancellationToken ct) => Task.FromResult(pastedKek == ValidKek
+            ? new EscrowProof("proven", "KEK: proven.", "aabbccdd", "aabbccdd", 2, 2, 0, 0)
+            : new EscrowProof("not-proven", "KEK: the escrow copy is not the key this host runs with.", "11223344", "aabbccdd", 2, 0, 0, 0));
+    }
+
+    /// <summary>An in-memory mirror pair; the removal records what it was asked to erase.</summary>
+    internal sealed class FakeDuplicates : IDuplicateTenantRehearsal
+    {
+        public static readonly Guid Household = Guid.Parse("11111111-1111-1111-1111-111111111111");
+        public static readonly Guid Mirror = Guid.Parse("22222222-2222-2222-2222-222222222222");
+
+        private static readonly DateTimeOffset Now = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+        public List<Guid> Removed { get; } = [];
+
+        public BackupFacts? Backup { get; set; }
+
+        public void Reset()
+        {
+            Removed.Clear();
+            Backup = null;
+        }
+
+        public Task<DuplicateDetection> DetectAsync(CancellationToken ct) => Task.FromResult(new DuplicateDetection(
+            [
+                new DuplicateTenantInfo(Household, "active", Now.AddDays(-90), 1, ["owner@example.test"], Now, 3, 800, true),
+                new DuplicateTenantInfo(Mirror, "active", Now.AddDays(-30), 1, ["twin@example.test"], null, 3, 735, false),
+            ],
+            [new DuplicatePairInfo(Household, Mirror, 800, 735, 735, 1.0)],
+            Mirror,
+            "mirrors"));
+
+        public Task<BackupFacts?> LatestBackupAsync(CancellationToken ct) => Task.FromResult(Backup);
+
+        public Task<BackupFacts> SnapshotAsync(CancellationToken ct) => Task.FromResult(Backup = new BackupFacts(Now, true, true, null));
+
+        public string ConfirmationTokenFor(Guid tenantId) => "remove-" + tenantId.ToString("N")[..12];
+
+        public Task<DuplicateRemoval> RemoveAsync(Guid tenantId, string confirmation, CancellationToken ct)
+        {
+            if (Backup is null)
+            {
+                throw new RehearsalRefusedException("No verified backup finished within the last 60 minutes.");
+            }
+
+            Removed.Add(tenantId);
+            return Task.FromResult(new DuplicateRemoval(true, 735, 0, 0));
+        }
     }
 
     internal sealed class FakeStripe : IStripeReadClient

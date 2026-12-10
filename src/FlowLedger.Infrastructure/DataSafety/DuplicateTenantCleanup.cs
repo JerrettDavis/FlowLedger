@@ -125,6 +125,9 @@ internal sealed class DuplicateTenantCleanup(IDuplicateTenantSource source, ITen
     /// <summary>Takes a verified snapshot and restore drill now (the same code as <c>backup-now</c>).</summary>
     public Task<BackupRunResult> SnapshotAsync(CancellationToken ct) => backups.RunAsync(ct);
 
+    /// <summary>The newest backup run, for showing the "verified recent backup" gate before the operator asks to remove anything.</summary>
+    public Task<BackupRunResult?> LatestBackupAsync(CancellationToken ct) => backups.LatestAsync(ct);
+
     /// <summary>
     /// Removes one tenant. Without the right <paramref name="token"/> nothing changes and the preview carries the token to echo. Refuses (throws) when the tenant is the
     /// household, is not part of a detected mirrored pair, or no verified restore-drilled backup newer than <paramref name="maxBackupAge"/> exists.

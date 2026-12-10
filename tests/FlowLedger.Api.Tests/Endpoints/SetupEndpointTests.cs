@@ -64,6 +64,11 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     [InlineData("POST", "/api/setup/stripe/provision")]
     [InlineData("POST", "/api/setup/smtp/test-send")]
     [InlineData("POST", "/api/setup/smtp/dns-check")]
+    [InlineData("GET", "/api/setup/rehearsals")]
+    [InlineData("POST", "/api/setup/rehearsals/escrow/prove")]
+    [InlineData("POST", "/api/setup/rehearsals/duplicates/detect")]
+    [InlineData("POST", "/api/setup/rehearsals/duplicates/snapshot")]
+    [InlineData("POST", "/api/setup/rehearsals/duplicates/remove")]
     public async Task Another_tenant_is_forbidden_on_every_setup_route(string method, string path)
     {
         var other = factory.CreateAuthenticatedClient(Guid.NewGuid());
@@ -361,5 +366,107 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
 
         verify.GetProperty("ok").GetBoolean().Should().BeFalse();
         verify.GetProperty("message").GetString().Should().Contain("refused the login").And.NotContain(SmtpPassword);
+    }
+
+    [Fact]
+    public async Task The_rehearsals_hub_lists_four_stages_in_order_with_no_store_and_the_step_is_optional()
+    {
+        var client = factory.CreateAuthenticatedClient();
+
+        var response = await client.GetAsync("/api/setup/rehearsals");
+        var hub = await Json(response);
+        var overview = await Json(await client.GetAsync("/api/setup"));
+
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        hub.GetProperty("stages").EnumerateArray().Select(s => s.GetProperty("id").GetString()).Should().Equal("escrow", "duplicates", "stripe", "smtp");
+        hub.GetProperty("stages").EnumerateArray().Should().OnlyContain(s => s.GetProperty("state").GetString() == "not-run");
+        var step = Step(overview, "rehearsal");
+        step.GetProperty("optional").GetBoolean().Should().BeTrue();
+        step.GetProperty("kind").GetString().Should().Be("Rehearsal");
+        step.GetProperty("group").GetString().Should().Be("Go live");
+    }
+
+    [Fact]
+    public async Task Proving_the_escrow_never_echoes_logs_audits_or_stores_the_pasted_key()
+    {
+        var client = factory.CreateAuthenticatedClient();
+        const string wrong = "WRONG-KEK-FAKE-not-a-real-key-0002";
+
+        var bad = await client.PostAsJsonAsync("/api/setup/rehearsals/escrow/prove", new { kek = wrong });
+        var good = await client.PostAsJsonAsync("/api/setup/rehearsals/escrow/prove", new { kek = SetupApiFactory.FakeEscrow.ValidKek });
+        var badBody = await bad.Content.ReadAsStringAsync();
+        var goodBody = await good.Content.ReadAsStringAsync();
+
+        bad.StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonDocument.Parse(badBody).RootElement.GetProperty("proven").GetBoolean().Should().BeFalse();
+        good.Headers.CacheControl!.NoStore.Should().BeTrue();
+        JsonDocument.Parse(goodBody).RootElement.GetProperty("proven").GetBoolean().Should().BeTrue();
+        foreach (var secret in new[] { wrong, SetupApiFactory.FakeEscrow.ValidKek })
+        {
+            badBody.Should().NotContain(secret);
+            goodBody.Should().NotContain(secret);
+            factory.Logs.Lines.Should().NotContain(l => l.Contains(secret, StringComparison.Ordinal));
+        }
+
+        await using var conn = new NpgsqlConnection(factory.ConnectionString);
+        await conn.OpenAsync();
+        await using var values = new NpgsqlCommand("SELECT config_key, coalesce(value, ''), is_secret FROM setup_values WHERE config_key LIKE 'setup:flag:rehearsal:%'", conn);
+        var rows = new List<(string Key, string Value, bool Secret)>();
+        await using (var reader = await values.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                rows.Add((reader.GetString(0), reader.GetString(1), reader.GetBoolean(2)));
+            }
+        }
+
+        rows.Should().Contain(r => r.Key == "setup:flag:rehearsal:escrow:status" && r.Value == "passed");
+        rows.Should().OnlyContain(r => !r.Secret && !r.Value.Contains("FAKE", StringComparison.Ordinal));
+        await using var audit = new NpgsqlCommand("SELECT action || ' ' || coalesce(target, '') FROM audit_events WHERE action LIKE 'setup.rehearsal%'", conn);
+        var auditRows = new List<string>();
+        await using (var reader = await audit.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+            {
+                auditRows.Add(reader.GetString(0));
+            }
+        }
+
+        auditRows.Should().HaveCount(2).And.OnlyContain(r => r.StartsWith("setup.rehearsal_escrow ", StringComparison.Ordinal));
+        auditRows.Should().NotContain(r => r.Contains("FAKE", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task The_duplicate_tenant_flow_detects_snapshots_and_removes_only_with_the_proof_the_token_and_a_backup()
+    {
+        var client = factory.CreateAuthenticatedClient();
+        var mirror = SetupApiFactory.FakeDuplicates.Mirror;
+        var token = "remove-" + mirror.ToString("N")[..12];
+
+        var detect = await Json(await client.PostAsync("/api/setup/rehearsals/duplicates/detect", null));
+        detect.GetProperty("expectedMirrorRows").GetInt32().Should().Be(735);
+        detect.GetProperty("scope").GetString().Should().Contain("Primary shard only");
+        detect.GetProperty("tenants").EnumerateArray().Single(t => t.GetProperty("isHousehold").GetBoolean()).GetProperty("removable").GetBoolean().Should().BeFalse();
+
+        var noProof = await client.PostAsJsonAsync("/api/setup/rehearsals/duplicates/remove", new { tenantId = mirror, confirmation = token });
+        noProof.StatusCode.Should().Be(HttpStatusCode.Conflict);
+
+        (await client.PostAsJsonAsync("/api/setup/rehearsals/escrow/prove", new { kek = SetupApiFactory.FakeEscrow.ValidKek })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var wrongToken = await client.PostAsJsonAsync("/api/setup/rehearsals/duplicates/remove", new { tenantId = mirror, confirmation = "remove-nope" });
+        wrongToken.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var noBackup = await client.PostAsJsonAsync("/api/setup/rehearsals/duplicates/remove", new { tenantId = mirror, confirmation = token });
+        noBackup.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await noBackup.Content.ReadAsStringAsync()).Should().Contain("No verified backup");
+        factory.Duplicates.Removed.Should().BeEmpty();
+
+        (await client.PostAsync("/api/setup/rehearsals/duplicates/snapshot", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var removed = await client.PostAsJsonAsync("/api/setup/rehearsals/duplicates/remove", new { tenantId = mirror, confirmation = token });
+
+        removed.StatusCode.Should().Be(HttpStatusCode.OK, await removed.Content.ReadAsStringAsync());
+        factory.Duplicates.Removed.Should().Equal(mirror);
+        var hub = await Json(await client.GetAsync("/api/setup/rehearsals"));
+        hub.GetProperty("stages").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "duplicates").GetProperty("state").GetString().Should().Be("passed");
     }
 }

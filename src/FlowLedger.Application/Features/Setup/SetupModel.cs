@@ -45,6 +45,9 @@ internal enum SetupStepKind
 
     /// <summary>The go-live step: Signup and Billing modes behind the readiness gate.</summary>
     GoLive = 2,
+
+    /// <summary>The pre-flight rehearsals hub: four staged actions with stored results (issue #338).</summary>
+    Rehearsal = 3,
 }
 
 /// <param name="Key">Stable id inside the step (what the API and the UI send).</param>

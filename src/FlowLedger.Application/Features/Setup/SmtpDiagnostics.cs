@@ -72,8 +72,8 @@ internal sealed record SmtpSettings(string Host, int Port, bool StartTls, string
 
 /// <summary>
 /// The SMTP step's two extras (#338): a real test message to an address the operator names, and a DNS check of the From domain's SPF, DKIM and DMARC that
-/// ends in records to copy and paste. Neither runs unless the operator asks, neither changes wizard state (DNS propagation is slow and a test mail proves
-/// delivery, not the connection settings, so the step's own Verify stays the gate), and no message, error or report carries the SMTP password.
+/// ends in records to copy and paste. Neither runs unless the operator asks, neither changes the Email step's state (DNS propagation is slow and a test mail proves
+/// delivery, not the connection settings, so the step's own Verify stays the gate); each records only a non-secret status, date and one-line detail for the pre-flight rehearsals hub (#338), and no message, error or report carries the SMTP password.
 /// </summary>
 internal sealed partial class SmtpDiagnosticsService(ISetupStore store, ISetupHost host, ISmtpTestSender sender, IDnsTxtResolver dns, TimeProvider clock)
 {
@@ -138,9 +138,13 @@ internal sealed partial class SmtpDiagnosticsService(ISetupStore store, ISetupHo
         }
         catch (SetupProbeException ex)
         {
-            return SetupResult<SmtpTestSendOutcome>.Success(new SmtpTestSendOutcome(false, Mask(ex.Message, settings.Password)));
+            var failure = Mask(ex.Message, settings.Password);
+            await RecordAsync("send", false, failure, ct);
+            return SetupResult<SmtpTestSendOutcome>.Success(new SmtpTestSendOutcome(false, failure));
         }
 
+        // The recipient address is not recorded (it is an operator's own mailbox, but the hub needs only the outcome).
+        await RecordAsync("send", true, "A test email was accepted by the server.", ct);
         return SetupResult<SmtpTestSendOutcome>.Success(new SmtpTestSendOutcome(true,
             $"Sent a test message to {recipient}. The server accepted it; delivery can still take a moment, and check the spam folder too."));
     }
@@ -174,7 +178,7 @@ internal sealed partial class SmtpDiagnosticsService(ISetupStore store, ISetupHo
         {
             checks.Add(new SmtpDnsCheck("From domain", "fail",
                 $"{domain} is a mailbox provider's domain; you cannot publish SPF, DKIM or DMARC records for it, so mail from it is likely to be rejected or filed as spam. Send from an address on a domain you own.", null));
-            return SetupResult<SmtpDnsReport>.Success(Report(domain, provider?.Name, checks, records));
+            return await RecordDnsAsync(Report(domain, provider?.Name, checks, records), ct);
         }
 
         try
@@ -188,7 +192,7 @@ internal sealed partial class SmtpDiagnosticsService(ISetupStore store, ISetupHo
             checks.Add(new SmtpDnsCheck("DNS lookup", "fail", ex.Message, null));
         }
 
-        return SetupResult<SmtpDnsReport>.Success(Report(domain, provider?.Name, checks, records));
+        return await RecordDnsAsync(Report(domain, provider?.Name, checks, records), ct);
     }
 
     private async Task CheckSpfAsync(string domain, string smtpHost, SpfProvider? provider, List<SmtpDnsCheck> checks, List<DnsRecordSuggestion> records, CancellationToken ct)
@@ -285,6 +289,27 @@ internal sealed partial class SmtpDiagnosticsService(ISetupStore store, ISetupHo
         checks.Add(policy is "quarantine" or "reject"
             ? new SmtpDnsCheck("DMARC", "pass", $"DMARC policy is {policy}{where}.", dmarc)
             : new SmtpDnsCheck("DMARC", "info", $"DMARC is published{where} in monitor mode (p={policy ?? "none"}). That is fine to start; move to p=quarantine once SPF and DKIM pass.", dmarc));
+    }
+
+    /// <summary>Records a send result for the pre-flight rehearsals hub (non-secret: status, date and a one-line detail).</summary>
+    private Task RecordAsync(string kind, bool ok, string detail, CancellationToken ct) =>
+        RehearsalFlags.RecordAsync(store, RehearsalStages.Smtp, clock.GetUtcNow(),
+        [
+            ($"{kind}-status", ok ? RehearsalState.Passed : RehearsalState.Failed),
+            ($"{kind}-date", RehearsalFlags.Date(clock.GetUtcNow())),
+            ($"{kind}-detail", detail),
+        ], ct);
+
+    private async Task<SetupResult<SmtpDnsReport>> RecordDnsAsync(SmtpDnsReport report, CancellationToken ct)
+    {
+        var status = report.Checks.Any(c => c.Status == "fail") ? "fail" : report.Checks.Any(c => c.Status == "warn") ? "warn" : "pass";
+        await RehearsalFlags.RecordAsync(store, RehearsalStages.Smtp, clock.GetUtcNow(),
+        [
+            ("dns-status", status),
+            ("dns-date", RehearsalFlags.Date(clock.GetUtcNow())),
+            ("dns-detail", report.Summary),
+        ], ct);
+        return SetupResult<SmtpDnsReport>.Success(report);
     }
 
     private static SmtpDnsReport Report(string domain, string? provider, List<SmtpDnsCheck> checks, List<DnsRecordSuggestion> records)

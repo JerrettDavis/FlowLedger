@@ -219,6 +219,7 @@ public sealed class StripeProvisioningTests
         store.Values.Keys.Should().NotContain("Billing:BasePlan:PriceId").And.NotContain("Billing:Stripe:WebhookSecret");
         result.Value.Actions.Select(a => a.Operation).Should().OnlyContain(o => o == "create");
         result.Value.Actions.Should().HaveCount(6); // four prices, webhook, portal
+        store.Values.Keys.Should().NotContain(SetupRegistry.RehearsalFlag("stripe", "status"), "a preview is not a rehearsal result");
     }
 
     [Fact]
@@ -243,6 +244,9 @@ public sealed class StripeProvisioningTests
         verifier.Calls.Should().Be(1);
         result.Value.Verification!.Ok.Should().BeTrue();
         System.Text.Json.JsonSerializer.Serialize(result.Value).Should().NotContain(SecretValue).And.NotContain(TestKey);
+        store.Values[SetupRegistry.RehearsalFlag("stripe", "status")].Value.Should().Be("passed");
+        store.Values[SetupRegistry.RehearsalFlag("stripe", "mode")].Value.Should().Be("test");
+        store.Values.Where(v => v.Key.Contains("rehearsal", StringComparison.Ordinal)).Should().OnlyContain(v => !v.Value.IsSecret && !(v.Value.Value ?? "").Contains(SecretValue, StringComparison.Ordinal));
     }
 
     [Fact]
