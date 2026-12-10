@@ -65,6 +65,34 @@ holds. A key that already exists on the host, or that was generated and confirme
 protects); rotation follows the existing procedure (`Secrets:EncryptionKeyPrevious`, then `POST /api/data/reencrypt-secrets`; the wizard's own sealed
 values are re-sealed by the same job).
 
+## Pre-flight rehearsals (the **Pre-flight rehearsals** step)
+
+One optional step in the **Go live** group (it never gates a mode; it needs the Keys step) that walks you through the four rehearsals the open sign-up
+rollout asks for ([open-signup-rollout.md](open-signup-rollout.md), Stage 0), in dependency order. Each stage shows its stored result (not run, passed,
+failed, or not applicable), when it last ran and one line of detail, and has its action in place. Only non-secret flags are stored
+(`setup:flag:rehearsal:{stage}:*`: status, UTC date, a one-line detail, key ids).
+
+1. **Key escrow (KEK).** Paste the key from your escrow copy (the file or vault entry you saved, not the wizard) and, optionally, the directory key. The server
+   proves the KEK the same way `--kek-escrow verify` does: the pasted key must equal the running KEK id **and** unwrap every wrapped data key by itself.
+   The directory key is compared by key id with the configured one. Pasted keys are checked in memory and discarded: never stored, logged, audited or sent
+   back (the audit trail records only that the action ran). The stage also lists whether `Secrets:EncryptionKey` and `Api:TenantSigningKey` were escrow-confirmed
+   in this wizard (advisory: keys you supplied yourself are never confirmed here) and reminds you to escrow `DataAdmin:Key` too, which is not a generated key
+   and cannot be proved. A proof is tied to the KEK id it proved: after a rotation the stage turns to failed until you prove the new key. With column encryption
+   and the directory off there is no KEK, and the stage is not applicable.
+2. **Duplicate tenant (ADR 0014).** *Check* is read-only (tenants, logins, data volume, mirrored pairs and how many rows match against the 735 the ADR
+   recorded, plus a recommendation); *Take a verified snapshot* runs the same code as `backup-now` (snapshot plus restore drill); *Remove tenant* erases one detected
+   duplicate only after you type its exact confirmation token. Removal is refused (nothing changes) unless the key escrow stage has passed (or is not
+   applicable), the tenant is still part of a detected mirrored pair, is not the household tenant, and a verified backup finished in the last 60 minutes.
+   This covers the **primary shard only**; tenants on other shards are not checked or removed. The CLI (`--duplicate-tenant-cleanup`) keeps working and
+   does the same thing.
+3. **Stripe (test mode).** Status comes from the Stripe step (verified) and the result of *Create the Stripe setup* (this stage runs the existing
+   `/api/setup/stripe/provision`: *Preview* is a dry run, *Create* applies it and saves the price ids and the webhook secret, sealed). It is test mode: switching
+   to live keys and registering for Stripe Tax stay manual in the Stripe dashboard.
+4. **Email (SMTP).** Status comes from the Email step (verified) and the last test email (`/api/setup/smtp/test-send`); the DNS check (SPF, DKIM, DMARC) result and
+   date are shown beside it but do not gate the stage. Both results are now stored (status, date, one line; never the recipient or the password).
+
+Nothing here was run against real Stripe, a real mail server or production by the people who wrote it: the first real run is yours.
+
 ## After go-live: roles for the people you invite
 
 Once sign-up is open the people who join are tenants of their own; people they link to their account (a spouse, an accountant) can be given a role
@@ -115,7 +143,8 @@ in the environment (for billing, `Billing__Mode=Disabled`).
 ## Endpoints
 
 All under `/api/setup`, all household-only, rate limited; mutations are audited (`setup.save`, `setup.verify`, `setup.confirm_live`, `setup.provision_stripe`, `setup.test_email`, `setup.check_email_dns`,
-`setup.generate_key`, `setup.confirm_key_backup`, `setup.set_mode`).
+`setup.generate_key`, `setup.confirm_key_backup`, `setup.set_mode`, `setup.rehearsal_escrow`, `setup.rehearsal_duplicates_detect`, `setup.rehearsal_duplicates_snapshot`,
+`setup.rehearsal_duplicates_remove`).
 
 | Route | Purpose |
 |---|---|
@@ -128,6 +157,10 @@ All under `/api/setup`, all household-only, rate limited; mutations are audited 
 | `POST /api/setup/smtp/dns-check` | `{ "dkimSelector": "selector1" }` (optional): SPF, DKIM and DMARC report with copy-paste records |
 | `POST /api/setup/stripe/live-confirmation` | `{ "confirmed": true, "phrase": "USE LIVE KEYS" }` |
 | `POST /api/setup/keys/{purpose}/generate`, `.../confirm-backup` | generate (once) and confirm the backup by key id |
+| `GET /api/setup/rehearsals` | the four pre-flight rehearsals with their stored results (`no-store`) |
+| `POST /api/setup/rehearsals/escrow/prove` | `{ "kek": "...", "directoryKey": "..." }` (directory key optional): prove the pasted escrow copies; nothing pasted is stored, logged or returned |
+| `POST /api/setup/rehearsals/duplicates/detect`, `.../snapshot` | read-only duplicate-tenant check; verified snapshot and restore drill |
+| `POST /api/setup/rehearsals/duplicates/remove` | `{ "tenantId": "...", "confirmation": "remove-..." }`: erase one detected duplicate (gated, see above) |
 | `PUT /api/setup/mode` | `{ "signupMode": "Invite", "billingMode": "Enabled" }` behind the gate |
 
 ## Adding a step

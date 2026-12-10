@@ -38,12 +38,15 @@ Everything here is **operator-only** and **nothing in the repository runs it for
 Rollbacks run in strict reverse dependency order: text encryption, then blind fingerprint (back to the read stage only), then core column encryption, then RLS,
 then sharding is independent. The per-stage sections give the exact sequence.
 
-## Operator-only actions (nothing below can be done by the application or by CI)
+## Operator-only actions (nothing below runs without you)
 
-- [ ] **Key escrow** (see [key-management.md](key-management.md) for escrow, rotation, the DEK cache window and recovery). Two independent, offline-recoverable copies of the KEK and of `TenantProtection:DirectoryKey` (and `Secrets:EncryptionKey`, `Api:TenantSigningKey`, `DataAdmin:Key`), kept somewhere that survives the loss of the host **and** of the backup repository. Rehearse a restore with them (Stage 0).
+The rehearsals in this list, and the steps behind them, are driven from the setup wizard's **Pre-flight rehearsals** step ([setup-wizard.md](setup-wizard.md)): you
+start each one there and the application records the result, but it still never runs anything by itself, and the keys, the real provider accounts and the flag flips stay yours.
+
+- [ ] **Key escrow** (see [key-management.md](key-management.md) for escrow, rotation, the DEK cache window and recovery). Two independent, offline-recoverable copies of the KEK and of `TenantProtection:DirectoryKey` (and `Secrets:EncryptionKey`, `Api:TenantSigningKey`, `DataAdmin:Key`), kept somewhere that survives the loss of the host **and** of the backup repository. Rehearse a restore with them (Stage 0): the wizard's **Pre-flight rehearsals** step proves a pasted escrow copy of the KEK (and the directory key) without storing it, so you do not need the CLI.
 - [ ] **Production migrations and backfills.** Every `--migrate`, `--directory-populate`, `--column-encryption-*`, `--fingerprint-*`, `--shard-move`, `--key-rotate-*`, `--tenant-crypto-shred` below, and every flag flip, is run by you against production. No automation runs them.
 - [ ] **Postgres roles.** Create the runtime role (`NOBYPASSRLS`, DML only), the migrator role, the directory role, and (sharding) a database and role per shard.
-- [ ] **The duplicate-tenant decision (ADR 0014).** You decide which tenant is the real household. Nobody else can.
+- [ ] **The duplicate-tenant decision (ADR 0014).** You decide which tenant is the real household. Nobody else can. The wizard detects the mirror, takes the verified snapshot and removes the duplicate behind a typed confirmation (primary shard only); it never chooses for you.
 - [ ] **OAuth apps.** Register a Google, Facebook, Microsoft, Apple and/or X application yourself in each provider's console, with the redirect URIs the setup wizard shows. The wizard checks that credentials are present; only the provider proves the redirect URI.
 - [ ] **SMTP.** A real mail account (host, port, credentials, a verified sender domain: SPF, DKIM). The Setup page's Email step can send a test message and check SPF, DKIM and DMARC for you, with the records to paste ([setup-wizard.md](setup-wizard.md)). Sign-up is refused outside Development without a real sender.
 - [ ] **Cloudflare Turnstile.** Create the site, copy the site key and secret key (needed for `Open`).
@@ -67,7 +70,7 @@ openssl rand -hex 32      # DataAdmin:Key                   (>= 32 chars; caller
 ```
 
 `TenantEncryption:KekFile` and `TenantProtection:DirectoryKeyFile` read a file instead (first valid line); prefer mounted secrets over environment values.
-**Do not continue until the escrow copies exist and you have read one back.** The wizard's *Encryption and directory keys* step can generate them once and
+**Do not continue until the escrow copies exist and you have read one back** (the wizard's *Pre-flight rehearsals* step does the read-back: paste the copy, it must unwrap every data key on its own). The wizard's *Encryption and directory keys* step can generate them once and
 asks you to confirm the backup, but a key stored only in the database it protects is no escrow.
 
 ### 0.2 Backups and a restore drill
@@ -98,6 +101,8 @@ pg_dump -Fc -h <host> -U <owner role> flowledger > flowledger-pre-rollout.dump
 
 ADR 0014 records a second household tenant that mirrors 735 rows of the first. Left alone it would be encrypted, fingerprinted, billed and given a directory
 row like any other tenant. The application cannot know which one is the real household: **you decide.**
+
+**In the wizard.** The setup page's *Pre-flight rehearsals* step runs this stage for you: *Check*, *Take a verified snapshot*, then *Remove tenant* behind the typed confirmation, with the same refusals as the command below (it also needs the key escrow rehearsal passed). Primary shard only.
 
 **Guided command (issue #338).** The steps below can also be driven by one idempotent command, which never picks the tenant for you:
 
