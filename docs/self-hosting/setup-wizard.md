@@ -9,6 +9,12 @@ It is for the **household owner (the operator) only**. There is no new admin rol
 `/api/data` (any other tenant gets 403 before anything runs), the page and its Settings link are hidden from everyone else, and the whole feature can be
 switched off with `Setup__Enabled=false` (the routes then answer 404).
 
+**Not sure what to do next?** Open the **onboarding hub** (`/setup/hub`, linked from the top of `/setup` and from the dashboard prompt). It lists every step and
+each pre-flight rehearsal in dependency order, shows for each one whether it is verified, in progress, failed (needs attention), blocked (and by what) or not
+started, marks the optional ones, and has one button for the next thing to do. It is a view over the same data as the wizard (`GET /api/setup/hub`): it
+decides nothing the wizard does not. The order it recommends: the required steps top to bottom, then the rehearsals (recommended, never required), then Go live.
+Every operator workflow, with its command and document, is in [runbook-index.md](runbook-index.md).
+
 ## Steps
 
 | Step | What it does | Verification (read-only) |
@@ -112,6 +118,16 @@ reversible switch, but the **Tenant roles** step shows whether this API is enfor
 `Closed` and `Disabled` are always accepted: they are the way back. Changing any value on a step returns that step to "in progress" (it is unverified
 again) until you verify it.
 
+## What `/ready` says about the wizard
+
+`GET /ready` (anonymous, plain-text status by default) gains a `setup-wizard` check for callers that send `Accept: application/json`: `incompleteCount` and
+`incompleteSteps` (the titles of **required** steps not yet verified), `optionalIncompleteCount` (a number only), and, when relevant, `modeBlockers`. It carries
+no value, key, URL or error message. It is never `Unhealthy`, so an open step never changes the HTTP status. It is `Degraded` (still HTTP 200) only when a mode is
+switched on in the API's environment (`Signup:Mode` `Invite` or `Open`, `Billing:Mode` `Enabled`) without the verified steps the readiness gate above requires
+for it, and only once any wizard step has recorded progress: an installation configured purely through environment variables never touches the wizard, so
+its empty state says nothing. Optional steps never affect the status, and a wizard switched off with `Setup:Enabled=false` reports nothing. The answer is cached for
+`Health:CacheSeconds` like the other readiness checks.
+
 ## Where values live, and what applies when
 
 Persisted state is host-wide (not tenant data): table `setup_steps` (status, last verified, last error, no secrets) and `setup_values` (one row per
@@ -158,6 +174,7 @@ All under `/api/setup`, all household-only, rate limited; mutations are audited 
 | `POST /api/setup/smtp/dns-check` | `{ "dkimSelector": "selector1" }` (optional): SPF, DKIM and DMARC report with copy-paste records |
 | `POST /api/setup/stripe/live-confirmation` | `{ "confirmed": true, "phrase": "USE LIVE KEYS" }` |
 | `POST /api/setup/keys/{purpose}/generate`, `.../confirm-backup` | generate (once) and confirm the backup by key id |
+| `GET /api/setup/hub` | the onboarding hub: every step and rehearsal in order, status, blockers, the next action (`no-store`) |
 | `GET /api/setup/rehearsals` | the four pre-flight rehearsals with their stored results (`no-store`) |
 | `POST /api/setup/rehearsals/escrow/prove` | `{ "kek": "...", "directoryKey": "..." }` (directory key optional): prove the pasted escrow copies; nothing pasted is stored, logged or returned |
 | `POST /api/setup/rehearsals/duplicates/detect`, `.../snapshot` | read-only duplicate-tenant check; verified snapshot and restore drill |
@@ -176,4 +193,4 @@ provider, and no test contains a real key.
 * Stripe: *Verify* only reads. Creating products, prices, the webhook and the portal configuration is the separate, dry-run-first "Create in Stripe for me" action above; Stripe Tax registration, account activation and the live-mode switch remain in the Stripe dashboard.
 * The web host does not read wizard values (see above). A future change could let it fetch them over the existing signed API channel.
 * Verification of Quiltt and the social providers is presence only; the provider consoles are where the redirect URI is proven. SimpleFIN and MX are probed with one read-only call each (10 to 15 second timeout, credentials only in the Authorization header, never in a log or response).
-* The dashboard shows household owners a short onboarding prompt linking to /setup while required steps remain unverified.
+* The dashboard shows household owners a short onboarding prompt linking to /setup and to the onboarding hub (/setup/hub) while required steps remain unverified.

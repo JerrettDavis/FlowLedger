@@ -418,6 +418,8 @@ dotnet FlowLedger.Api.dll --shard-move <tenantRef-or-tenantId> <shard> [--fence-
 
 The wizard is for the household owner only (everyone else gets 403) and `Setup:Enabled=false` hides it (404). It stores and verifies, with read-only calls, the public address, the keys, SMTP, Turnstile, the social providers and Stripe, and shows the redirect URIs and webhook URL to register. **Its mode switch only gates**: `PUT /api/setup/mode` refuses `Open`/`Enabled` (a 4xx, rehearsed) until the prerequisites are verified; the actual modes are still set in your environment (see [setup-wizard.md](setup-wizard.md): values for the web host and for several hosts are "environment" fields you paste into your compose/secret store).
 
+Not sure which wizard step comes next? The onboarding hub (`/setup/hub`) lists every step and rehearsal in order with its status and one button for the next action; [runbook-index.md](runbook-index.md) maps each workflow to its wizard step, command and document.
+
 Operator-only inputs in this stage: **Stripe test keys** (`sk_test_...`; a live key is refused until you type `USE LIVE KEYS`), **SMTP**, **Turnstile**, the **OAuth apps** (registered by you in each console). Verification touches real providers read-only; a rehearsal cannot do it, so you verify each step once, for real, in the wizard.
 
 **Rollback:** every value can be cleared; `Closed` and `Disabled` are always accepted by the gate. If a saved wizard value ever stops the API from starting, set `Setup__IgnorePersisted=true` or override the single value in the environment (for billing, `Billing__Mode=Disabled`).

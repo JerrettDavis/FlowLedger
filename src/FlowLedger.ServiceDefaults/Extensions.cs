@@ -161,8 +161,35 @@ public static class Extensions
         return context.Response.WriteAsJsonAsync(new
         {
             status = report.Status.ToString(),
-            checks = report.Entries.Select(e => new { name = e.Key, status = e.Value.Status.ToString() }),
+            checks = report.Entries.Select(e => ReadinessEntry(e.Key, e.Value)),
         });
+    }
+
+    /// <summary>Names that may leave a check's <c>Data</c> on the anonymous endpoint (#338): counts and lists of step titles. Anything else is dropped.</summary>
+    private static readonly string[] ReadinessCounts = ["incompleteCount", "optionalIncompleteCount"];
+
+    private static readonly string[] ReadinessLists = ["incompleteSteps", "modeBlockers"];
+
+    private static Dictionary<string, object?> ReadinessEntry(string name, HealthReportEntry entry)
+    {
+        var item = new Dictionary<string, object?> { ["name"] = name, ["status"] = entry.Status.ToString() };
+        foreach (var key in ReadinessCounts)
+        {
+            if (entry.Data.TryGetValue(key, out var value) && value is int count)
+            {
+                item[key] = count;
+            }
+        }
+
+        foreach (var key in ReadinessLists)
+        {
+            if (entry.Data.TryGetValue(key, out var value) && value is string[] list)
+            {
+                item[key] = list;
+            }
+        }
+
+        return item;
     }
 
     public static WebApplication MapDefaultEndpoints(this WebApplication app)

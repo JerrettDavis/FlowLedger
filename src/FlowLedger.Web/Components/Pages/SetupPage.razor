@@ -28,6 +28,7 @@ else
     <MudPaper Class="pa-4 mb-4" Outlined="true">
         <div class="d-flex align-center flex-wrap fl-setup-row">
             <MudText Typo="Typo.subtitle1" HtmlTag="h2">Progress</MudText>
+            <MudLink Href="setup/hub" Underline="Underline.Always" id="setup-hub-link">Not sure what to do next? Open the onboarding hub</MudLink>
             <MudText Typo="Typo.body2" id="setup-progress-text">
                 @_overview.VerifiedCount of @_overview.TotalCount required steps verified
             </MudText>
@@ -414,6 +415,9 @@ else
 
     [Inject] private FlowLedger.Web.Auth.OidcOptions Oidc { get; set; } = default!;
 
+    /// <summary>Deep link from the onboarding hub (<c>/setup?step=smtp</c>): opens that step instead of resuming at the first unfinished one.</summary>
+    [SupplyParameterFromQuery(Name = "step")] private string? StepQuery { get; set; }
+
     private FlowLedger.Web.ApiClient.SetupOverviewDto? _overview;
     private FlowLedger.Web.ApiClient.SetupGeneratedKeyDto? _generated;
     private readonly Dictionary<string, string?> _inputs = [];
@@ -469,6 +473,10 @@ else
         {
             // Resume where the operator left off: the first required step that is not verified.
             _selectedId = _overview.NextStepId ?? _overview.Steps.FirstOrDefault()?.Id;
+            if (resume && StepQuery is { Length: > 0 } wanted && _overview.Steps.Any(s => s.Id == wanted))
+            {
+                _selectedId = wanted;
+            }
         }
 
         SyncModes();

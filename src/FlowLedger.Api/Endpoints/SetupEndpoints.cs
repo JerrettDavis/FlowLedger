@@ -97,6 +97,15 @@ internal static class SetupEndpoints
             .WithSummary("Record that the generated key was saved somewhere safe")
             .RequireRateLimiting("write");
 
+        // Onboarding hub (#338): every step and rehearsal in dependency order with the one next action. A read-only view over the two overviews above.
+        group.MapGet("/hub", async (HttpContext http, SetupHubService hub, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.Ok(await hub.GetAsync(ct));
+            })
+            .WithName("GetSetupHub")
+            .WithSummary("The onboarding hub: every wizard step and rehearsal in dependency order, with status, blockers and the next action");
+
         // Pre-flight rehearsals hub (#338). Stripe and email run through their own routes above; every answer here is no-store.
         group.MapGet("/rehearsals", async (HttpContext http, RehearsalService rehearsals, CancellationToken ct) =>
             {

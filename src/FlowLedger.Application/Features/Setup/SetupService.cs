@@ -295,13 +295,7 @@ internal sealed partial class SetupService(
             return 409;
         }
 
-        var gateId = (field.Key, value) switch
-        {
-            (SetupRegistry.SignupModeKey, "Invite") => "signup-invite",
-            (SetupRegistry.SignupModeKey, "Open") => "signup-open",
-            (SetupRegistry.BillingModeKey, "Enabled") => "billing-enabled",
-            _ => null,
-        };
+        var gateId = ModeGateId(field.Key, value);
         if (gateId is null)
         {
             return null;
@@ -328,8 +322,8 @@ internal sealed partial class SetupService(
             return new SetupGate(id, label, missing.Count == 0, missing);
         }
 
-        var invite = Build("signup-invite", "Sign-up: Invite", SetupRegistry.PublicBaseUrl, SetupRegistry.Keys, SetupRegistry.Smtp);
-        var open = Build("signup-open", "Sign-up: Open", SetupRegistry.PublicBaseUrl, SetupRegistry.Keys, SetupRegistry.Smtp, SetupRegistry.Turnstile);
+        var invite = Build("signup-invite", "Sign-up: Invite", GateSteps["signup-invite"]);
+        var open = Build("signup-open", "Sign-up: Open", GateSteps["signup-open"]);
         var billingMissing = new List<string>();
         if (!Verified(SetupRegistry.PublicBaseUrl))
         {

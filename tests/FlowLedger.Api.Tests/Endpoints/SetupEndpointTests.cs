@@ -65,6 +65,8 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     [InlineData("POST", "/api/setup/smtp/test-send")]
     [InlineData("POST", "/api/setup/smtp/dns-check")]
     [InlineData("GET", "/api/setup/rehearsals")]
+
+    [InlineData("GET", "/api/setup/hub")]
     [InlineData("POST", "/api/setup/rehearsals/escrow/prove")]
     [InlineData("POST", "/api/setup/rehearsals/duplicates/detect")]
     [InlineData("POST", "/api/setup/rehearsals/duplicates/snapshot")]
@@ -468,6 +470,52 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
         factory.Duplicates.Removed.Should().Equal(mirror);
         var hub = await Json(await client.GetAsync("/api/setup/rehearsals"));
         hub.GetProperty("stages").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "duplicates").GetProperty("state").GetString().Should().Be("passed");
+    }
+
+    [Fact]
+    public async Task The_onboarding_hub_lists_every_step_and_rehearsal_in_order_and_names_the_next_action()
+    {
+        var client = factory.CreateAuthenticatedClient();
+
+        var response = await client.GetAsync("/api/setup/hub");
+        var hub = await Json(response);
+        var overview = await Json(await client.GetAsync("/api/setup"));
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        response.Headers.CacheControl!.NoStore.Should().BeTrue();
+        var ids = hub.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("id").GetString()!).ToList();
+        ids.Where(i => !i.StartsWith("rehearsal:", StringComparison.Ordinal)).Should()
+            .BeEquivalentTo(overview.GetProperty("steps").EnumerateArray().Select(s => s.GetProperty("id").GetString()!).Where(i => i != "rehearsal"));
+        ids.Where(i => i.StartsWith("rehearsal:", StringComparison.Ordinal)).Should().Equal("rehearsal:escrow", "rehearsal:duplicates", "rehearsal:stripe", "rehearsal:smtp");
+        var next = hub.GetProperty("next");
+        next.GetProperty("itemId").GetString().Should().Be(overview.GetProperty("nextStepId").GetString());
+        next.GetProperty("action").GetProperty("route").GetString().Should().Be("/setup?step=public-base-url");
+        hub.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetString() == "keys").GetProperty("status").GetString().Should().Be("blocked");
+    }
+
+    [Fact]
+    public async Task Ready_names_the_open_wizard_steps_for_json_callers_without_a_secret_and_keeps_its_status()
+    {
+        var client = factory.CreateAuthenticatedClient();
+        (await Save(client, "stripe", new Dictionary<string, string> { ["secret-key"] = TestKey, ["webhook-secret"] = Webhook })).StatusCode.Should().Be(HttpStatusCode.OK);
+        using var anonymous = factory.CreateClient();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/ready");
+        request.Headers.Accept.ParseAdd("application/json");
+
+        var response = await anonymous.SendAsync(request);
+        var body = await response.Content.ReadAsStringAsync();
+        var plain = await anonymous.GetAsync("/ready");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, "open steps never turn /ready red");
+        plain.StatusCode.Should().Be(HttpStatusCode.OK);
+        var root = JsonDocument.Parse(body).RootElement;
+        (await plain.Content.ReadAsStringAsync()).Should().Be(root.GetProperty("status").GetString(), "the plain-text body is still just the overall status");
+        var check = root.GetProperty("checks").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "setup-wizard");
+        check.GetProperty("status").GetString().Should().Be("Healthy");
+        check.GetProperty("incompleteCount").GetInt32().Should().BeGreaterThan(0);
+        check.GetProperty("incompleteSteps").EnumerateArray().Select(s => s.GetString()).Should().Contain("Public address").And.Contain("Stripe billing");
+        check.GetProperty("optionalIncompleteCount").GetInt32().Should().BeGreaterThan(0);
+        body.Should().NotContain(TestKey).And.NotContain(Webhook).And.NotContain("SecretKey");
     }
 
     [Theory]

@@ -53,4 +53,36 @@ public sealed class ReadinessResponseWriterTests
         checks.Should().BeEquivalentTo(new Dictionary<string, string?> { ["postgres"] = "Healthy", ["protection-state"] = "Degraded" });
         body.Should().NotContain("secret detail").And.NotContain("boom", "the anonymous endpoint must not leak descriptions or exceptions");
     }
+
+    [Fact]
+    public async Task Setup_check_data_is_limited_to_counts_and_step_titles_and_nothing_else_leaves()
+    {
+        var report = new HealthReport(
+            new Dictionary<string, HealthReportEntry>
+            {
+                ["setup-wizard"] = new(HealthStatus.Degraded, "desc", TimeSpan.Zero, null, new Dictionary<string, object>
+                {
+                    ["incompleteCount"] = 2,
+                    ["incompleteSteps"] = new[] { "Public address", "Email (SMTP)" },
+                    ["modeBlockers"] = new[] { "Sign-up Open is on but needs: Bot protection" },
+                    ["secret"] = "sk_test_LEAK",
+                    ["incompleteCount-as-text"] = "7",
+                }),
+            },
+            TimeSpan.Zero);
+        var ctx = new DefaultHttpContext();
+        ctx.Request.Headers.Accept = "application/json";
+        ctx.Response.Body = new MemoryStream();
+
+        await Extensions.WriteReadinessResponseAsync(ctx, report);
+
+        ctx.Response.Body.Position = 0;
+        var body = await new StreamReader(ctx.Response.Body).ReadToEndAsync();
+        using var doc = JsonDocument.Parse(body);
+        var check = doc.RootElement.GetProperty("checks").EnumerateArray().Single();
+        check.GetProperty("incompleteCount").GetInt32().Should().Be(2);
+        check.GetProperty("incompleteSteps").EnumerateArray().Select(s => s.GetString()).Should().Equal("Public address", "Email (SMTP)");
+        check.GetProperty("modeBlockers").GetArrayLength().Should().Be(1);
+        body.Should().NotContain("sk_test_LEAK").And.NotContain("desc").And.NotContain("incompleteCount-as-text");
+    }
 }
