@@ -197,8 +197,13 @@ internal sealed partial class RehearsalService(
         }
 
         var snapshot = await LoadAsync(ct);
-        var escrowStage = BuildEscrow(snapshot);
-        if (escrowStage.State is not (RehearsalState.Passed or RehearsalState.NotApplicable))
+        if (escrow is not { Available: true })
+        {
+            return SetupResult<DuplicateRemovalView>.Fail(409, "No key-encryption key to prove",
+                "Removal needs the key escrow rehearsal passed first, and this host has no KEK (column encryption and the tenant directory are off). Switch them on, escrow the KEK and prove it, then remove.");
+        }
+
+        if (BuildEscrow(snapshot).State != RehearsalState.Passed)
         {
             return SetupResult<DuplicateRemovalView>.Fail(409, "Prove the key escrow first",
                 "Removing a tenant is irreversible except from a backup, and a backup is only as good as the keys that open it. Pass the key escrow rehearsal (stage 1) first.");
@@ -271,8 +276,9 @@ internal sealed partial class RehearsalService(
         };
         if (escrow is not { Available: true })
         {
-            return new RehearsalStageView(RehearsalStages.Escrow, 1, title, RehearsalState.NotApplicable, null,
-                "Column encryption and the tenant directory are off on this host, so there is no key-encryption key to rehearse. Re-run this after switching them on.", null, notes);
+            return new RehearsalStageView(RehearsalStages.Escrow, 1, title, RehearsalState.NotRun, null,
+                "No key-encryption key is configured (column encryption and the tenant directory are off), so there is nothing to prove yet. Duplicate-tenant removal stays refused until a KEK is configured, escrowed and proven here.",
+                "Needs a KEK on this host: switch column encryption and the tenant directory on first.", notes);
         }
 
         var (state, date, detail) = Stored(snapshot, RehearsalStages.Escrow);
@@ -301,9 +307,9 @@ internal sealed partial class RehearsalService(
 
         var (state, date, detail) = Stored(snapshot, RehearsalStages.Duplicates);
         var escrowState = BuildEscrow(snapshot).State;
-        var prerequisite = escrowState is RehearsalState.Passed or RehearsalState.NotApplicable
+        var prerequisite = escrowState == RehearsalState.Passed
             ? null
-            : "Pass the key escrow rehearsal first: checking and snapshotting work now, removal is refused until then.";
+            : "Prove the key escrow (stage 1) first: checking and snapshotting work now, but removal is refused until the escrow proof has passed.";
         return new RehearsalStageView(RehearsalStages.Duplicates, 2, title, state, date, detail, prerequisite, notes);
     }
 

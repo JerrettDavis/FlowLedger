@@ -78,11 +78,12 @@ failed, or not applicable), when it last ran and one line of detail, and has its
    back (the audit trail records only that the action ran). The stage also lists whether `Secrets:EncryptionKey` and `Api:TenantSigningKey` were escrow-confirmed
    in this wizard (advisory: keys you supplied yourself are never confirmed here) and reminds you to escrow `DataAdmin:Key` too, which is not a generated key
    and cannot be proved. A proof is tied to the KEK id it proved: after a rotation the stage turns to failed until you prove the new key. With column encryption
-   and the directory off there is no KEK, and the stage is not applicable.
+   and the directory off there is no KEK: the stage stays *not run*, it cannot be proved, and duplicate-tenant removal is refused until a KEK is configured, escrowed and proven.
+   The action routes (prove, and the duplicate-tenant check, snapshot and removal) sit behind the same data-administration gate as `backup-now` and offboarding
+   (`DataAdmin:Key` sent as `X-Admin-Token`, which the web app does for these routes, or a direct loopback call in Development).
 2. **Duplicate tenant (ADR 0014).** *Check* is read-only (tenants, logins, data volume, mirrored pairs and how many rows match against the 735 the ADR
    recorded, plus a recommendation); *Take a verified snapshot* runs the same code as `backup-now` (snapshot plus restore drill); *Remove tenant* erases one detected
-   duplicate only after you type its exact confirmation token. Removal is refused (nothing changes) unless the key escrow stage has passed (or is not
-   applicable), the tenant is still part of a detected mirrored pair, is not the household tenant, and a verified backup finished in the last 60 minutes.
+   duplicate only after you type its exact confirmation token. Removal is refused (nothing changes) unless a KEK is configured and the key escrow stage has passed, the tenant is still part of a detected mirrored pair, is not the household tenant, and a verified backup finished in the last 60 minutes.
    This covers the **primary shard only**; tenants on other shards are not checked or removed. The CLI (`--duplicate-tenant-cleanup`) keeps working and
    does the same thing.
 3. **Stripe (test mode).** Status comes from the Stripe step (verified) and the result of *Create the Stripe setup* (this stage runs the existing

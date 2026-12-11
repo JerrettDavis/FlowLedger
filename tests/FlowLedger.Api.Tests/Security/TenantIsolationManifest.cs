@@ -96,7 +96,7 @@ internal static class TenantIsolationManifest
         ["POST /api/setup/rehearsals/escrow/prove"] = Global("operator setup wizard rehearsals (#338): proves a pasted key against the directory's wrapped keys, household-only; stores nothing it was sent"),
         ["POST /api/setup/rehearsals/duplicates/detect"] = Global("operator setup wizard rehearsals (#338): read-only cross-tenant comparison through the host-wide unscoped context, household-only"),
         ["POST /api/setup/rehearsals/duplicates/snapshot"] = Global("operator setup wizard rehearsals (#338): the same verified backup as backup-now, household-only"),
-        ["POST /api/setup/rehearsals/duplicates/remove"] = Global("operator setup wizard rehearsals (#338): erases one named tenant through ITenantErasure (the offboard code), household-only, behind the escrow proof, a typed token and a fresh verified backup; refusals and the flow are covered by SetupEndpointTests and RehearsalServiceTests"),
+        ["POST /api/setup/rehearsals/duplicates/remove"] = Global("operator setup wizard rehearsals (#338): erases one named tenant through ITenantErasure (the offboard code), household-only and behind the data-admin gate, the escrow proof (a KEK must exist), a typed token and a fresh verified backup; refusals and the flow are covered by SetupEndpointTests and RehearsalServiceTests"),
         ["PUT /api/setup/mode"] = Global("operator setup wizard (#297): installation-wide, household-only; holds no tenant rows (authorization covered by SetupEndpointTests)"),
         ["GET /api/duplicates"] = List(),
         ["GET /api/transactions/processing-window"] = List(),

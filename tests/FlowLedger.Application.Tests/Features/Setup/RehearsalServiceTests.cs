@@ -176,12 +176,12 @@ public sealed class RehearsalServiceTests
     }
 
     [Fact]
-    public async Task Escrow_is_not_applicable_without_a_key_lifecycle_and_cannot_be_proved()
+    public async Task Escrow_without_a_key_lifecycle_stays_not_run_and_cannot_be_proved()
     {
         _escrow.Available = false;
         var service = Service();
 
-        (await service.GetOverviewAsync(default)).Stages[0].State.Should().Be(RehearsalState.NotApplicable);
+        (await service.GetOverviewAsync(default)).Stages[0].State.Should().Be(RehearsalState.NotRun);
         var result = await service.ProveEscrowAsync(PastedKek, null, default);
 
         result.Status.Should().Be(409);
@@ -370,13 +370,29 @@ public sealed class RehearsalServiceTests
     }
 
     [Fact]
-    public async Task Removal_is_allowed_when_there_is_nothing_to_escrow_on_this_host()
+    public async Task Removal_is_refused_when_no_kek_is_configured_even_with_a_stored_pass()
     {
+        _store.Flag("escrow", "status", "passed");
         _escrow.Available = false;
 
         var result = await Service().RemoveDuplicateAsync(FakeDuplicates.Mirror, "remove-222222222222", default);
 
-        result.Ok.Should().BeTrue("with column encryption off there is no KEK, so the escrow stage is not applicable");
+        result.Status.Should().Be(409);
+        result.Title.Should().Contain("No key-encryption key");
+        _dupes.Removals.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Removal_is_refused_after_a_failed_escrow_proof()
+    {
+        _escrow.Outcome = "not-proven";
+        var service = Service();
+        await service.ProveEscrowAsync(PastedKek, null, default);
+
+        var result = await service.RemoveDuplicateAsync(FakeDuplicates.Mirror, "remove-222222222222", default);
+
+        result.Status.Should().Be(409);
+        _dupes.Removals.Should().BeEmpty();
     }
 
     [Fact]
@@ -429,7 +445,7 @@ public sealed class RehearsalServiceTests
         before.Ok.Should().BeFalse();
         before.Message.Should().Contain("0 of 4").And.Contain("Key escrow");
 
-        _escrow.Available = false;
+        await service.ProveEscrowAsync(PastedKek, null, default);
         _dupes.HasPair = false;
         await service.DetectDuplicatesAsync(default);
         _store.Step(SetupRegistry.Stripe, SetupStepStatus.Verified);

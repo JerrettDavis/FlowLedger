@@ -469,4 +469,27 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
         var hub = await Json(await client.GetAsync("/api/setup/rehearsals"));
         hub.GetProperty("stages").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "duplicates").GetProperty("state").GetString().Should().Be("passed");
     }
+
+    [Theory]
+    [InlineData("/api/setup/rehearsals/escrow/prove")]
+    [InlineData("/api/setup/rehearsals/duplicates/detect")]
+    [InlineData("/api/setup/rehearsals/duplicates/snapshot")]
+    [InlineData("/api/setup/rehearsals/duplicates/remove")]
+    public async Task The_key_and_erasure_rehearsal_routes_sit_behind_the_data_admin_gate(string path)
+    {
+        const string adminKey = "admin-key-0123456789abcdef0123456789abcdef";
+        using var gated = factory.WithWebHostBuilder(b => b.UseSetting("DataAdmin:Key", adminKey));
+        var client = gated.CreateClient();
+        client.DefaultRequestHeaders.Add("Authorization", "Bearer " + FlowLedgerApiFactory.DevApiKey);
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", FlowLedgerApiFactory.DemoTenantId.ToString());
+
+        var noToken = await client.PostAsJsonAsync(path, new { kek = "x", tenantId = SetupApiFactory.FakeDuplicates.Mirror, confirmation = "x" });
+        using var wrong = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(new { kek = "x" }) };
+        wrong.Headers.Add("X-Admin-Token", "not-the-key");
+        var wrongToken = await client.SendAsync(wrong);
+
+        noToken.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        wrongToken.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        factory.Duplicates.Removed.Should().BeEmpty();
+    }
 }

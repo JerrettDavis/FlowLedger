@@ -112,6 +112,7 @@ internal static class SetupEndpoints
                 return Map(await rehearsals.ProveEscrowAsync(request.Kek, request.DirectoryKey, ct));
             })
             .WithName("ProveSetupEscrow")
+            .AddEndpointFilter<DataAdminLoopbackFilter>()
             .WithSummary("Prove a pasted escrow copy of the KEK (and optionally the directory key); the pasted values are never stored, logged or returned")
             .RequireRateLimiting("write");
 
@@ -121,6 +122,7 @@ internal static class SetupEndpoints
                 return Map(await rehearsals.DetectDuplicatesAsync(ct));
             })
             .WithName("DetectSetupDuplicateTenant")
+            .AddEndpointFilter<DataAdminLoopbackFilter>()
             .WithSummary("Read-only: find tenants that mirror each other (ADR 0014)")
             .RequireRateLimiting("write");
 
@@ -130,6 +132,7 @@ internal static class SetupEndpoints
                 return Map(await rehearsals.SnapshotAsync(ct));
             })
             .WithName("SnapshotSetupDuplicateTenant")
+            .AddEndpointFilter<DataAdminLoopbackFilter>()
             .WithSummary("Take a verified backup and restore drill now (the same code as backup-now)")
             .RequireRateLimiting("write");
 
@@ -139,6 +142,7 @@ internal static class SetupEndpoints
                 return Map(await rehearsals.RemoveDuplicateAsync(request.TenantId, request.Confirmation, ct));
             })
             .WithName("RemoveSetupDuplicateTenant")
+            .AddEndpointFilter<DataAdminLoopbackFilter>()
             .WithSummary("Erase one detected duplicate tenant: needs the escrow proof, the typed confirmation token and a verified backup from the last hour")
             .RequireRateLimiting("write");
 
