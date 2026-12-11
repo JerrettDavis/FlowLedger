@@ -165,10 +165,8 @@ public static class Extensions
         });
     }
 
-    /// <summary>Names that may leave a check's <c>Data</c> on the anonymous endpoint (#338): counts and lists of step titles. Anything else is dropped.</summary>
-    private static readonly string[] ReadinessCounts = ["incompleteCount", "optionalIncompleteCount"];
-
-    private static readonly string[] ReadinessLists = ["incompleteSteps", "modeBlockers"];
+    /// <summary>Names that may leave a check's <c>Data</c> on the anonymous endpoint (#338): integer counts only, never a name or title. Anything else is dropped.</summary>
+    private static readonly string[] ReadinessCounts = ["incompleteCount", "optionalIncompleteCount", "modeBlockerCount"];
 
     private static Dictionary<string, object?> ReadinessEntry(string name, HealthReportEntry entry)
     {
@@ -178,14 +176,6 @@ public static class Extensions
             if (entry.Data.TryGetValue(key, out var value) && value is int count)
             {
                 item[key] = count;
-            }
-        }
-
-        foreach (var key in ReadinessLists)
-        {
-            if (entry.Data.TryGetValue(key, out var value) && value is string[] list)
-            {
-                item[key] = list;
             }
         }
 

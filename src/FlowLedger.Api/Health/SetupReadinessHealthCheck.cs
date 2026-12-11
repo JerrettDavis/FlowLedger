@@ -5,7 +5,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace FlowLedger.Api.Health;
 
 /// <summary>
-/// Readiness (#338): tells the operator, on <c>/ready</c> (JSON), which wizard steps are still open. It can only ever be Healthy or Degraded, never
+/// Readiness (#338): tells the operator, on <c>/ready</c> (JSON), how many wizard steps are still open (counts only: step names stay on the household-only /api/setup surface). It can only ever be Healthy or Degraded, never
 /// Unhealthy: Degraded is HTTP 200, so no orchestrator or compose gate (<c>/health</c> gates web and worker start-up) pulls the API out of rotation,
 /// which would also lock the operator out of the wizard that fixes it. Degraded is reserved for a mode that is switched on without the verified steps
 /// it needs, and only when the operator has used the wizard (an installation configured purely by environment never touches it).
@@ -59,12 +59,11 @@ internal sealed class SetupReadinessHealthCheck(IServiceScopeFactory scopes, Tim
             var data = new Dictionary<string, object>
             {
                 ["incompleteCount"] = readiness.IncompleteRequired.Count,
-                ["incompleteSteps"] = readiness.IncompleteRequired.ToArray(),
                 ["optionalIncompleteCount"] = readiness.IncompleteOptionalCount,
             };
             if (readiness.ModeIncomplete)
             {
-                data["modeBlockers"] = readiness.ModeBlockers.ToArray();
+                data["modeBlockerCount"] = readiness.ModeBlockers.Count;
                 return HealthCheckResult.Degraded("A switched-on mode lacks verified setup steps.", data: data);
             }
 

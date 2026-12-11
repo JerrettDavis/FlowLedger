@@ -50,7 +50,7 @@ Health endpoints:
 - `GET http://localhost:5001/ready` — API readiness: 503 when Postgres is unreachable or migrations are pending
   (also checks Redis when `ConnectionStrings__redis` is set). Backup freshness (`Health__BackupMaxAgeHours`,
   default 36) is reported as Degraded in the check list but never turns `/ready` 503. For `Accept: application/json` callers it
-  also lists the setup-wizard steps still open (titles and counts only); see [setup-wizard.md](setup-wizard.md#what-ready-says-about-the-wizard).
+  also reports how many setup-wizard steps are still open (counts only, no names); see [setup-wizard.md](setup-wizard.md#what-ready-says-about-the-wizard).
 - `GET http://localhost:5001/health` — every check (liveness + readiness)
 - Worker: `dotnet FlowLedger.Worker.dll --healthcheck` exits 0 while the Quartz scheduler has refreshed its
   heartbeat file (`Worker__HeartbeatFile`, default `<tmp>/flowledger-worker.heartbeat`) in the last 60 s, else 1.

@@ -121,7 +121,7 @@ again) until you verify it.
 ## What `/ready` says about the wizard
 
 `GET /ready` (anonymous, plain-text status by default) gains a `setup-wizard` check for callers that send `Accept: application/json`: `incompleteCount` and
-`incompleteSteps` (the titles of **required** steps not yet verified), `optionalIncompleteCount` (a number only), and, when relevant, `modeBlockers`. It carries
+`optionalIncompleteCount` and, when a mode is blocked, `modeBlockerCount` (integers only: the count of **required** steps not yet verified and of optional ones open). Step names stay on the household-only hub. It carries
 no value, key, URL or error message. It is never `Unhealthy`, so an open step never changes the HTTP status. It is `Degraded` (still HTTP 200) only when a mode is
 switched on in the API's environment (`Signup:Mode` `Invite` or `Open`, `Billing:Mode` `Enabled`) without the verified steps the readiness gate above requires
 for it, and only once any wizard step has recorded progress: an installation configured purely through environment variables never touches the wizard, so

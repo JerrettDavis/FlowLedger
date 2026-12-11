@@ -27,8 +27,8 @@ entrypoint) and print what they did; none prints a key.
 ## Checking an installation without opening the app
 
 `GET /ready` keeps its plain-text status body (`Healthy`, `Degraded` or `Unhealthy`) for probes. A caller that sends `Accept: application/json` also gets, in the
-`setup-wizard` check, the number and titles of **required** setup steps not yet verified and how many optional ones are open. No value, key, URL or
-error message is in it. The HTTP status never changes because of an open step. It reports `Degraded` (still HTTP 200) only when a mode is switched on in the
+`setup-wizard` check, the number of **required** setup steps not yet verified and of optional ones open. No step name, gate label, value, key, URL or
+error message is in it (names are on the household-only hub, `/setup/hub`). The HTTP status never changes because of an open step. It reports `Degraded` (still HTTP 200) only when a mode is switched on in the
 environment (`Signup__Mode=Invite` or `Open`, `Billing__Mode=Enabled`) while a step that mode needs is not verified **and** the wizard has been used on this
 installation; the check is a prompt to finish the wizard, not a reason to pull the API out of rotation. Details: [observability.md](observability.md).
 

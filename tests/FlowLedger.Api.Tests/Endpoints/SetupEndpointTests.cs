@@ -513,7 +513,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
         var check = root.GetProperty("checks").EnumerateArray().Single(c => c.GetProperty("name").GetString() == "setup-wizard");
         check.GetProperty("status").GetString().Should().Be("Healthy");
         check.GetProperty("incompleteCount").GetInt32().Should().BeGreaterThan(0);
-        check.GetProperty("incompleteSteps").EnumerateArray().Select(s => s.GetString()).Should().Contain("Public address").And.Contain("Stripe billing");
+        body.Should().NotContain("Public address").And.NotContain("Stripe billing").And.NotContain("Sign-up").And.NotContain("incompleteSteps", "anonymous /ready reports counts only");
         check.GetProperty("optionalIncompleteCount").GetInt32().Should().BeGreaterThan(0);
         body.Should().NotContain(TestKey).And.NotContain(Webhook).And.NotContain("SecretKey");
     }

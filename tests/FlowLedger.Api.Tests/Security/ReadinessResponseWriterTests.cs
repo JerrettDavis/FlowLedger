@@ -55,7 +55,7 @@ public sealed class ReadinessResponseWriterTests
     }
 
     [Fact]
-    public async Task Setup_check_data_is_limited_to_counts_and_step_titles_and_nothing_else_leaves()
+    public async Task Setup_check_data_is_limited_to_integer_counts_and_no_title_or_label_leaves()
     {
         var report = new HealthReport(
             new Dictionary<string, HealthReportEntry>
@@ -64,6 +64,7 @@ public sealed class ReadinessResponseWriterTests
                 {
                     ["incompleteCount"] = 2,
                     ["incompleteSteps"] = new[] { "Public address", "Email (SMTP)" },
+                    ["modeBlockerCount"] = 1,
                     ["modeBlockers"] = new[] { "Sign-up Open is on but needs: Bot protection" },
                     ["secret"] = "sk_test_LEAK",
                     ["incompleteCount-as-text"] = "7",
@@ -81,8 +82,8 @@ public sealed class ReadinessResponseWriterTests
         using var doc = JsonDocument.Parse(body);
         var check = doc.RootElement.GetProperty("checks").EnumerateArray().Single();
         check.GetProperty("incompleteCount").GetInt32().Should().Be(2);
-        check.GetProperty("incompleteSteps").EnumerateArray().Select(s => s.GetString()).Should().Equal("Public address", "Email (SMTP)");
-        check.GetProperty("modeBlockers").GetArrayLength().Should().Be(1);
+        check.GetProperty("modeBlockerCount").GetInt32().Should().Be(1);
+        body.Should().NotContain("Public address").And.NotContain("Email (SMTP)").And.NotContain("Bot protection").And.NotContain("Sign-up Open");
         body.Should().NotContain("sk_test_LEAK").And.NotContain("desc").And.NotContain("incompleteCount-as-text");
     }
 }
