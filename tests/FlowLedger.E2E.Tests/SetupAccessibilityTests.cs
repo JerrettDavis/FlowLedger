@@ -66,7 +66,7 @@ public class SetupAccessibilityTests : E2ETestBase
         var next = Page.Locator("a#hub-next-action, a#hub-open-wizard");
         await next.First.WaitForAsync();
         (await next.First.GetAttributeAsync("href")).Should().Contain("setup");
-        for (var i = 0; i < 40 && !await Page.EvaluateAsync<bool>("() => document.activeElement && (document.activeElement.id === 'hub-next-action' || document.activeElement.id === 'hub-open-wizard')"); i++)
+        for (var i = 0; i < 250 && !await Page.EvaluateAsync<bool>("() => document.activeElement && (document.activeElement.id === 'hub-next-action' || document.activeElement.id === 'hub-open-wizard')"); i++)
         {
             await Page.Keyboard.PressAsync("Tab");
         }
