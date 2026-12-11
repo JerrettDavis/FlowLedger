@@ -18,6 +18,31 @@ internal static class SetupRegistry
     public const string Rollout = "rollout";
     public const string Roles = "roles";
     public const string Rehearsal = "rehearsal";
+    public const string Quiltt = "quiltt";
+    public const string SocialVerifier = "social";
+
+    /// <summary>The path each social provider's ASP.NET Core handler listens on (its default callback path). The wizard shows, and the live check validates, base URL + this path.</summary>
+    private static readonly Dictionary<string, string> SocialCallbackPaths = new(StringComparer.Ordinal)
+    {
+        ["social-google"] = "signin-google",
+        ["social-facebook"] = "signin-facebook",
+        ["social-microsoft"] = "signin-microsoft",
+        ["social-x"] = "signin-twitter",
+        ["social-apple"] = "signin-apple",
+    };
+
+    /// <summary>The exact redirect URI to register for a social step (a placeholder origin until the public address is set), or null for any other step.</summary>
+    public static string RedirectUri(string stepId, string? publicBaseUrl) =>
+        (string.IsNullOrWhiteSpace(publicBaseUrl) ? "https://<your public address>" : publicBaseUrl.Trim().TrimEnd('/')) + "/" + SocialCallbackPaths[stepId];
+
+    public static bool IsSocial(string stepId) => SocialCallbackPaths.ContainsKey(stepId);
+
+    /// <summary>Steps whose verifier makes a read-only call to (or about) the provider and so carry a stored live-check result (#338, #308).</summary>
+    public static bool SupportsLiveCheck(SetupStepDefinition step) =>
+        step.VerifierId is SimpleFin or Mx or Quiltt or Turnstile or SocialVerifier;
+
+    /// <summary>Non-secret live-check result flags: <c>setup:flag:livecheck:{step}:{status|date|detail|checks}</c>. The onboarding hub reads these through the step view.</summary>
+    public static string LiveCheckFlag(string stepId, string name) => $"{FlagPrefix}livecheck:{stepId}:{name}";
 
     /// <summary>The <c>Signup:Mode</c> / <c>Billing:Mode</c> pair is stored as ordinary fields of the go-live step.</summary>
     /// <summary>Pseudo configuration key holding "id=price_id" pairs. The configuration source expands it to <c>Billing:AddOns:{index}:PriceId</c> or <c>Billing:Packages:{index}:PriceId</c> using the add-on and package lists in configuration.</summary>
@@ -120,13 +145,13 @@ internal static class SetupRegistry
                 Optional: true),
         };
 
-        steps.Add(Social("google", "Google", "signin-google", "https://console.cloud.google.com/apis/credentials", "Google Cloud console: credentials",
+        steps.Add(Social("google", "Google", "https://console.cloud.google.com/apis/credentials", "Google Cloud console: credentials",
             ["Create an OAuth client of type Web application and paste the redirect URI below as an authorised redirect URI."]));
-        steps.Add(Social("facebook", "Facebook", "signin-facebook", "https://developers.facebook.com/apps", "Meta for Developers: apps",
+        steps.Add(Social("facebook", "Facebook", "https://developers.facebook.com/apps", "Meta for Developers: apps",
             ["Add Facebook Login to your app and paste the redirect URI below as a valid OAuth redirect URI. The client id is the app id."]));
-        steps.Add(Social("microsoft", "Microsoft", "signin-microsoft", "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade", "Microsoft Entra: app registrations",
+        steps.Add(Social("microsoft", "Microsoft", "https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade", "Microsoft Entra: app registrations",
             ["Register a Web application and paste the redirect URI below. Create a client secret under Certificates and secrets."]));
-        steps.Add(Social("x", "X", "signin-twitter", "https://developer.x.com/en/portal/dashboard", "X developer portal",
+        steps.Add(Social("x", "X", "https://developer.x.com/en/portal/dashboard", "X developer portal",
             ["Enable OAuth 2.0 on your app and paste the callback URI below. FlowLedger uses the X API v2."]));
         steps.Add(Apple());
 
@@ -167,8 +192,8 @@ internal static class SetupRegistry
                     "Add this as a webhook endpoint in Stripe and subscribe it to checkout.session.completed, customer.subscription.created/updated/deleted, invoice.paid and invoice.payment_failed, then paste its signing secret above."),
             ]));
 
-        steps.Add(new("quiltt", "Quiltt (embedded bank connections)", "Data providers",
-            "Credentials for the Quiltt connector. Presence is checked; Quiltt has no read-only credential check (minting a session creates a profile), so the wizard makes no call to it.",
+        steps.Add(new(Quiltt, "Quiltt (embedded bank connections)", "Data providers",
+            "Credentials for the Quiltt connector. Verification checks the values and that the Quiltt API is reachable from this server. Quiltt has no read-only credential check (minting a session creates a profile), so the key itself is proved by the first connection.",
             ["The connector itself is switched on separately (Quiltt:Enabled); the wizard never flips it."],
             [
                 new SetupField("environment", "Environment", SetupFieldKind.Choice, "Quiltt:Environment", SetupApply.Environment, Choices: ["sandbox", "production"]),
@@ -178,7 +203,7 @@ internal static class SetupRegistry
             ],
             [new SetupLink("Quiltt dashboard", "https://www.quiltt.dev/")],
             [],
-            "presence",
+            Quiltt,
             Displays: ctx => [new SetupDisplay("Webhook URL", (ctx.PublicBaseUrl ?? "https://<your public address>") + "/api/integrations/quiltt/webhooks")],
             Optional: true));
 
@@ -266,7 +291,7 @@ internal static class SetupRegistry
         return steps;
     }
 
-    private static SetupStepDefinition Social(string id, string name, string callbackPath, string consoleUrl, string consoleLabel, IReadOnlyList<string> help) =>
+    private static SetupStepDefinition Social(string id, string name, string consoleUrl, string consoleLabel, IReadOnlyList<string> help) =>
         new("social-" + id, $"{name} sign-in", "Sign-up",
             $"Lets people sign in with {name}. The provider is enabled only when both credentials are present.",
             help,
@@ -276,8 +301,8 @@ internal static class SetupRegistry
             ],
             [new SetupLink(consoleLabel, consoleUrl)],
             [PublicBaseUrl],
-            "social",
-            Displays: ctx => [new SetupDisplay("Redirect URI to register", (ctx.PublicBaseUrl ?? "https://<your public address>") + "/" + callbackPath,
+            SocialVerifier,
+            Displays: ctx => [new SetupDisplay("Redirect URI to register", RedirectUri("social-" + id, ctx.PublicBaseUrl),
                 $"Register exactly this URI in the {name} console.")],
             Optional: true);
 
@@ -294,8 +319,8 @@ internal static class SetupRegistry
             ],
             [new SetupLink("Apple developer: Services IDs", "https://developer.apple.com/account/resources/identifiers/list/serviceId")],
             [PublicBaseUrl],
-            "social",
-            Displays: ctx => [new SetupDisplay("Return URL to register", (ctx.PublicBaseUrl ?? "https://<your public address>") + "/signin-apple",
+            SocialVerifier,
+            Displays: ctx => [new SetupDisplay("Return URL to register", RedirectUri("social-apple", ctx.PublicBaseUrl),
                 "Register exactly this URL on the Services ID.")],
             Optional: true);
 

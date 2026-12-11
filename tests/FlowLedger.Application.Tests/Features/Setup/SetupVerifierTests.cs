@@ -188,17 +188,34 @@ public sealed class SetupVerifierTests
     [Fact]
     public async Task Apple_needs_a_secret_or_the_three_values_that_generate_one()
     {
-        var verifier = new SocialSetupVerifier();
+        // Since the live check (#338) the values are inspected, not just counted: placeholder values now fail on their own merits
+        // (see SetupLiveCheckTests for the passing paths), but a missing secret is still named as the problem.
+        var verifier = new SocialSetupVerifier(new NoDiscovery(), new NoHost(), TimeProvider.System);
 
-        var none = await verifier.VerifyAsync(Context("social-apple", values: [("client-id", "id")]), default);
-        var jwt = await verifier.VerifyAsync(Context("social-apple", values: [("client-id", "id"), ("client-secret", "jwt")]), default);
-        var generated = await verifier.VerifyAsync(Context("social-apple", values: [("client-id", "id"), ("team-id", "t"), ("key-id", "k"), ("private-key", "pem")]), default);
-        var google = await verifier.VerifyAsync(Context("social-google", values: [("client-id", "id"), ("client-secret", "s")]), default);
+        var none = await verifier.VerifyAsync(Context("social-apple", values: [("client-id", "com.example.flow")]), default);
+        var placeholders = await verifier.VerifyAsync(Context("social-apple", values: [("client-id", "id"), ("team-id", "t"), ("key-id", "k"), ("private-key", "pem")]), default);
 
         none.Ok.Should().BeFalse();
-        jwt.Ok.Should().BeTrue();
-        generated.Ok.Should().BeTrue();
-        google.Ok.Should().BeTrue();
+        none.Message.Should().Contain("client secret (JWT), or the team id, key id and private key");
+        placeholders.Ok.Should().BeFalse();
+    }
+
+    private sealed class NoDiscovery : IOidcDiscoveryProbe
+    {
+        public Task<OidcMetadata> FetchAsync(string discoveryUrl, CancellationToken ct) => throw new SetupProbeException("offline");
+    }
+
+    private sealed class NoHost : ISetupHost
+    {
+        public DateTimeOffset StartedUtc => default;
+
+        public bool Enabled => true;
+
+        public bool IsDevelopment => false;
+
+        public string? EnvironmentValue(string configKey) => null;
+
+        public string? ConfigValue(string configKey) => null;
     }
 
     [Fact]
