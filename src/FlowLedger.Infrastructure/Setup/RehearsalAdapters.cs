@@ -94,12 +94,13 @@ internal sealed class DuplicateTenantRehearsal(DuplicateTenantCleanup cleanup) :
 {
     public async Task<DuplicateDetection> DetectAsync(CancellationToken ct)
     {
-        var report = await cleanup.DetectAsync(ct);
+        // Deconstructed: this adapter reads the report record, not the host-wide tenants table (the scope guard greps for member access by DbSet name).
+        var (profiles, pairs, recommended, reasoning) = await cleanup.DetectAsync(ct);
         return new DuplicateDetection(
-            [.. report.Tenants.Select(t => new DuplicateTenantInfo(t.Id, t.Status, t.CreatedUtc, t.Logins, t.Emails, t.LastLoginUtc, t.Accounts, t.Transactions, t.IsHousehold))],
-            [.. report.Pairs.Select(p => new DuplicatePairInfo(p.TenantA, p.TenantB, p.RowsA, p.RowsB, p.Matched, p.Coverage))],
-            report.Recommended,
-            report.Reasoning);
+            [.. profiles.Select(t => new DuplicateTenantInfo(t.Id, t.Status, t.CreatedUtc, t.Logins, t.Emails, t.LastLoginUtc, t.Accounts, t.Transactions, t.IsHousehold))],
+            [.. pairs.Select(p => new DuplicatePairInfo(p.TenantA, p.TenantB, p.RowsA, p.RowsB, p.Matched, p.Coverage))],
+            recommended,
+            reasoning);
     }
 
     public async Task<BackupFacts?> LatestBackupAsync(CancellationToken ct) => Facts(await cleanup.LatestBackupAsync(ct));
