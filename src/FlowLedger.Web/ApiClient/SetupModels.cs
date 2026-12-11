@@ -163,3 +163,98 @@ public sealed class SetupModeOutcomeDto
     public bool RestartRequired { get; init; }
     public IReadOnlyList<string> EnvironmentLines { get; init; } = [];
 }
+
+// -- Pre-flight rehearsals hub (#338) --
+
+/// <summary>One rehearsal as the hub shows it. <see cref="State"/> is not-run, passed, failed or not-applicable.</summary>
+public sealed class RehearsalStageDto
+{
+    public string Id { get; init; } = "";
+    public int Order { get; init; }
+    public string Title { get; init; } = "";
+    public string State { get; init; } = "not-run";
+    public DateTimeOffset? DateUtc { get; init; }
+    public string Detail { get; init; } = "";
+    public string? Prerequisite { get; init; }
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
+
+public sealed class RehearsalOverviewDto
+{
+    public IReadOnlyList<RehearsalStageDto> Stages { get; init; } = [];
+    public int PassedCount { get; init; }
+    public int TotalCount { get; init; }
+}
+
+public sealed class EscrowRehearsalOutcomeDto
+{
+    public bool Proven { get; init; }
+    public string Message { get; init; } = "";
+    public IReadOnlyList<string> Lines { get; init; } = [];
+    public RehearsalOverviewDto Overview { get; init; } = new();
+}
+
+public sealed class DuplicateTenantDto
+{
+    public Guid Id { get; init; }
+    public string Status { get; init; } = "";
+    public DateTimeOffset CreatedUtc { get; init; }
+    public int Logins { get; init; }
+    public IReadOnlyList<string> Emails { get; init; } = [];
+    public DateTimeOffset? LastLoginUtc { get; init; }
+    public int Accounts { get; init; }
+    public int Transactions { get; init; }
+    public bool IsHousehold { get; init; }
+    public bool InMirroredPair { get; init; }
+    public bool Recommended { get; init; }
+    public bool Removable { get; init; }
+    public string? ConfirmationToken { get; init; }
+}
+
+public sealed class DuplicatePairDto
+{
+    public Guid TenantA { get; init; }
+    public Guid TenantB { get; init; }
+    public int RowsA { get; init; }
+    public int RowsB { get; init; }
+    public int Matched { get; init; }
+    public double Coverage { get; init; }
+    public bool MatchesAdr { get; init; }
+}
+
+public sealed class DuplicateBackupDto
+{
+    public DateTimeOffset? FinishedUtc { get; init; }
+    public bool Verified { get; init; }
+    public bool Fresh { get; init; }
+    public int? AgeMinutes { get; init; }
+}
+
+public sealed class DuplicateDetectionDto
+{
+    public IReadOnlyList<DuplicateTenantDto> Tenants { get; init; } = [];
+    public IReadOnlyList<DuplicatePairDto> Pairs { get; init; } = [];
+    public string Reasoning { get; init; } = "";
+    public int ExpectedMirrorRows { get; init; }
+    public string Scope { get; init; } = "";
+    public DuplicateBackupDto Backup { get; init; } = new();
+    public RehearsalOverviewDto Overview { get; init; } = new();
+}
+
+public sealed class DuplicateSnapshotOutcomeDto
+{
+    public bool Ok { get; init; }
+    public string Message { get; init; } = "";
+    public DuplicateBackupDto Backup { get; init; } = new();
+    public RehearsalOverviewDto Overview { get; init; } = new();
+}
+
+public sealed class DuplicateRemovalOutcomeDto
+{
+    public bool Ok { get; init; }
+    public string Message { get; init; } = "";
+    public int Rows { get; init; }
+    public int Files { get; init; }
+    public int? TransactionsRemaining { get; init; }
+    public RehearsalOverviewDto Overview { get; init; } = new();
+}

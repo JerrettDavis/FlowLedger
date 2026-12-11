@@ -2,6 +2,7 @@
 @inject FlowLedger.Web.ApiClient.FlowLedgerApiClient ApiClient
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
+@using FlowLedger.Web.Components.Setup
 
 <PageTitle>Setup — FlowLedger</PageTitle>
 
@@ -129,6 +130,10 @@ else
                     else if (step.Kind == "GoLive")
                     {
                         @GoLivePanel(step)
+                    }
+                    else if (step.Kind == "Rehearsal")
+                    {
+                        <RehearsalPanel OnStepChanged="@Apply" OnOverviewStale="@RefreshGatesAsync" />
                     }
                     else
                     {

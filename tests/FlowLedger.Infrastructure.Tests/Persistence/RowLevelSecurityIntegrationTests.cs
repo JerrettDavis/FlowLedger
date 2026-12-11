@@ -102,6 +102,42 @@ public sealed class RowLevelSecurityIntegrationTests(RowLevelSecurityFixture fx)
         await db.SaveChangesAsync();
     }
 
+    private sealed class NoRefusals : FlowLedger.Application.Features.Users.ITenantErasure
+    {
+        public string? RefusalFor(Guid tenantId) => null;
+
+        public Task<FlowLedger.Application.Features.Users.TenantErasureResult> EraseAsync(Guid tenantId, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// The duplicate-tenant detection runs inside the API process (#338) as the plain runtime role: a HostDb context carries no RLS interceptor, so the source must scope its
+    /// own reads. Without that the data counts read 0 for every tenant and the operator would choose the household from a list that shows nothing.
+    /// </summary>
+    [DockerFact]
+    public async Task Duplicate_tenant_detection_sees_every_tenants_data_as_the_runtime_role()
+    {
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        await SeedAsync(fx, a, "one", "two");
+        await SeedAsync(fx, b, "three");
+        await using (var conn = new NpgsqlConnection(fx.AdminConnectionString))
+        {
+            await conn.OpenAsync();
+            await using var cmd = new NpgsqlCommand("INSERT INTO tenants (id, status, created_utc) VALUES (@a, 'active', now()), (@b, 'active', now()) ON CONFLICT DO NOTHING", conn);
+            cmd.Parameters.AddWithValue("a", a);
+            cmd.Parameters.AddWithValue("b", b);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        var source = new FlowLedger.Infrastructure.DataSafety.PostgresDuplicateTenantSource(new HostDb(fx.AppConnectionString), new NoRefusals());
+
+        var profiles = await source.ProfilesAsync(default);
+
+        profiles.Single(p => p.Id == a).Accounts.Should().Be(2);
+        profiles.Single(p => p.Id == b).Accounts.Should().Be(1);
+        await source.ContentAsync(default);
+    }
+
     [DockerFact]
     public async Task Policies_are_enabled_and_forced_on_every_tenant_table()
     {

@@ -48,7 +48,22 @@ public sealed class SmtpDiagnosticsTests
 
         public Task<IReadOnlyList<SetupStoredValue>> LoadValuesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<SetupStoredValue>>([.. Values.Values]);
 
-        public Task SaveValuesAsync(string stepId, IReadOnlyList<SetupValueWrite> writes, DateTimeOffset now, CancellationToken ct) => throw new InvalidOperationException("diagnostics must not write wizard state");
+        public Task SaveValuesAsync(string stepId, IReadOnlyList<SetupValueWrite> writes, DateTimeOffset now, CancellationToken ct)
+        {
+            // Diagnostics change no step's own state: the only thing they record is the rehearsal hub's non-secret result flags.
+            if (stepId != SetupRegistry.Rehearsal)
+            {
+                throw new InvalidOperationException("diagnostics must not write wizard state");
+            }
+
+            foreach (var w in writes)
+            {
+                w.IsSecret.Should().BeFalse();
+                Values[w.ConfigKey] = new SetupStoredValue(w.ConfigKey, stepId, w.Value, false, now);
+            }
+
+            return Task.CompletedTask;
+        }
 
         public Task SetStateAsync(SetupStepState state, CancellationToken ct) => throw new InvalidOperationException("diagnostics must not write wizard state");
     }
@@ -104,6 +119,33 @@ public sealed class SmtpDiagnosticsTests
         sent.Connection.Should().Be(new SmtpProbeRequest("smtp.postmarkapp.com", 587, true, "apikey", Password));
         sent.Body.Should().Contain("2026-12-04").And.NotContain(Password);
         result.Value.Message.Should().NotContain(Password);
+    }
+
+    [Fact]
+    public async Task A_test_send_records_its_outcome_for_the_rehearsal_hub_without_the_recipient_or_the_password()
+    {
+        var (service, sender, _, store) = Build();
+
+        await service.SendTestAsync("owner@example.test", default);
+        sender.Fail = "Authentication failed";
+        await service.SendTestAsync("owner@example.test", default);
+
+        store.Values[SetupRegistry.RehearsalFlag("smtp", "send-status")].Value.Should().Be("failed");
+        store.Values[SetupRegistry.RehearsalFlag("smtp", "send-detail")].Value.Should().Be("Authentication failed");
+        store.Values.Where(v => v.Key.StartsWith(SetupRegistry.FlagPrefix, StringComparison.Ordinal))
+            .Select(v => v.Value.Value).Should().NotContain(v => v!.Contains("owner@example.test", StringComparison.Ordinal) || v.Contains(Password, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task A_dns_check_records_its_worst_result_for_the_rehearsal_hub()
+    {
+        var (service, _, _, store) = Build();
+
+        var result = await service.CheckDnsAsync(null, default);
+
+        result.Ok.Should().BeTrue();
+        store.Values[SetupRegistry.RehearsalFlag("smtp", "dns-status")].Value.Should().Be("fail", "nothing is published for the test domain");
+        store.Values[SetupRegistry.RehearsalFlag("smtp", "dns-date")].Value.Should().StartWith("2026-12-04T12:00:00");
     }
 
     [Theory]

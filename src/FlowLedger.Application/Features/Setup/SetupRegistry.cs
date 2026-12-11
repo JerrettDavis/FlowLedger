@@ -17,6 +17,7 @@ internal static class SetupRegistry
     public const string GoLive = "go-live";
     public const string Rollout = "rollout";
     public const string Roles = "roles";
+    public const string Rehearsal = "rehearsal";
 
     /// <summary>The <c>Signup:Mode</c> / <c>Billing:Mode</c> pair is stored as ordinary fields of the go-live step.</summary>
     /// <summary>Pseudo configuration key holding "id=price_id" pairs. The configuration source expands it to <c>Billing:AddOns:{index}:PriceId</c> or <c>Billing:Packages:{index}:PriceId</c> using the add-on and package lists in configuration.</summary>
@@ -32,6 +33,12 @@ internal static class SetupRegistry
     public static string RolloutStatusFlag => FlagPrefix + "rollout:status";
 
     public static string RolloutDetailFlag => FlagPrefix + "rollout:detail";
+
+    /// <summary>
+    /// Non-secret rehearsal results (issue #338): <c>setup:flag:rehearsal:{stage}:{name}</c> with name status, date, detail and a few key ids. Pasted key
+    /// material is never a value here.
+    /// </summary>
+    public static string RehearsalFlag(string stage, string name) => $"{FlagPrefix}rehearsal:{stage}:{name}";
 
     public static string LiveConfirmedFlag => FlagPrefix + "stripe:live-confirmed";
 
@@ -223,6 +230,21 @@ internal static class SetupRegistry
             [],
             [Keys],
             Roles,
+            Optional: true));
+
+        steps.Add(new(Rehearsal, "Pre-flight rehearsals", "Go live",
+            "Four rehearsals to pass before real customers arrive, in order: prove your key escrow, clear the duplicate tenant, create the Stripe objects in test mode, prove outgoing email. Each shows its stored result and runs here.",
+            [
+                "Do them top to bottom: the duplicate-tenant removal is refused until the escrow proof has passed, and Stripe and email are only worth trying once the data is safe.",
+                "Escrow: paste the key from your escrow copy (not from this screen). It is checked against the running key and every wrapped data key, then discarded; only pass or fail and the key id are kept. Also escrow DataAdmin:Key (it is not a generated key, so it cannot be proved here).",
+                "Stripe runs in test mode here. Switching to live keys and registering for Stripe Tax stay manual in the Stripe dashboard.",
+                "Nothing here gates go-live: the step is optional, it only tells you what has been rehearsed.",
+            ],
+            [],
+            [],
+            [Keys],
+            Rehearsal,
+            Kind: SetupStepKind.Rehearsal,
             Optional: true));
 
         steps.Add(new(GoLive, "Go live", "Go live",

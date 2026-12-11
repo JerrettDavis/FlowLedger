@@ -240,6 +240,18 @@ internal sealed class StripeProvisioningService(
             : ok
                 ? $"Stripe is provisioned in {mode} mode and the step verified."
                 : "Provisioning stopped before everything was in place; what succeeded is saved. Fix the failed items and run it again (it is safe to repeat).";
+        if (!dryRun)
+        {
+            // The pre-flight rehearsals hub shows this result (status, date, one line, mode); nothing secret is recorded.
+            await RehearsalFlags.RecordAsync(store, RehearsalStages.Stripe, clock.GetUtcNow(),
+            [
+                ("status", ok ? RehearsalState.Passed : RehearsalState.Failed),
+                ("date", RehearsalFlags.Date(clock.GetUtcNow())),
+                ("detail", ok ? $"Created or reused the products, prices, webhook endpoint and portal configuration in {mode} mode, and the Stripe step verified." : summary),
+                ("mode", mode),
+            ], ct);
+        }
+
         return SetupResult<StripeProvisionOutcome>.Success(new StripeProvisionOutcome(dryRun, ok, mode, summary, actions, saved, verification));
     }
 

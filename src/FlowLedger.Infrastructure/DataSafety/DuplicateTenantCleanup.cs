@@ -125,6 +125,9 @@ internal sealed class DuplicateTenantCleanup(IDuplicateTenantSource source, ITen
     /// <summary>Takes a verified snapshot and restore drill now (the same code as <c>backup-now</c>).</summary>
     public Task<BackupRunResult> SnapshotAsync(CancellationToken ct) => backups.RunAsync(ct);
 
+    /// <summary>The newest backup run, for showing the "verified recent backup" gate before the operator asks to remove anything.</summary>
+    public Task<BackupRunResult?> LatestBackupAsync(CancellationToken ct) => backups.LatestAsync(ct);
+
     /// <summary>
     /// Removes one tenant. Without the right <paramref name="token"/> nothing changes and the preview carries the token to echo. Refuses (throws) when the tenant is the
     /// household, is not part of a detected mirrored pair, or no verified restore-drilled backup newer than <paramref name="maxBackupAge"/> exists.
@@ -176,9 +179,14 @@ internal sealed class PostgresDuplicateTenantSource(HostDb ledger, ITenantErasur
         await using var db = ledger.Create();
         var tenants = await db.Tenants.AsNoTracking().OrderBy(t => t.CreatedUtc).ThenBy(t => t.Id).ToListAsync(ct);
         var logins = (await db.AppUsers.AsNoTracking().ToListAsync(ct)).ToLookup(u => u.HomeTenantId);
+        // HostDb contexts carry no row-level-security interceptor, so under the runtime role (RLS forced) the counts below would read 0 for every tenant and the
+        // operator would pick the household from a list that shows no data. Scope this one read-only transaction to all tenants, as ContentAsync does.
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT set_config('app.unscoped', 'on', true)", ct);
         var counts = await db.Database.SqlQueryRaw<TenantCount>(
             "SELECT t.id AS \"Id\", (SELECT count(*) FROM accounts a WHERE a.tenant_id = t.id)::int AS \"Accounts\", (SELECT count(*) FROM transactions x WHERE x.tenant_id = t.id)::int AS \"Transactions\" FROM tenants t")
             .ToListAsync(ct);
+        await tx.RollbackAsync(ct);
         var byId = counts.ToDictionary(c => c.Id);
         return [.. tenants.Select(t =>
         {

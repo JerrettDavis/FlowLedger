@@ -27,7 +27,9 @@ internal sealed class ApiAuthHeaderHandler(IOptions<ApiAuthOptions> options, Flo
 
         // Whole-database admin endpoints additionally require DataAdmin:Key (same value on API and Web) when the operator set one.
         if (configuration["DataAdmin:Key"] is { Length: > 0 } adminKey
-            && request.RequestUri?.AbsolutePath.StartsWith("/api/data/", StringComparison.OrdinalIgnoreCase) == true)
+            && request.RequestUri?.AbsolutePath is { } adminPath
+            && (adminPath.StartsWith("/api/data/", StringComparison.OrdinalIgnoreCase)
+                || adminPath.StartsWith("/api/setup/rehearsals/", StringComparison.OrdinalIgnoreCase))) // the wizard's key and tenant-erasure actions carry the same gate
         {
             request.Headers.Remove("X-Admin-Token");
             request.Headers.TryAddWithoutValidation("X-Admin-Token", adminKey);

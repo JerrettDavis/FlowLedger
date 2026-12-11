@@ -25,6 +25,14 @@ internal static class SetupEndpoints
 
     internal sealed record SetModeRequest(string? SignupMode, string? BillingMode);
 
+    /// <summary>The pasted escrow copies. They are checked in memory and discarded: never stored, logged, audited or echoed.</summary>
+    internal sealed record ProveEscrowRequest(string? Kek, string? DirectoryKey)
+    {
+        public override string ToString() => "ProveEscrowRequest { key material redacted }";
+    }
+
+    internal sealed record RemoveDuplicateRequest(Guid TenantId, string? Confirmation);
+
     internal static IEndpointRouteBuilder MapSetupEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/setup").WithTags("Setup").RequireRateLimiting("api")
@@ -87,6 +95,55 @@ internal static class SetupEndpoints
                 Map(await setup.ConfirmKeyBackupAsync(purpose, request.KeyId, request.ReadBack, ct)))
             .WithName("ConfirmSetupKeyBackup")
             .WithSummary("Record that the generated key was saved somewhere safe")
+            .RequireRateLimiting("write");
+
+        // Pre-flight rehearsals hub (#338). Stripe and email run through their own routes above; every answer here is no-store.
+        group.MapGet("/rehearsals", async (HttpContext http, RehearsalService rehearsals, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.Ok(await rehearsals.GetOverviewAsync(ct));
+            })
+            .WithName("GetSetupRehearsals")
+            .WithSummary("The four pre-flight rehearsals in dependency order, each with its stored result");
+
+        group.MapPost("/rehearsals/escrow/prove", async (ProveEscrowRequest request, HttpContext http, RehearsalService rehearsals, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Map(await rehearsals.ProveEscrowAsync(request.Kek, request.DirectoryKey, ct));
+            })
+            .WithName("ProveSetupEscrow")
+            .AddEndpointFilter<DataAdminLoopbackFilter>()
+            .WithSummary("Prove a pasted escrow copy of the KEK (and optionally the directory key); the pasted values are never stored, logged or returned")
+            .RequireRateLimiting("write");
+
+        group.MapPost("/rehearsals/duplicates/detect", async (HttpContext http, RehearsalService rehearsals, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Map(await rehearsals.DetectDuplicatesAsync(ct));
+            })
+            .WithName("DetectSetupDuplicateTenant")
+            .AddEndpointFilter<DataAdminLoopbackFilter>()
+            .WithSummary("Read-only: find tenants that mirror each other (ADR 0014)")
+            .RequireRateLimiting("write");
+
+        group.MapPost("/rehearsals/duplicates/snapshot", async (HttpContext http, RehearsalService rehearsals, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Map(await rehearsals.SnapshotAsync(ct));
+            })
+            .WithName("SnapshotSetupDuplicateTenant")
+            .AddEndpointFilter<DataAdminLoopbackFilter>()
+            .WithSummary("Take a verified backup and restore drill now (the same code as backup-now)")
+            .RequireRateLimiting("write");
+
+        group.MapPost("/rehearsals/duplicates/remove", async (RemoveDuplicateRequest request, HttpContext http, RehearsalService rehearsals, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Map(await rehearsals.RemoveDuplicateAsync(request.TenantId, request.Confirmation, ct));
+            })
+            .WithName("RemoveSetupDuplicateTenant")
+            .AddEndpointFilter<DataAdminLoopbackFilter>()
+            .WithSummary("Erase one detected duplicate tenant: needs the escrow proof, the typed confirmation token and a verified backup from the last hour")
             .RequireRateLimiting("write");
 
         group.MapPut("/mode", async (SetModeRequest request, SetupService setup, CancellationToken ct) =>

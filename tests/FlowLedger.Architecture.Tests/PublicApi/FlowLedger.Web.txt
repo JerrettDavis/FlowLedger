@@ -62,6 +62,7 @@ class FlowLedger.Web.Components.Pages.TaxPage
 class FlowLedger.Web.Components.Pages.TaxSettingsPage
 class FlowLedger.Web.Components.Pages.Transactions
 class FlowLedger.Web.Components.Routes
+class FlowLedger.Web.Components.Setup.RehearsalPanel
 class FlowLedger.Web.Components.Shared.AlertsPanel
 class FlowLedger.Web.Components.Shared.AllocationLegend
 class FlowLedger.Web.Components.Shared.AppErrorBoundary
@@ -142,9 +143,16 @@ sealed class FlowLedger.Web.ApiClient.DebtRowDto
 sealed class FlowLedger.Web.ApiClient.DeductionEstimateDto
 sealed class FlowLedger.Web.ApiClient.DeductionSourceDto
 sealed class FlowLedger.Web.ApiClient.DrillTableDto
+sealed class FlowLedger.Web.ApiClient.DuplicateBackupDto
+sealed class FlowLedger.Web.ApiClient.DuplicateDetectionDto
+sealed class FlowLedger.Web.ApiClient.DuplicatePairDto
+sealed class FlowLedger.Web.ApiClient.DuplicateRemovalOutcomeDto
 sealed class FlowLedger.Web.ApiClient.DuplicateScanDto
+sealed class FlowLedger.Web.ApiClient.DuplicateSnapshotOutcomeDto
+sealed class FlowLedger.Web.ApiClient.DuplicateTenantDto
 sealed class FlowLedger.Web.ApiClient.EndpointUsageDto
 sealed class FlowLedger.Web.ApiClient.EnvironmentInfo
+sealed class FlowLedger.Web.ApiClient.EscrowRehearsalOutcomeDto
 sealed class FlowLedger.Web.ApiClient.EvalMethodDto
 sealed class FlowLedger.Web.ApiClient.EvalPointDto
 sealed class FlowLedger.Web.ApiClient.EvaluationDto
@@ -201,6 +209,8 @@ sealed class FlowLedger.Web.ApiClient.QuilttConfigDto
 sealed class FlowLedger.Web.ApiClient.QuilttConnectResult
 sealed class FlowLedger.Web.ApiClient.QuilttSessionDto
 sealed class FlowLedger.Web.ApiClient.RefinanceDto
+sealed class FlowLedger.Web.ApiClient.RehearsalOverviewDto
+sealed class FlowLedger.Web.ApiClient.RehearsalStageDto
 sealed class FlowLedger.Web.ApiClient.RestCallDto
 sealed class FlowLedger.Web.ApiClient.RestoreDrillDto
 sealed class FlowLedger.Web.ApiClient.SetAccountConnectorRequest
