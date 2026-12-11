@@ -172,6 +172,7 @@ Full step-by-step walkthrough: [docs/architecture/mx-integration.md — Swapping
 - Production hardening, TLS, and secret rotation: [docs/self-hosting/production.md](docs/self-hosting/production.md)
 - Database operations (TLS, pooling, RPO/RTO, Postgres major upgrade): [docs/self-hosting/database.md](docs/self-hosting/database.md)
 - Backups and recovery: [docs/self-hosting/backups-and-recovery.md](docs/self-hosting/backups-and-recovery.md)
+- Operator runbook index (every operator workflow, its wizard step, command and doc): [docs/self-hosting/runbook-index.md](docs/self-hosting/runbook-index.md)
 - Runbooks (incident, key rotation, restore, provider outage, SLO notes): [docs/runbooks/](docs/runbooks/incident-response.md)
 - Architecture decisions: [docs/adr/](docs/adr/README.md)
 - Upgrading and rolling back: [docs/self-hosting/upgrading.md](docs/self-hosting/upgrading.md)

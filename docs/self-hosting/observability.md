@@ -1,5 +1,10 @@
 # Observability
 
+## Readiness and the setup wizard
+
+`GET /ready` also reports how many setup-wizard steps are unfinished to callers that send `Accept: application/json` (counts only: no step names, values or labels, because the endpoint is anonymous), and turns
+`Degraded` (HTTP 200, never 503) when a sign-up or billing mode is on without the steps it needs. Details: [setup-wizard.md](setup-wizard.md#what-ready-says-about-the-wizard).
+
 ## Correlation ids
 
 Every API and web response carries `X-Correlation-Id`. A well-formed inbound value (`[A-Za-z0-9._-]`, up to 64

@@ -95,7 +95,8 @@ builder.Services.AddOpenApi();
 builder.Services.AddFlowLedgerTenancy(builder.Environment, builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);                            // EF Core, Postgres, connectors, sync, stores
 builder.Services.AddApplication();                                                    // handlers, validators
-builder.Services.AddFlowLedgerQuartz();                                               // on-demand sync enqueued by verified webhooks
+builder.Services.AddFlowLedgerQuartz();
+builder.Services.AddFlowLedgerSetupReadiness();                                               // on-demand sync enqueued by verified webhooks
 
 // Migrations are applied automatically only in Development (so `dotnet run` works), or when Database:MigrateOnStartup=true opts a
 // host in (docker-compose sets it: it has no migration job). The data-environment guard is registered AFTER the migration service so

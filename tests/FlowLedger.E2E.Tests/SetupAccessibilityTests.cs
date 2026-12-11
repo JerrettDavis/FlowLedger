@@ -51,4 +51,36 @@ public class SetupAccessibilityTests : E2ETestBase
                 .Select(v => $"{step}: {v.Id} [{v.Impact}] {v.Help}: {string.Join(" | ", v.Nodes.Take(3).Select(n => n.Target.ToString()))}"));
         }
     }
+
+    [E2ETheory(DisplayName = "Onboarding hub: no serious or critical axe violations, and the next action is keyboard reachable")]
+    [InlineData("light")]
+    [InlineData("dark")]
+    public async Task The_onboarding_hub_has_no_serious_axe_violations_and_a_reachable_next_action(string scheme)
+    {
+        await Page!.SetViewportSizeAsync(1440, 900);
+        await Page.EmulateMediaAsync(new PageEmulateMediaOptions { ColorScheme = scheme == "dark" ? ColorScheme.Dark : ColorScheme.Light });
+        await NavigateAsync("/setup/hub");
+        await WaitForLoadAsync();
+        await Page.WaitForTimeoutAsync(1_000);
+
+        var next = Page.Locator("a#hub-next-action, a#hub-open-wizard");
+        await next.First.WaitForAsync();
+        (await next.First.GetAttributeAsync("href")).Should().Contain("setup");
+        for (var i = 0; i < 250 && !await Page.EvaluateAsync<bool>("() => document.activeElement && (document.activeElement.id === 'hub-next-action' || document.activeElement.id === 'hub-open-wizard')"); i++)
+        {
+            await Page.Keyboard.PressAsync("Tab");
+        }
+
+        (await Page.EvaluateAsync<bool>("() => document.activeElement && (document.activeElement.id === 'hub-next-action' || document.activeElement.id === 'hub-open-wizard')"))
+            .Should().BeTrue("the one-click next action can be reached with the keyboard alone");
+
+        var results = await Page.RunAxe(new AxeRunOptions
+        {
+            RunOnly = new RunOnlyOptions { Type = "tag", Values = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "best-practice"] },
+        });
+        results.Violations.Where(v => FailingImpacts.Contains(v.Impact))
+            .Select(v => $"{v.Id} [{v.Impact}] {v.Help}: {string.Join(" | ", v.Nodes.Take(3).Select(n => n.Target.ToString()))}")
+            .Should().BeEmpty($"/setup/hub ({scheme}) should have no serious or critical accessibility violations");
+        AssertNoPageErrors();
+    }
 }

@@ -1,0 +1,123 @@
+@* Onboarding hub (#338): every wizard step and pre-flight rehearsal in dependency order, a status the operator can read without colour, what blocks each,
+and one link to the next thing to do. The order, statuses, blockers and the next action all come from the API: nothing is decided here. *@
+@using FlowLedger.Web.ApiClient
+@inject FlowLedgerApiClient ApiClient
+@inject ISnackbar Snackbar
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" aria-label="Loading the onboarding hub" />
+}
+else if (_hub is null)
+{
+    <MudAlert Severity="Severity.Info">The onboarding hub is not available (the setup wizard may be switched off for this deployment with Setup:Enabled=false).</MudAlert>
+}
+else
+{
+    <MudPaper Class="pa-4 mb-4" Outlined="true">
+        <section aria-labelledby="hub-next-heading">
+            <MudText Typo="Typo.h5" HtmlTag="h2" id="hub-next-heading">What to do next</MudText>
+            @if (_hub.Next is { } next)
+            {
+                <MudText Typo="Typo.subtitle1" Class="mt-2" id="hub-next-title">@next.Title</MudText>
+                <MudText Typo="Typo.body2" Class="mt-1" id="hub-next-why">@next.Why</MudText>
+                <MudButton Href="@Href(next.Action.Route)" Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" id="hub-next-action">@next.Action.Label</MudButton>
+            }
+            else
+            {
+                <MudText Typo="Typo.body1" Class="mt-2" id="hub-next-title">@_hub.Headline</MudText>
+                <MudButton Href="@Href("/setup")" Variant="Variant.Outlined" Class="mt-3" id="hub-open-wizard">Open the setup wizard</MudButton>
+            }
+            <MudText Typo="Typo.body2" Class="mt-3" id="hub-progress">
+                @_hub.VerifiedCount of @_hub.TotalCount required steps verified; @_hub.RehearsalsPassed of @_hub.RehearsalsTotal rehearsals passed. Rehearsals are recommended, not required.
+            </MudText>
+        </section>
+    </MudPaper>
+
+    <MudText Typo="Typo.h6" HtmlTag="h2" Class="mb-2">Every step, in order</MudText>
+    <ol class="fl-setup-steps" aria-label="Setup steps and rehearsals in order">
+        @foreach (var item in _hub.Items)
+        {
+            <li>
+                <MudPaper Class="pa-3 mb-2" Outlined="true">
+                    <section aria-labelledby="@HeadingId(item)" aria-current="@(item.IsNext ? "step" : null)">
+                        <div class="d-flex align-center flex-wrap fl-setup-row">
+                            <MudText Typo="Typo.subtitle1" HtmlTag="h3" id="@HeadingId(item)">@item.Order. @item.Title</MudText>
+                            <MudChip T="string" Size="Size.Small" Color="@StatusColor(item.Status)" Icon="@StatusIcon(item.Status)">@StatusText(item.Status)</MudChip>
+                            @if (item.Kind == "rehearsal")
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Recommended</MudChip>
+                            }
+                            else if (item.Optional && item.Status != "optional")
+                            {
+                                <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">Optional</MudChip>
+                            }
+                            @if (item.IsNext)
+                            {
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary">Do this next</MudChip>
+                            }
+                        </div>
+                        <MudText Typo="Typo.body2" Class="mt-1">@item.Detail</MudText>
+                        @if (item.BlockedBy.Count > 0)
+                        {
+                            <MudText Typo="Typo.body2" Class="mt-1">Blocked by: @string.Join(", ", item.BlockedBy.Select(b => b.Title)).</MudText>
+                        }
+                        <MudButton Href="@Href(item.Action.Route)" Variant="Variant.Outlined" Size="Size.Small" Class="mt-2">@item.Action.Label</MudButton>
+                    </section>
+                </MudPaper>
+            </li>
+        }
+    </ol>
+}
+
+@code {
+    private SetupHubDto? _hub;
+    private bool _loading = true;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _hub = await ApiClient.GetSetupHubAsync();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.AddFailure(ex);
+            _hub = null;
+        }
+
+        _loading = false;
+    }
+
+    // Routes come from the API as app-relative paths ("/setup?step=smtp"); the base href may not be "/", so make them relative to it.
+    private static string Href(string route) => route.TrimStart('/');
+
+    private static string HeadingId(SetupHubItemDto item) => "hub-item-" + item.Id.Replace(':', '-');
+
+    private static string StatusText(string status) => status switch
+    {
+        "verified" => "Verified",
+        "in-progress" => "In progress",
+        "failed" => "Needs attention",
+        "blocked" => "Blocked",
+        "optional" => "Optional, not started",
+        _ => "Not started",
+    };
+
+    private static Color StatusColor(string status) => status switch
+    {
+        "verified" => Color.Success,
+        "in-progress" => Color.Warning,
+        "failed" => Color.Error,
+        _ => Color.Default,
+    };
+
+    private static string StatusIcon(string status) => status switch
+    {
+        "verified" => Icons.Material.Filled.CheckCircle,
+        "in-progress" => Icons.Material.Filled.PendingActions,
+        "failed" => Icons.Material.Filled.ErrorOutline,
+        "blocked" => Icons.Material.Filled.Lock,
+        _ => Icons.Material.Filled.RadioButtonUnchecked,
+    };
+}

@@ -52,6 +52,7 @@ class FlowLedger.Web.Components.Pages.RecurringFlows
 class FlowLedger.Web.Components.Pages.ReportViewPage
 class FlowLedger.Web.Components.Pages.ReportsPage
 class FlowLedger.Web.Components.Pages.RulesPage
+class FlowLedger.Web.Components.Pages.SetupHubPage
 class FlowLedger.Web.Components.Pages.SetupPage
 class FlowLedger.Web.Components.Pages.SheetPage
 class FlowLedger.Web.Components.Pages.SpendingPage
@@ -62,6 +63,7 @@ class FlowLedger.Web.Components.Pages.TaxPage
 class FlowLedger.Web.Components.Pages.TaxSettingsPage
 class FlowLedger.Web.Components.Pages.Transactions
 class FlowLedger.Web.Components.Routes
+class FlowLedger.Web.Components.Setup.OnboardingHub
 class FlowLedger.Web.Components.Setup.RehearsalPanel
 class FlowLedger.Web.Components.Shared.AlertsPanel
 class FlowLedger.Web.Components.Shared.AllocationLegend
@@ -222,6 +224,11 @@ sealed class FlowLedger.Web.ApiClient.SetupDnsReportDto
 sealed class FlowLedger.Web.ApiClient.SetupFieldDto
 sealed class FlowLedger.Web.ApiClient.SetupGateDto
 sealed class FlowLedger.Web.ApiClient.SetupGeneratedKeyDto
+sealed class FlowLedger.Web.ApiClient.SetupHubActionDto
+sealed class FlowLedger.Web.ApiClient.SetupHubBlockerDto
+sealed class FlowLedger.Web.ApiClient.SetupHubDto
+sealed class FlowLedger.Web.ApiClient.SetupHubItemDto
+sealed class FlowLedger.Web.ApiClient.SetupHubNextDto
 sealed class FlowLedger.Web.ApiClient.SetupKeyDto
 sealed class FlowLedger.Web.ApiClient.SetupLinkDto
 sealed class FlowLedger.Web.ApiClient.SetupLiveCheckDto

@@ -1,0 +1,37 @@
+@page "/setup/hub"
+@using FlowLedger.Web.Components.Setup
+@using Microsoft.AspNetCore.Components.Authorization
+
+<PageTitle>Onboarding hub — FlowLedger</PageTitle>
+
+<PageHeader Title="Onboarding hub" Subtitle="Every setup step and rehearsal in order, what is done, what is blocked, and what to do next. Only the household owner sees this." />
+
+@if (!_household)
+{
+    <MudAlert Severity="Severity.Info">
+        The onboarding hub covers the whole installation and is only available to the household owner.
+        If you are the owner and signed in before this was added, sign in again to refresh your access.
+    </MudAlert>
+}
+else
+{
+    <OnboardingHub />
+    <MudText Typo="Typo.body2" Class="mt-4">
+        <MudLink Href="setup" Underline="Underline.Always">Open the setup wizard</MudLink>
+        <span> to fill in a step.</span>
+    </MudText>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
+
+    [Inject] private FlowLedger.Web.Auth.OidcOptions Oidc { get; set; } = default!;
+
+    private bool _household;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // UI gate only; the API refuses every /api/setup route for any non-household tenant regardless (403).
+        _household = FlowLedger.Web.Auth.HouseholdAccess.IsHousehold(AuthState is null ? null : (await AuthState).User, Oidc);
+    }
+}

@@ -318,13 +318,7 @@ internal sealed partial class SetupService(
             return 409;
         }
 
-        var gateId = (field.Key, value) switch
-        {
-            (SetupRegistry.SignupModeKey, "Invite") => "signup-invite",
-            (SetupRegistry.SignupModeKey, "Open") => "signup-open",
-            (SetupRegistry.BillingModeKey, "Enabled") => "billing-enabled",
-            _ => null,
-        };
+        var gateId = ModeGateId(field.Key, value);
         if (gateId is null)
         {
             return null;

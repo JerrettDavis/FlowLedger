@@ -47,6 +47,15 @@ internal static class ServiceRegistration
         return services;
     }
 
+    /// <summary>The wizard's open steps on <c>/ready</c> (#338). Registered in the API host only: it is the one that owns the wizard.</summary>
+    internal static IServiceCollection AddFlowLedgerSetupReadiness(this IServiceCollection services)
+    {
+        services.AddSingleton<FlowLedger.Api.Health.SetupReadinessHealthCheck>();
+        services.AddHealthChecks().AddCheck<FlowLedger.Api.Health.SetupReadinessHealthCheck>(
+            FlowLedger.Api.Health.SetupReadinessHealthCheck.Name, failureStatus: null, tags: ["ready"]);
+        return services;
+    }
+
     /// <summary>ProblemDetails: TenantResolutionException is a 401, typed application and provider exceptions go through the central handlers (ADR 0018).</summary>
     internal static IServiceCollection AddFlowLedgerErrorHandling(this IServiceCollection services)
     {

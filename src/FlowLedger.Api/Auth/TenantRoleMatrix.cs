@@ -26,7 +26,7 @@ internal static class TenantRoleMatrix
             "LocalAiSimilarTransactions", "LocalAiStatus", "ListMerchantAliases", "GetQuerySchema", "GetRecurringFlow", "ListRecurringFlows",
             "ListRecurringSuggestions", "RunReport", "GetReport", "ListReports", "GetBillSheet", "GetStatus", "GetStrategies", "ListAccountRates",
             "GetMarketRates", "ListSubscriptions", "GetSyncEstimate", "GetSyncStatus", "GetTaxProfile", "CountSameMerchantTransactions",
-            "GetTransaction", "ListTransactions", "GetProcessingWindow", "GetAccountDeletion", "GetSetupOverview", "GetSetupStep", "GetSetupRehearsals",
+            "GetTransaction", "ListTransactions", "GetProcessingWindow", "GetAccountDeletion", "GetSetupOverview", "GetSetupStep", "GetSetupRehearsals", "GetSetupHub",
 
             // POSTs that only compute or read.
             "PlanDebtPayoff", "SimulateFire", "SimulateGoal", "SimulateGrowth", "SimulateLadder", "SimulatePast", "SimulateRefinance",

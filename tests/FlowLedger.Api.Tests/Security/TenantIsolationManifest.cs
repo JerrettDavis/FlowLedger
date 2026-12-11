@@ -93,6 +93,7 @@ internal static class TenantIsolationManifest
         ["POST /api/setup/smtp/dns-check"] = Global("operator setup wizard: installation-wide SMTP settings and DNS lookups, household-only; holds no tenant rows"),
         ["POST /api/setup/keys/{purpose}/generate"] = Global("operator setup wizard (#297): installation-wide, household-only; holds no tenant rows (authorization covered by SetupEndpointTests)"),
         ["POST /api/setup/keys/{purpose}/confirm-backup"] = Global("operator setup wizard (#297): installation-wide, household-only; holds no tenant rows (authorization covered by SetupEndpointTests)"),
+        ["GET /api/setup/hub"] = Global("operator onboarding hub (#338): a read-only view over the setup overview and rehearsal results, household-only; holds no tenant rows"),
         ["GET /api/setup/rehearsals"] = Global("operator setup wizard rehearsals (#338): installation-wide stored results, household-only; holds no tenant rows"),
         ["POST /api/setup/rehearsals/escrow/prove"] = Global("operator setup wizard rehearsals (#338): proves a pasted key against the directory's wrapped keys, household-only; stores nothing it was sent"),
         ["POST /api/setup/rehearsals/duplicates/detect"] = Global("operator setup wizard rehearsals (#338): read-only cross-tenant comparison through the host-wide unscoped context, household-only"),

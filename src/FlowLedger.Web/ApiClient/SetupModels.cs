@@ -185,6 +185,57 @@ public sealed class SetupModeOutcomeDto
     public IReadOnlyList<string> EnvironmentLines { get; init; } = [];
 }
 
+// -- Onboarding hub (#338): every step and rehearsal in dependency order with the one next action --
+
+/// <summary>Where one click takes the operator. <see cref="Route"/> is relative to the web app (<c>/setup?step=smtp</c>).</summary>
+public sealed class SetupHubActionDto
+{
+    public string Label { get; init; } = "";
+    public string Route { get; init; } = "/setup";
+}
+
+public sealed class SetupHubBlockerDto
+{
+    public string Id { get; init; } = "";
+    public string Title { get; init; } = "";
+}
+
+/// <summary>One step or rehearsal. <see cref="Status"/> is verified, in-progress, failed, blocked, not-started or optional.</summary>
+public sealed class SetupHubItemDto
+{
+    public string Id { get; init; } = "";
+    public string Kind { get; init; } = "step";
+    public int Order { get; init; }
+    public string Title { get; init; } = "";
+    public string Group { get; init; } = "";
+    public string Status { get; init; } = "not-started";
+    public bool Optional { get; init; }
+    public string Detail { get; init; } = "";
+    public IReadOnlyList<SetupHubBlockerDto> BlockedBy { get; init; } = [];
+    public SetupHubActionDto Action { get; init; } = new();
+    public bool IsNext { get; init; }
+}
+
+public sealed class SetupHubNextDto
+{
+    public string ItemId { get; init; } = "";
+    public string Title { get; init; } = "";
+    public string Why { get; init; } = "";
+    public SetupHubActionDto Action { get; init; } = new();
+}
+
+public sealed class SetupHubDto
+{
+    public IReadOnlyList<SetupHubItemDto> Items { get; init; } = [];
+    public int VerifiedCount { get; init; }
+    public int TotalCount { get; init; }
+    public int RehearsalsPassed { get; init; }
+    public int RehearsalsTotal { get; init; }
+    public string Headline { get; init; } = "";
+    public SetupHubNextDto? Next { get; init; }
+    public IReadOnlyList<SetupGateDto> Gates { get; init; } = [];
+}
+
 // -- Pre-flight rehearsals hub (#338) --
 
 /// <summary>One rehearsal as the hub shows it. <see cref="State"/> is not-run, passed, failed or not-applicable.</summary>

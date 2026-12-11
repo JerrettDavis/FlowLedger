@@ -14,6 +14,16 @@ public sealed partial class FlowLedgerApiClient
         });
     }
 
+    /// <summary>The onboarding hub (#338): every step and rehearsal in dependency order with status, blockers and the next action; null when the wizard is not available.</summary>
+    public async Task<SetupHubDto?> GetSetupHubAsync(CancellationToken ct = default)
+    {
+        return await ExecuteAsync("read the onboarding hub", async () =>
+        {
+            var response = await _http.GetAsync("/api/setup/hub", ct);
+            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<SetupHubDto>(JsonOptions, ct) : null;
+        });
+    }
+
     /// <summary>Saves field values for a step. A null value keeps what is stored, an empty string clears it. Secrets are sent once and never read back.</summary>
     public Task<SetupStepDto> SaveSetupStepAsync(string stepId, IReadOnlyDictionary<string, string?> values, CancellationToken ct = default) =>
         SetupCallAsync<SetupStepDto>("save the setup step", HttpMethod.Put, $"/api/setup/steps/{Uri.EscapeDataString(stepId)}", new { values }, ct);

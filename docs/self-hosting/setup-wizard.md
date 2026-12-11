@@ -9,6 +9,12 @@ It is for the **household owner (the operator) only**. There is no new admin rol
 `/api/data` (any other tenant gets 403 before anything runs), the page and its Settings link are hidden from everyone else, and the whole feature can be
 switched off with `Setup__Enabled=false` (the routes then answer 404).
 
+**Not sure what to do next?** Open the **onboarding hub** (`/setup/hub`, linked from the top of `/setup` and from the dashboard prompt). It lists every step and
+each pre-flight rehearsal in dependency order, shows for each one whether it is verified, in progress, failed (needs attention), blocked (and by what) or not
+started, marks the optional ones, and has one button for the next thing to do. It is a view over the same data as the wizard (`GET /api/setup/hub`): it
+decides nothing the wizard does not. The order it recommends: the required steps top to bottom, then the rehearsals (recommended, never required), then Go live.
+Every operator workflow, with its command and document, is in [runbook-index.md](runbook-index.md).
+
 ## Steps
 
 | Step | What it does | Verification (read-only) |
@@ -112,6 +118,16 @@ reversible switch, but the **Tenant roles** step shows whether this API is enfor
 `Closed` and `Disabled` are always accepted: they are the way back. Changing any value on a step returns that step to "in progress" (it is unverified
 again) until you verify it.
 
+## What `/ready` says about the wizard
+
+`GET /ready` (anonymous, plain-text status by default) gains a `setup-wizard` check for callers that send `Accept: application/json`: `incompleteCount` and
+`optionalIncompleteCount` and, when a mode is blocked, `modeBlockerCount` (integers only: the count of **required** steps not yet verified and of optional ones open). Step names stay on the household-only hub. It carries
+no value, key, URL or error message. It is never `Unhealthy`, so an open step never changes the HTTP status. It is `Degraded` (still HTTP 200) only when a mode is
+switched on in the API's environment (`Signup:Mode` `Invite` or `Open`, `Billing:Mode` `Enabled`) without the verified steps the readiness gate above requires
+for it, and only once any wizard step has recorded progress: an installation configured purely through environment variables never touches the wizard, so
+its empty state says nothing. Optional steps never affect the status, and a wizard switched off with `Setup:Enabled=false` reports nothing. The answer is cached for
+`Health:CacheSeconds` like the other readiness checks.
+
 ## Where values live, and what applies when
 
 Persisted state is host-wide (not tenant data): table `setup_steps` (status, last verified, last error, no secrets) and `setup_values` (one row per
@@ -159,6 +175,7 @@ All under `/api/setup`, all household-only, rate limited; mutations are audited 
 | `POST /api/setup/smtp/dns-check` | `{ "dkimSelector": "selector1" }` (optional): SPF, DKIM and DMARC report with copy-paste records |
 | `POST /api/setup/stripe/live-confirmation` | `{ "confirmed": true, "phrase": "USE LIVE KEYS" }` |
 | `POST /api/setup/keys/{purpose}/generate`, `.../confirm-backup` | generate (once) and confirm the backup by key id |
+| `GET /api/setup/hub` | the onboarding hub: every step and rehearsal in order, status, blockers, the next action (`no-store`) |
 | `GET /api/setup/rehearsals` | the four pre-flight rehearsals with their stored results (`no-store`) |
 | `POST /api/setup/rehearsals/escrow/prove` | `{ "kek": "...", "directoryKey": "..." }` (directory key optional): prove the pasted escrow copies; nothing pasted is stored, logged or returned |
 | `POST /api/setup/rehearsals/duplicates/detect`, `.../snapshot` | read-only duplicate-tenant check; verified snapshot and restore drill |
@@ -176,7 +193,7 @@ provider, and no test contains a real key.
 
 * Stripe: *Verify* only reads. Creating products, prices, the webhook and the portal configuration is the separate, dry-run-first "Create in Stripe for me" action above; Stripe Tax registration, account activation and the live-mode switch remain in the Stripe dashboard.
 * The web host does not read wizard values (see above). A future change could let it fetch them over the existing signed API channel.
-* Live provider checks (**Run live check** on Turnstile, SimpleFIN, MX, Quiltt and each social step, `POST /api/setup/steps/{id}/live-check`; plain Verify runs the same check). All read-only, none needs a user login, none puts a credential in a log or a response. Each result is kept as non-secret flags `setup:flag:livecheck:{step}:status|date|detail|checks` and returned on the step view as `liveCheck` (`notrun`, `passed`, `failed`, the date and the per-line checks), which the onboarding hub reads.
+* Live provider checks (**Run live check** on Turnstile, SimpleFIN, MX, Quiltt and each social step, `POST /api/setup/steps/{id}/live-check`; plain Verify runs the same check). All read-only, none needs a user login, none puts a credential in a log or a response. Each result is kept as non-secret flags `setup:flag:livecheck:{step}:status|date|detail|checks` and returned on the step view as `liveCheck` (`notrun`, `passed`, `failed`, the date and the per-line checks).
   * Social sign-in: fetches the provider's public OIDC discovery document (Google, Microsoft, Apple; Facebook and X publish none) and checks the issuer and endpoints, validates the redirect URI shown on the step against the public base URL rules (https outside Development, no localhost or bare IP, Apple needs https on a domain), checks the client id and secret shape, and for Apple generates the ES256 client-secret JWT from team id, key id and private key and reads it back (or parses a supplied one: audience, subject, team, key id, expiry within six months). **Only the provider can prove that the redirect URI is registered and that the secret matches the client id**; the result says so as a note. Try the sign-in button once.
   * SimpleFIN and MX: one read-only call each (10 to 15 second timeout, credentials only in the Authorization header). Quiltt: value shape plus one anonymous request that proves the Quiltt API is reachable; Quiltt has no read-only credential check (the only call that takes the server key mints a session and creates a profile), so the key is proved by connecting an account. Turnstile: asks Cloudflare's siteverify whether the secret is recognised (dummy token); tests use Cloudflare's documented always-pass test secret only.
-* The dashboard shows household owners a short onboarding prompt linking to /setup while required steps remain unverified.
+* The dashboard shows household owners a short onboarding prompt linking to /setup and to the onboarding hub (/setup/hub) while required steps remain unverified.
