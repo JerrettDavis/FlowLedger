@@ -86,6 +86,7 @@ internal static class TenantIsolationManifest
         ["GET /api/setup/steps/{stepId}"] = Global("operator setup wizard (#297): installation-wide, household-only; holds no tenant rows (authorization covered by SetupEndpointTests)"),
         ["PUT /api/setup/steps/{stepId}"] = Global("operator setup wizard (#297): installation-wide, household-only; holds no tenant rows (authorization covered by SetupEndpointTests)"),
         ["POST /api/setup/steps/{stepId}/verify"] = Global("operator setup wizard (#297): installation-wide, household-only; holds no tenant rows (authorization covered by SetupEndpointTests)"),
+        ["POST /api/setup/steps/{stepId}/live-check"] = Global("operator setup wizard live provider check (#338, #308): installation-wide, household-only; read-only calls to SimpleFIN/MX/Turnstile/OIDC discovery with the saved provider values, stores only non-secret dated flags; holds no tenant rows"),
         ["POST /api/setup/stripe/live-confirmation"] = Global("operator setup wizard (#297): installation-wide, household-only; holds no tenant rows (authorization covered by SetupEndpointTests)"),
         ["POST /api/setup/stripe/provision"] = Global("operator setup wizard: installation-wide Stripe catalogue and setup values, household-only; holds no tenant rows"),
         ["POST /api/setup/smtp/test-send"] = Global("operator setup wizard: installation-wide SMTP settings and DNS lookups, household-only; holds no tenant rows"),

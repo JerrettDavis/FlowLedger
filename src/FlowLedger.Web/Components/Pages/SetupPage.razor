@@ -152,6 +152,16 @@ else
                     {
                         <MudText Typo="Typo.caption" Class="d-block mt-2 fl-muted">Last verified @at.ToLocalTime().ToString("g")</MudText>
                     }
+                    @if (step.LiveCheck is { Status: not "notrun" } live)
+                    {
+                        <MudText Typo="Typo.subtitle2" HtmlTag="h3" Class="mt-3">Live check: @(live.Status == "passed" ? "passed" : "failed")@(live.CheckedUtc is { } checkedAt ? " on " + checkedAt.ToLocalTime().ToString("g") : "")</MudText>
+                        <ul class="fl-setup-checks">
+                            @foreach (var c in live.Checks)
+                            {
+                                <li><strong>@(c.Outcome == "pass" ? "Passed" : c.Outcome == "fail" ? "Failed" : "Only the provider can prove")</strong>: @c.Name. @c.Detail</li>
+                            }
+                        </ul>
+                    }
                 </MudPaper>
             }
         </MudItem>
@@ -190,6 +200,10 @@ else
             @if (step.Id != "go-live")
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="@_busy" OnClick="VerifyAsync">Verify</MudButton>
+            }
+            @if (step.LiveCheck is not null)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Secondary" Disabled="@_busy" OnClick="LiveCheckAsync">Run live check</MudButton>
             }
             @if (_busy)
             {
@@ -593,6 +607,22 @@ else
         await RunAsync(async () =>
         {
             var outcome = await ApiClient.VerifySetupStepAsync(step.Id);
+            Apply(outcome.Step);
+            _result = new ResultNote(step.Id, outcome.Ok, outcome.Message);
+            await RefreshGatesAsync();
+        });
+    }
+
+    private async Task LiveCheckAsync()
+    {
+        if (Current is not { } step)
+        {
+            return;
+        }
+
+        await RunAsync(async () =>
+        {
+            var outcome = await ApiClient.LiveCheckSetupStepAsync(step.Id);
             Apply(outcome.Step);
             _result = new ResultNote(step.Id, outcome.Ok, outcome.Message);
             await RefreshGatesAsync();

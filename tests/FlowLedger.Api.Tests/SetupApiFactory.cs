@@ -20,6 +20,8 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
 
     internal FakeTurnstile Turnstile { get; } = new();
 
+    internal FakeLiveProbes Live { get; } = new();
+
     internal CapturingLogs Logs { get; } = new();
 
     internal FakeEscrow Escrow { get; } = new();
@@ -46,6 +48,14 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
             services.RemoveAll<ISmtpProbe>();
             services.RemoveAll<ITurnstileProbe>();
             services.RemoveAll<IDatabaseProbe>();
+            services.RemoveAll<ISimpleFinProbe>();
+            services.RemoveAll<IMxProbe>();
+            services.RemoveAll<IQuilttProbe>();
+            services.RemoveAll<IOidcDiscoveryProbe>();
+            services.AddSingleton<ISimpleFinProbe>(Live);
+            services.AddSingleton<IMxProbe>(Live);
+            services.AddSingleton<IQuilttProbe>(Live);
+            services.AddSingleton<IOidcDiscoveryProbe>(Live);
             services.RemoveAll<IEscrowRehearsal>();
             services.RemoveAll<IDuplicateTenantRehearsal>();
             services.AddSingleton<IEscrowRehearsal>(Escrow);
@@ -67,6 +77,7 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
         Stripe.Reset();
         Smtp.Reset();
         Turnstile.Reset();
+        Live.Reset();
         Escrow.Reset();
         Duplicates.Reset();
         Logs.Clear();
@@ -191,6 +202,51 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
         public Task<bool> SecretAcceptedAsync(string secret, CancellationToken ct) => Task.FromResult(Accepts);
     }
 
+    /// <summary>The live-check probes (#338, #308): each records its calls and can be told to fail. None of them can reach a provider.</summary>
+    internal sealed class FakeLiveProbes : ISimpleFinProbe, IMxProbe, IQuilttProbe, IOidcDiscoveryProbe
+    {
+        public int SimpleFinCalls { get; private set; }
+
+        public int MxCalls { get; private set; }
+
+        public int QuilttCalls { get; private set; }
+
+        public List<string> DiscoveryUrls { get; } = [];
+
+        public string? FailMx { get; set; }
+
+        public void Reset()
+        {
+            SimpleFinCalls = MxCalls = QuilttCalls = 0;
+            DiscoveryUrls.Clear();
+            FailMx = null;
+        }
+
+        public Task ProbeAsync(string accessUrl, CancellationToken ct)
+        {
+            SimpleFinCalls++;
+            return Task.CompletedTask;
+        }
+
+        public Task ProbeAsync(string environment, string clientId, string apiKey, CancellationToken ct)
+        {
+            MxCalls++;
+            return FailMx is null ? Task.CompletedTask : throw new SetupProbeException(FailMx);
+        }
+
+        public Task ProbeAsync(CancellationToken ct)
+        {
+            QuilttCalls++;
+            return Task.CompletedTask;
+        }
+
+        public Task<OidcMetadata> FetchAsync(string discoveryUrl, CancellationToken ct)
+        {
+            DiscoveryUrls.Add(discoveryUrl);
+            return Task.FromResult(new OidcMetadata("https://accounts.google.com", "https://accounts.google.com/o/oauth2/v2/auth", "https://oauth2.googleapis.com/token"));
+        }
+    }
+
     /// <summary>The real host facts, except that the tenant signing key reads as configured.</summary>
     internal sealed class OverlayHost(ISetupHost inner) : ISetupHost
     {
@@ -200,7 +256,13 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
 
         public bool IsDevelopment => inner.IsDevelopment;
 
-        public string? EnvironmentValue(string configKey) => inner.EnvironmentValue(configKey);
+        // A developer machine may carry real provider credentials in user secrets or the environment; those would lock the wizard's provider fields ("set by the
+        // environment") and make the live-check tests depend on the machine, so the provider sections read as unset here.
+        public string? EnvironmentValue(string configKey) =>
+            configKey.StartsWith("Mx:", StringComparison.Ordinal) || configKey.StartsWith("SimpleFin:", StringComparison.Ordinal)
+            || configKey.StartsWith("Quiltt:", StringComparison.Ordinal) || configKey.StartsWith("Auth:External:", StringComparison.Ordinal)
+                ? null
+                : inner.EnvironmentValue(configKey);
 
         public string? ConfigValue(string configKey) => configKey == "Api:TenantSigningKey" ? new string('a', 64) : inner.ConfigValue(configKey);
     }

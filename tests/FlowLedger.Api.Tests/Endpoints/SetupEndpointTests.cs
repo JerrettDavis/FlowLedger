@@ -57,6 +57,7 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     [InlineData("GET", "/api/setup/steps/stripe")]
     [InlineData("PUT", "/api/setup/steps/stripe")]
     [InlineData("POST", "/api/setup/steps/stripe/verify")]
+    [InlineData("POST", "/api/setup/steps/mx/live-check")]
     [InlineData("POST", "/api/setup/stripe/live-confirmation")]
     [InlineData("POST", "/api/setup/keys/directory-key/generate")]
     [InlineData("POST", "/api/setup/keys/directory-key/confirm-backup")]

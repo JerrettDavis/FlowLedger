@@ -109,6 +109,23 @@ internal interface IMxProbe
     Task ProbeAsync(string environment, string clientId, string apiKey, CancellationToken ct);
 }
 
+/// <summary>The fields of an OpenID Connect discovery document the live check reads.</summary>
+internal sealed record OidcMetadata(string Issuer, string? AuthorizationEndpoint, string? TokenEndpoint);
+
+/// <summary>Port: fetch a provider's public OIDC discovery document (one anonymous GET; no credential, no user login). The URL is chosen by the verifier, never by the operator.</summary>
+internal interface IOidcDiscoveryProbe
+{
+    /// <summary>Throws <see cref="SetupProbeException"/> when the document cannot be fetched or is not valid JSON with an issuer.</summary>
+    Task<OidcMetadata> FetchAsync(string discoveryUrl, CancellationToken ct);
+}
+
+/// <summary>Port: can the Quiltt API be reached from this server? One anonymous request; the server key is never sent (Quiltt has no read-only credential check).</summary>
+internal interface IQuilttProbe
+{
+    /// <summary>Throws <see cref="SetupProbeException"/> when Quiltt cannot be reached or answers with a server error.</summary>
+    Task ProbeAsync(CancellationToken ct);
+}
+
 internal sealed record DatabaseRoleInfo(string CurrentUser, bool IsSuperuser, bool BypassesRowLevelSecurity);
 
 /// <summary>Port: what role the ledger connection runs as (read-only catalog query).</summary>

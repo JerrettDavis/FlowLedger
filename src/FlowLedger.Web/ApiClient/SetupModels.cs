@@ -69,6 +69,26 @@ public sealed class SetupStepDto
     public string? Mode { get; init; }
     public bool LiveConfirmed { get; init; }
     public IReadOnlyList<SetupKeyDto> Keys { get; init; } = [];
+
+    /// <summary>The stored live provider check (non-secret, dated); null on steps with no live check.</summary>
+    public SetupLiveCheckDto? LiveCheck { get; init; }
+}
+
+public sealed class SetupCheckDto
+{
+    public string Name { get; init; } = "";
+    /// <summary>"pass", "fail" or "note" (something only the provider can prove).</summary>
+    public string Outcome { get; init; } = "note";
+    public string Detail { get; init; } = "";
+}
+
+public sealed class SetupLiveCheckDto
+{
+    /// <summary>"notrun", "passed" or "failed".</summary>
+    public string Status { get; init; } = "notrun";
+    public DateTimeOffset? CheckedUtc { get; init; }
+    public string? Detail { get; init; }
+    public IReadOnlyList<SetupCheckDto> Checks { get; init; } = [];
 }
 
 public sealed class SetupGateDto
@@ -96,6 +116,7 @@ public sealed class SetupVerifyOutcomeDto
     public SetupStepDto Step { get; init; } = new();
     public bool Ok { get; init; }
     public string Message { get; init; } = "";
+    public IReadOnlyList<SetupCheckDto>? Checks { get; init; }
 }
 
 public sealed class SetupProvisionActionDto

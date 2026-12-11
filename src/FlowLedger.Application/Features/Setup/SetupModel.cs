@@ -123,7 +123,16 @@ internal sealed record SetupStepState(
 
 /// <summary>What a verifier returns. <see cref="Message"/> is shown to the operator: actionable, never a secret.</summary>
 /// <param name="Mode">"test" or "live" when the step talks to a payment processor, else null.</param>
-internal sealed record SetupVerifyResult(bool Ok, string Message, string? Mode = null);
+/// <param name="Checks">The individual checks behind a provider's live check (null for steps that report one line).</param>
+internal sealed record SetupVerifyResult(bool Ok, string Message, string? Mode = null, IReadOnlyList<SetupCheck>? Checks = null);
+
+/// <summary>One line of a live check. <see cref="Outcome"/> is "pass", "fail" or "note" (a note is something only the provider can prove, or a hint). Never carries a secret.</summary>
+internal sealed record SetupCheck(string Name, string Outcome, string Detail)
+{
+    public const string Pass = "pass";
+    public const string Fail = "fail";
+    public const string Note = "note";
+}
 
 /// <summary>Everything a verifier may read. Values include secrets in memory only; verifiers must not echo them.</summary>
 internal sealed record SetupVerifyContext(

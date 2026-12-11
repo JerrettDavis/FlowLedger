@@ -62,6 +62,7 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         // Operator setup wizard (#297). Targets are routes, never values: nothing a request body carries is recorded.
         ["SaveSetupStep"] = "setup.save",
         ["VerifySetupStep"] = "setup.verify",
+        ["LiveCheckSetupStep"] = "setup.live_check",
         ["ConfirmSetupLive"] = "setup.confirm_live",
         ["GenerateSetupKey"] = "setup.generate_key",
         ["ConfirmSetupKeyBackup"] = "setup.confirm_key_backup",
