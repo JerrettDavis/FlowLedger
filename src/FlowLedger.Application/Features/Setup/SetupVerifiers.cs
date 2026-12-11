@@ -401,22 +401,3 @@ internal sealed class PresenceSetupVerifier : ISetupVerifier
         Task.FromResult(new SetupVerifyResult(true, "All required values are set. FlowLedger makes no call to this provider from the wizard; test the connector itself on the Connectors page."));
 }
 
-/// <summary>Social providers: credentials present; Apple needs a secret or the three values that generate one.</summary>
-internal sealed class SocialSetupVerifier : ISetupVerifier
-{
-    public string Id => "social";
-
-    public Task<SetupVerifyResult> VerifyAsync(SetupVerifyContext context, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        if (context.Step.Id == "social-apple"
-            && context.Get("client-secret") is null
-            && (context.Get("team-id") is null || context.Get("key-id") is null || context.Get("private-key") is null))
-        {
-            return Task.FromResult(new SetupVerifyResult(false, "Apple needs either a client secret (JWT), or the team id, key id and private key together."));
-        }
-
-        return Task.FromResult(new SetupVerifyResult(true,
-            "Credentials are set. Register the redirect URI shown above in the provider console, then try the sign-in button; the wizard cannot call the provider for you."));
-    }
-}

@@ -59,6 +59,15 @@ internal static class SetupEndpoints
             .WithSummary("Run the step's read-only check against the effective values")
             .RequireRateLimiting("write");
 
+        group.MapPost("/steps/{stepId}/live-check", async (string stepId, HttpContext http, SetupService setup, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                return Map(await setup.LiveCheckAsync(stepId, ct));
+            })
+            .WithName("LiveCheckSetupStep")
+            .WithSummary("Run a provider step's read-only live check (SimpleFIN, MX, Quiltt, Turnstile, social sign-in) and keep its non-secret, dated result")
+            .RequireRateLimiting("write");
+
         group.MapPost("/stripe/live-confirmation", async (LiveConfirmationRequest request, SetupService setup, CancellationToken ct) =>
                 Map(await setup.SetLiveConfirmationAsync(request.Confirmed, request.Phrase, ct)))
             .WithName("ConfirmSetupLive")

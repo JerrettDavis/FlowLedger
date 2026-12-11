@@ -51,11 +51,11 @@ public sealed class SetupProviderVerifierTests
         new(SetupRegistry.Find(step)!, values.ToDictionary(v => v.Item1, v => v.Item2, StringComparer.Ordinal), new Dictionary<string, string?>(), false, "https://flow.example.test");
 
     [Fact]
-    public void The_registry_routes_simplefin_and_mx_to_real_verifiers_and_quiltt_stays_presence_only()
+    public void The_registry_routes_simplefin_mx_and_quiltt_to_real_verifiers()
     {
         SetupRegistry.Find("simplefin")!.VerifierId.Should().Be(SetupRegistry.SimpleFin);
         SetupRegistry.Find("mx")!.VerifierId.Should().Be(SetupRegistry.Mx);
-        SetupRegistry.Find("quiltt")!.VerifierId.Should().Be("presence");
+        SetupRegistry.Find("quiltt")!.VerifierId.Should().Be(SetupRegistry.Quiltt);
     }
 
     [Fact]

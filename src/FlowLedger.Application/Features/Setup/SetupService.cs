@@ -110,11 +110,25 @@ internal sealed partial class SetupService(
     }
 
     /// <summary>Runs the step's read-only check against the effective values (environment wins over saved) and records the outcome.</summary>
-    public async Task<SetupResult<SetupVerifyOutcome>> VerifyAsync(string stepId, CancellationToken ct)
+    public Task<SetupResult<SetupVerifyOutcome>> VerifyAsync(string stepId, CancellationToken ct) => RunVerifyAsync(stepId, liveOnly: false, ct);
+
+    /// <summary>
+    /// The explicit "live provider check" action (#308, #338) for the steps whose verifier calls (or reasons about) the provider: the same read-only check as
+    /// Verify, with the per-line results returned and a non-secret, dated result kept for the onboarding hub (<see cref="SetupRegistry.LiveCheckFlag"/>).
+    /// Steps with nothing live to check answer 400.
+    /// </summary>
+    public Task<SetupResult<SetupVerifyOutcome>> LiveCheckAsync(string stepId, CancellationToken ct) => RunVerifyAsync(stepId, liveOnly: true, ct);
+
+    private async Task<SetupResult<SetupVerifyOutcome>> RunVerifyAsync(string stepId, bool liveOnly, CancellationToken ct)
     {
         if (SetupRegistry.Find(stepId) is not { } step)
         {
             return SetupResult<SetupVerifyOutcome>.Fail(404, "Unknown setup step");
+        }
+
+        if (liveOnly && !SetupRegistry.SupportsLiveCheck(step))
+        {
+            return SetupResult<SetupVerifyOutcome>.Fail(400, "No live check", "This step has no read-only provider check. Use Verify.");
         }
 
         if (step.VerifierId is null || !_verifiers.TryGetValue(step.VerifierId, out var verifier))
@@ -128,6 +142,7 @@ internal sealed partial class SetupService(
 
         var missing = step.Fields.Where(f => f.Required && string.IsNullOrWhiteSpace(values.GetValueOrDefault(f.Key))).Select(f => f.Label).ToList();
         SetupVerifyResult result;
+        var ran = false;
         if (missing.Count > 0)
         {
             result = new SetupVerifyResult(false, "Fill in the required fields first: " + string.Join(", ", missing) + ".");
@@ -138,6 +153,7 @@ internal sealed partial class SetupService(
             {
                 var context = new SetupVerifyContext(step, values, snapshot.FlagValues(), snapshot.Flag(SetupRegistry.LiveConfirmedFlag), snapshot.PublicBaseUrl(host));
                 result = await verifier.VerifyAsync(context, ct);
+                ran = true;
             }
             catch (OperationCanceledException)
             {
@@ -151,9 +167,16 @@ internal sealed partial class SetupService(
         }
 
         var message = Redact(result.Message, secrets);
+        var checks = result.Checks?.Select(c => new SetupCheck(Redact(c.Name, secrets), c.Outcome, Redact(c.Detail, secrets))).ToList();
         var now = clock.GetUtcNow();
+        if (ran && SetupRegistry.SupportsLiveCheck(step))
+        {
+            // Written before the state: saving values returns a step to "in progress", and the state below is the final word.
+            await RecordLiveCheckAsync(step, result.Ok, message, checks, now, ct);
+        }
+
         await store.SetStateAsync(new SetupStepState(step.Id, result.Ok ? SetupStepStatus.Verified : SetupStepStatus.Failed, result.Ok ? now : null, result.Ok ? null : message, now), ct);
-        return SetupResult<SetupVerifyOutcome>.Success(new SetupVerifyOutcome(BuildStep(step, await LoadAsync(ct)), result.Ok, message));
+        return SetupResult<SetupVerifyOutcome>.Success(new SetupVerifyOutcome(BuildStep(step, await LoadAsync(ct)), result.Ok, message, checks));
     }
 
     /// <summary>Confirms (or withdraws) that live Stripe keys are intended. Needs the typed phrase to confirm.</summary>
@@ -311,54 +334,6 @@ internal sealed partial class SetupService(
         return null;
     }
 
-    private List<SetupGate> BuildGates(Snapshot snapshot)
-    {
-        bool Verified(string id) => snapshot.Status(id) == SetupStepStatus.Verified;
-        string Title(string id) => SetupRegistry.Find(id)!.Title;
-
-        SetupGate Build(string id, string label, params string[] required)
-        {
-            var missing = required.Where(r => !Verified(r)).Select(r => $"verify \"{Title(r)}\"").ToList();
-            return new SetupGate(id, label, missing.Count == 0, missing);
-        }
-
-        var invite = Build("signup-invite", "Sign-up: Invite", GateSteps["signup-invite"]);
-        var open = Build("signup-open", "Sign-up: Open", GateSteps["signup-open"]);
-        var billingMissing = new List<string>();
-        if (!Verified(SetupRegistry.PublicBaseUrl))
-        {
-            billingMissing.Add($"verify \"{Title(SetupRegistry.PublicBaseUrl)}\"");
-        }
-
-        if (!Verified(SetupRegistry.Keys))
-        {
-            billingMissing.Add($"verify \"{Title(SetupRegistry.Keys)}\"");
-        }
-
-        if (!Verified(SetupRegistry.Stripe))
-        {
-            billingMissing.Add($"verify \"{Title(SetupRegistry.Stripe)}\"");
-        }
-
-        billingMissing.AddRange(BillingConfigurationProblems(snapshot));
-        return [invite, open, new SetupGate("billing-enabled", "Billing: Enabled", billingMissing.Count == 0, billingMissing)];
-    }
-
-    /// <summary>Billing configuration errors if Mode were Enabled (the validator that would run at startup).</summary>
-    private List<string> BillingConfigurationProblems(Snapshot snapshot)
-    {
-        var pending = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var field in SetupRegistry.Steps.SelectMany(s => s.Fields).Where(f => f.Apply == SetupApply.Api && f.Key != SetupRegistry.BillingModeKey))
-        {
-            if (host.EnvironmentValue(field.ConfigKey) is null && snapshot.Values.TryGetValue(field.ConfigKey, out var stored) && !string.IsNullOrEmpty(stored.Value))
-            {
-                pending[field.ConfigKey] = stored.Value;
-            }
-        }
-
-        return [.. billing.ProblemsIfEnabled(pending).Select(e => "billing configuration: " + e)];
-    }
-
     private async Task<Snapshot> LoadAsync(CancellationToken ct)
     {
         var states = (await store.LoadStatesAsync(ct)).ToDictionary(s => s.StepId, StringComparer.Ordinal);
@@ -410,7 +385,8 @@ internal sealed partial class SetupService(
             fields, step.Links, step.Displays?.Invoke(new SetupContext(snapshot.PublicBaseUrl(host))) ?? [],
             stripeKey is null ? null : SetupFieldValidator.StripeKeyMode(stripeKey),
             snapshot.Flag(SetupRegistry.LiveConfirmedFlag),
-            keys);
+            keys,
+            SetupRegistry.SupportsLiveCheck(step) ? BuildLiveCheck(step, snapshot) : null);
     }
 
     private SetupFieldView BuildField(SetupField field, Snapshot snapshot)

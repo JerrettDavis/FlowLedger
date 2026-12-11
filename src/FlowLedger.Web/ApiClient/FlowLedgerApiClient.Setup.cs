@@ -31,6 +31,10 @@ public sealed partial class FlowLedgerApiClient
     public Task<SetupVerifyOutcomeDto> VerifySetupStepAsync(string stepId, CancellationToken ct = default) =>
         SetupCallAsync<SetupVerifyOutcomeDto>("verify the setup step", HttpMethod.Post, $"/api/setup/steps/{Uri.EscapeDataString(stepId)}/verify", null, ct);
 
+    /// <summary>Runs a provider step's read-only live check (SimpleFIN, MX, Quiltt, Turnstile, social sign-in) and returns its per-line results.</summary>
+    public Task<SetupVerifyOutcomeDto> LiveCheckSetupStepAsync(string stepId, CancellationToken ct = default) =>
+        SetupCallAsync<SetupVerifyOutcomeDto>("run the live check", HttpMethod.Post, $"/api/setup/steps/{Uri.EscapeDataString(stepId)}/live-check", null, ct);
+
     public Task<SetupStepDto> ConfirmSetupLiveAsync(bool confirmed, string? phrase, CancellationToken ct = default) =>
         SetupCallAsync<SetupStepDto>("confirm live mode", HttpMethod.Post, "/api/setup/stripe/live-confirmation", new { confirmed, phrase }, ct);
 

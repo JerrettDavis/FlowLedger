@@ -50,7 +50,14 @@ internal sealed record SetupStepView(
     IReadOnlyList<SetupDisplay> Displays,
     string? Mode,
     bool LiveConfirmed,
-    IReadOnlyList<SetupKeyView> Keys);
+    IReadOnlyList<SetupKeyView> Keys,
+    SetupLiveCheckView? LiveCheck = null);
+
+/// <summary>
+/// The stored result of a provider's live check (SimpleFIN, MX, Quiltt, Turnstile, social sign-in): non-secret flags with the date. <see cref="Status"/> is
+/// "notrun", "passed" or "failed". Present only on steps that support a live check.
+/// </summary>
+internal sealed record SetupLiveCheckView(string Status, DateTimeOffset? CheckedUtc, string? Detail, IReadOnlyList<SetupCheck> Checks);
 
 /// <summary>Whether one mode may be switched on, and what is missing.</summary>
 internal sealed record SetupGate(string Id, string Label, bool Ready, IReadOnlyList<string> Missing);
@@ -65,7 +72,7 @@ internal sealed record SetupOverview(
     string? PublicBaseUrl,
     IReadOnlyList<SetupGate> Gates);
 
-internal sealed record SetupVerifyOutcome(SetupStepView Step, bool Ok, string Message);
+internal sealed record SetupVerifyOutcome(SetupStepView Step, bool Ok, string Message, IReadOnlyList<SetupCheck>? Checks = null);
 
 /// <summary>The one time a generated key is returned. <see cref="Value"/> is never stored by the wizard and never returned again.</summary>
 internal sealed record SetupGeneratedKey(string Purpose, string EnvironmentName, string Value, string KeyId);

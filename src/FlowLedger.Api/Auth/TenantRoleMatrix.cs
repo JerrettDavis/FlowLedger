@@ -64,7 +64,7 @@ internal static class TenantRoleMatrix
             "SetCategoryRule", "DeleteCategoryRule", "SetMerchantAlias", "DeleteMerchantAlias", "SeedSheetMerchantAliases",
 
             // Setup wizard (also household-only) and local AI models.
-            "SaveSetupStep", "VerifySetupStep", "ConfirmSetupLive", "ProvisionSetupStripe", "SendSetupTestEmail", "CheckSetupEmailDns", "GenerateSetupKey", "ConfirmSetupKeyBackup", "SetSetupMode",
+            "SaveSetupStep", "VerifySetupStep", "LiveCheckSetupStep", "ConfirmSetupLive", "ProvisionSetupStripe", "SendSetupTestEmail", "CheckSetupEmailDns", "GenerateSetupKey", "ConfirmSetupKeyBackup", "SetSetupMode",
             "ProveSetupEscrow", "DetectSetupDuplicateTenant", "SnapshotSetupDuplicateTenant", "RemoveSetupDuplicateTenant",
             "LocalAiDownloadModel", "LocalAiRemoveModel",
 
