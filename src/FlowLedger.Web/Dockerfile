@@ -2,7 +2,7 @@
 # Build context: repo root  (docker build -f src/FlowLedger.Web/Dockerfile .)
 
 # ── Stage 1: restore ─────────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS restore
+FROM mcr.microsoft.com/dotnet/sdk:10.0.405@sha256:aff8e56307cc2389d1b07d60a2d9512402361d445be6e24630e1edf89ae50bcd AS restore
 WORKDIR /src
 # Locked restore everywhere below (the publish stage inherits it): a drifting dependency fails the build (#190).
 ENV RestoreLockedMode=true
@@ -52,12 +52,12 @@ RUN mkdir -p /keys
 # ── Stage 3: runtime ──────────────────────────────────────────────────────────
 # noble-chiseled-extra adds only ICU + tzdata: there is NO shell, curl or wget. Docker healthchecks
 # therefore use scripts/healthprobe (a static Go binary built below and copied in).
-FROM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS healthprobe
+FROM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS healthprobe
 WORKDIR /src
 COPY scripts/healthprobe/main.go .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /healthprobe main.go
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0.15-noble-chiseled-extra@sha256:34effe1dcde0312696c4d45bcb8782f8b3f8dbc7b05510e4c80b3d7ba23252b6 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16-noble-chiseled-extra@sha256:ec3eec864c197dc642d95cb0c5439cf4c8b8b2d12a1de3d93438580f3dace63e AS runtime
 WORKDIR /app
 
 COPY --from=healthprobe /healthprobe /usr/local/bin/healthprobe
