@@ -7,7 +7,7 @@
   <!-- Build-time analyzers (#113); referenced for every project from Directory.Build.props. -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.344" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.354" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -48,7 +48,7 @@
     <PackageVersion Include="AspNet.Security.OAuth.Apple" Version="10.1.0" />
     <PackageVersion Include="AspNet.Security.OAuth.Twitter" Version="10.1.0" />
     <!-- SMTP sender for account email (MIT). -->
-    <PackageVersion Include="MailKit" Version="5.0.0" />
+    <PackageVersion Include="MailKit" Version="5.1.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
   </ItemGroup>
@@ -57,7 +57,7 @@
        MudBlazor
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="MudBlazor" Version="9.14.0" />
+    <PackageVersion Include="MudBlazor" Version="9.15.0" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -76,11 +76,11 @@
   ============================================================ -->
   <!-- Billing (ADR 0024 B2): Stripe adapter behind IBillingProvider (MIT). -->
   <ItemGroup>
-    <PackageVersion Include="Stripe.net" Version="53.2.0" />
+    <PackageVersion Include="Stripe.net" Version="53.2.1" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="Quartz" Version="4.9.2" />
-    <PackageVersion Include="Quartz.AspNetCore" Version="4.9.2" />
+    <PackageVersion Include="Quartz" Version="4.10.0" />
+    <PackageVersion Include="Quartz.AspNetCore" Version="4.10.0" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -95,12 +95,12 @@
        Microsoft Extensions (aligned with .NET 10 SDK)
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Options" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.0" />
-    <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Options" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="11.0.1" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -123,15 +123,15 @@
     <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
     <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
-    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.0.1" />
-    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
+    <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="11.1.0" />
   </ItemGroup>
 
   <!-- ============================================================
        Testing
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="bunit" Version="2.15.2" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.extensibility.core" Version="2.9.3" />
@@ -140,8 +140,8 @@
     <!-- Pinned to 7.x: 8.x moved to a commercial (Xceed) license and changed the API. -->
     <PackageVersion Include="FluentAssertions" Version="7.2.2" />
     <PackageVersion Include="Deque.AxeCore.Playwright" Version="4.14.0" />
-    <PackageVersion Include="Microsoft.Playwright" Version="1.52.0" />
-    <PackageVersion Include="Microsoft.Playwright.Xunit" Version="1.65.2" />
+    <PackageVersion Include="Microsoft.Playwright" Version="1.66.0" />
+    <PackageVersion Include="Microsoft.Playwright.Xunit" Version="1.66.0" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -162,7 +162,7 @@
     <PackageVersion Include="Bogus" Version="35.6.5" />
     <PackageVersion Include="CsCheck" Version="5.0.2" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
-    <PackageVersion Include="WireMock.Net" Version="2.35.0" />
+    <PackageVersion Include="WireMock.Net" Version="2.36.0" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -179,7 +179,7 @@
        Patterns (dogfooding)
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="PatternKit.Core" Version="0.147.40" />
+    <PackageVersion Include="PatternKit.Core" Version="0.147.41" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -197,8 +197,8 @@
          LZ4 out-of-bounds read vulnerability. Aspire.Hosting 13.4.3 pulls 2.5.192
          transitively. 2.5.301 is the patched release on the 2.5.x line (3.1.7 on 3.x).
          Forced via a direct PackageReference in FlowLedger.AppHost.csproj. -->
-    <PackageVersion Include="MessagePack" Version="4.0.0" />
-    <PackageVersion Include="MessagePack.Annotations" Version="4.0.0" />
+    <PackageVersion Include="MessagePack" Version="4.1.1" />
+    <PackageVersion Include="MessagePack.Annotations" Version="4.1.1" />
     <!-- Microsoft.OpenApi pinned to 2.7.5 (>= 2.7.5 clears GHSA-v5pm-xwqc-g5wc).
          DO NOT bump to Microsoft.OpenApi 3.x while on Microsoft.AspNetCore.OpenApi 10.0.x:
          AspNetCore.OpenApi 10.0.10's OpenApiXmlCommentSupport source generator targets the
