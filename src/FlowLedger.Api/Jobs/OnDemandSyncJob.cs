@@ -62,7 +62,7 @@ public sealed partial class OnDemandSyncJob : IJob
     private partial void LogAlreadyRunning();
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "OnDemandSyncJob: webhook-triggered sync failed ({Kind}): {Message}")]
-    private partial void LogSyncFailed(object kind, string message);
+    private partial void LogSyncFailed(ProviderIssueKind kind, string message);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "OnDemandSyncJob: webhook-triggered sync faulted.")]
     private partial void LogSyncFaulted(Exception ex);
