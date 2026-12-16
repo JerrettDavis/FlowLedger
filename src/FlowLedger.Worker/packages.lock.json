@@ -489,7 +489,7 @@
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",
           "Quartz": "[4.10.0, )",
           "Quartz.AspNetCore": "[4.10.0, )",
-          "Stripe.net": "[53.2.0, )"
+          "Stripe.net": "[53.2.1, )"
         }
       },
       "flowledger.integrations.abstractions": {
@@ -793,9 +793,9 @@
       },
       "Stripe.net": {
         "type": "CentralTransitive",
-        "requested": "[53.2.0, )",
-        "resolved": "53.2.0",
-        "contentHash": "dImxiPiWqu6VYIti1iF5X+CUN3UMZIbQJGiZ2XLYeRfM6OskfopAMzG/PTNNd96xh49hYK5yFKFdz4Nu8BPpvg==",
+        "requested": "[53.2.1, )",
+        "resolved": "53.2.1",
+        "contentHash": "TQydW7b05JvO0xTAyCdRNVTnWt681QGc9twdiSdbkmhtwg5KGHmbiOBeNYUsKr9MAddV9z7EpypLrxv/gKkKDw==",
         "dependencies": {
           "Newtonsoft.Json": "13.0.3",
           "System.Configuration.ConfigurationManager": "10.0.0"
