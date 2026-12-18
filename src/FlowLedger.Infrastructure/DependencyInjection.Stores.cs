@@ -35,7 +35,8 @@ public static partial class DependencyInjection
                 sp.GetRequiredService<FlowLedgerDbContext>(),
                 TenancySettings.Legacy(configuration).LegacyTenantId,
                 sp.GetServices<FlowLedger.Application.Features.Users.ITenantFileEraser>(),
-                sp.GetService<FlowLedger.Infrastructure.Sharding.ShardedContexts>())); // null (sharding off): erase on the caller's own context
+                sp.GetService<FlowLedger.Infrastructure.Sharding.ShardedContexts>(), // null (sharding off): erase on the caller's own context
+                sp.GetService<FlowLedger.Infrastructure.HostStores.IRetiredLedgerIds>())); // null (directory off): nothing was re-keyed
         services.AddScoped<FlowLedger.Application.Features.Users.ITenantProviderRevocation, FlowLedger.Infrastructure.Sync.ProviderTenantRevocation>();
 
         // Provider call ledger (append-only; feeds budgets + the usage page).

@@ -57,7 +57,7 @@ TenantProtection__LedgerRekey=true dotnet FlowLedger.Api.dll --tenant-rekey <ten
 * Sharding **on**: the tenant is fenced through the shard directory (waits the shard cache TTL, at least 30 s); api and worker keep serving everyone else.
 * Sharding **off**: stop the api and worker, pass `--offline`, start them after. There is no directory fence in that mode.
 * Exit 3 means the verification failed and the shard transaction rolled back; the tenant is unfenced and unchanged. Exit 1 after the fence: re-run the same command.
-* Afterwards the old id is refused with a 401 (stale sessions sign in again and land on the new id). Raw archive objects stay under the old id folder (see the ADR; erase them by hand if you erase the tenant).
+* Afterwards the old id is refused with a 401 (stale sessions sign in again and land on the new id). Raw archive objects stay under the old id folder (see the ADR); erasing the tenant also clears that folder, as long as the directory still holds `legacy_tenant_id`.
 
 Rollback: the same command with `--rollback`. It needs `legacy_tenant_id` and the old DEK rows, so keep both until you are sure. If the command itself is the problem, the snapshots it
 printed (`prerekey-host-*`, `prerekey-shard-*`, `prerekey-directory-*`) restore the three databases together (same cycle, see [restore.md](restore.md)).

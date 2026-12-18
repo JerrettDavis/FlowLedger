@@ -29,8 +29,7 @@ After `--directory-populate` the ledger still carries the legacy random tenant i
 | Shard map and Stripe customer mapping | Keyed by `tenant_ref`, which never changes: nothing to do. |
 
 Not moved: **raw archive objects** (`raw/{provider}/{tenant:N}/...`). Their storage keys are referenced from other rows and their AAD is read from the key path,
-so they stay readable under the old id. The consequence is an erasure gap: `ITenantFileEraser.EraseTenantAsync(newId)` does not find them. Until a follow-up
-moves or indexes them, erase a re-keyed tenant's archive by hand (the folder is the old id's `N` form, which the directory still holds as `legacy_tenant_id`).
+so they stay readable under the old id. To keep erasure complete (#347), `EfTenantErasure` also erases the tenant's retired id (`legacy_tenant_id` of a `rekeyed` tenant whose derived id is being erased) through `ITenantFileEraser`; the AAD is not re-sealed. Keep `legacy_tenant_id` in the directory for as long as the archive exists.
 
 ## Which id is current (one rule)
 
