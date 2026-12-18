@@ -100,3 +100,15 @@ internal sealed class LedgerIdentityCache(DirectoryDb directory, ILedgerTenantId
         }
     }
 }
+
+/// <summary>Maps a re-keyed tenant's current (derived) ledger id to the legacy id its raw archive folders still use (#347). Empty for any other id.</summary>
+internal sealed class DirectoryRetiredLedgerIds(DirectoryDb directory, ILedgerTenantIdDeriver deriver) : FlowLedger.Infrastructure.HostStores.IRetiredLedgerIds
+{
+    public async Task<IReadOnlyList<Guid>> ForAsync(Guid currentLedgerTenantId, CancellationToken ct = default)
+    {
+        await using var db = directory.Create();
+        var rows = await db.Set<DirectoryTenantRecord>().AsNoTracking()
+            .Where(t => t.LegacyTenantId != null && t.LedgerRekeyState == LedgerIdentity.Rekeyed).ToListAsync(ct);
+        return [.. rows.Where(t => deriver.Derive(t.TenantRef) == currentLedgerTenantId).Select(t => t.LegacyTenantId!.Value)];
+    }
+}

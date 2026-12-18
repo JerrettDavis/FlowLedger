@@ -16,7 +16,8 @@ internal sealed class EfTenantErasure(
     FlowLedgerDbContext db,
     Guid protectedTenantId,
     IEnumerable<ITenantFileEraser> fileErasers,
-    FlowLedger.Infrastructure.Sharding.ShardedContexts? sharded = null) : ITenantErasure
+    FlowLedger.Infrastructure.Sharding.ShardedContexts? sharded = null,
+    IRetiredLedgerIds? retiredIds = null) : ITenantErasure
 {
     // Tables that carry a tenant_id column but are not tenant data to delete here.
     private static readonly HashSet<string> NeverTouch = new(StringComparer.Ordinal) { "__EFMigrationsHistory", "tenants" };
@@ -58,9 +59,19 @@ internal sealed class EfTenantErasure(
         }
 
         var files = 0;
+        // #347: a re-keyed tenant's raw archive objects keep the pre-re-key id folder, so the retired id is erased too.
+        var fileIds = new List<Guid> { tenantId };
+        if (retiredIds is not null)
+        {
+            fileIds.AddRange((await retiredIds.ForAsync(tenantId, ct)).Where(id => id != Guid.Empty && id != protectedTenantId && id != tenantId));
+        }
+
         foreach (var eraser in fileErasers)
         {
-            files += await eraser.EraseTenantAsync(tenantId, ct);
+            foreach (var id in fileIds)
+            {
+                files += await eraser.EraseTenantAsync(id, ct);
+            }
         }
 
         await MarkDeletedAsync(host, tenantId, ct);
@@ -129,4 +140,10 @@ internal sealed class EfTenantErasure(
             "ON CONFLICT (id) DO UPDATE SET status = 'deleted', deleted_at = COALESCE(tenants.deleted_at, now())",
             [new NpgsqlParameter("t", tenantId)], ct);
     }
+}
+
+/// <summary>Ledger ids a tenant used before it was re-keyed (#315), for stores whose objects keep the old id (raw archive folders, #347).</summary>
+internal interface IRetiredLedgerIds
+{
+    Task<IReadOnlyList<Guid>> ForAsync(Guid currentLedgerTenantId, CancellationToken ct = default);
 }

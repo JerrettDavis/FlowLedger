@@ -195,6 +195,7 @@ internal static class TenantDirectoryRegistration
         services.AddSingleton(sp => new LedgerIdentityCache(directory, sp.GetRequiredService<ILedgerTenantIdDeriver>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<FlowLedger.Infrastructure.Encryption.IIndexSaltSource>(sp => sp.GetRequiredService<LedgerIdentityCache>());   // issue #315: blind fingerprint salt follows a re-keyed tenant
         services.AddSingleton<ITenantKeyStore, DirectoryTenantKeyStore>();
+        services.AddSingleton<FlowLedger.Infrastructure.HostStores.IRetiredLedgerIds>(sp => new DirectoryRetiredLedgerIds(directory, sp.GetRequiredService<ILedgerTenantIdDeriver>()));
         services.AddScoped(sp => new DirectoryPopulator(sp.GetRequiredService<FlowLedger.Infrastructure.Persistence.HostDb>(), directory, sp.GetRequiredService<TimeProvider>()));
         services.AddScoped(sp => new TenantRekeyer(
             sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.LedgerShards>(), sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ITenantShardResolver>(), directory,

@@ -201,7 +201,7 @@ internal sealed partial class TenantRekeyer(
                 warnings.Add($"{shardResult.SecretsUnreadable} stored secret(s) could not be opened under the old id before the change (already unreadable); they were left as they were.");
             }
 
-            warnings.Add("Raw archive objects keep their storage keys (filed under the old id) and stay readable; a tenant erasure that names the new id will not find them. See the runbook.");
+            warnings.Add("Raw archive objects keep their storage keys (filed under the old id) and stay readable; tenant erasure also clears the old-id folder while the directory holds legacy_tenant_id (#347).");
             return new RekeyReport(RekeyOutcome.Done, direction, record.TenantRef, shard, shardResult.Rows, shardResult.EncryptedValues, shardResult.SecretsResealed, hostRows, copied,
                 $"{(direction == RekeyDirection.Forward ? "Re-keyed" : "Rolled back")} {shardResult.Rows.Values.Sum()} ledger row(s) in {shardResult.Rows.Count} table(s), {hostRows} host row(s); {shardResult.EncryptedValues} encrypted value(s) and {shardResult.SecretsResealed} secret(s) re-sealed and verified.",
                 resumed, artifact.Path, warnings);
