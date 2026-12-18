@@ -110,8 +110,8 @@ public sealed class RetiredIdErasureTests(IntegrationTestFixture fixture) : IAsy
         await using (var ctx = directory.Create())
         {
             ctx.Set<DirectoryTenantRecord>().AddRange(
-                new DirectoryTenantRecord { TenantRef = rekeyed, LegacyTenantId = rekeyedLegacy, LedgerRekeyState = LedgerIdentity.Rekeyed, CreatedUtc = DateTimeOffset.UtcNow },
-                new DirectoryTenantRecord { TenantRef = pending, LegacyTenantId = Guid.NewGuid(), CreatedUtc = DateTimeOffset.UtcNow });
+                new DirectoryTenantRecord { TenantRef = rekeyed, LegacyTenantId = rekeyedLegacy, LedgerRekeyState = LedgerIdentity.Rekeyed, CreatedUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) },
+                new DirectoryTenantRecord { TenantRef = pending, LegacyTenantId = Guid.NewGuid(), CreatedUtc = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero) });
             await ctx.SaveChangesAsync();
         }
 
