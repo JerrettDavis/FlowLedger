@@ -32,7 +32,7 @@ internal static class SignupEndpoints
             }
 
             return Page(ctx, AccountPages.SignInPage(Model(ctx, af), target, null, null, NoticeText(notice), providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), captcha: LoginSiteKey(signup.Value) is not null);
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: SignInCaptchaKey(signup.Value)), captcha: SignInCaptchaKey(signup.Value) is not null);
         });
 
         g.MapPost("/local/login", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IUserResolver resolver,
@@ -66,20 +66,20 @@ internal static class SignupEndpoints
             }
 
             return Page(ctx, AccountPages.SignInPage(Model(ctx, af), target, email, [error!], null, providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: SignInCaptchaKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: SignInCaptchaKey(signup.Value) is not null);
         })
         // A filter (not a branch in the handler): a bot that fails the CAPTCHA is turned away before the password is looked at, so it can neither guess nor lock an account.
         .AddEndpointFilter(async (inv, next) =>
         {
             var ctx = inv.HttpContext;
             var signup = ctx.RequestServices.GetRequiredService<IOptions<SignupOptions>>().Value;
-            if (!await LoginCaptchaPassedAsync(ctx, signup, ctx.RequestServices.GetRequiredService<ICaptchaVerifier>()))
+            if (!await SignInCaptchaPassedAsync(ctx, signup, ctx.RequestServices.GetRequiredService<ICaptchaVerifier>()))
             {
                 var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
                 return Page(ctx, AccountPages.SignInPage(Model(ctx, ctx.RequestServices.GetRequiredService<IAntiforgery>()), AuthSetup.SafeLocal(form["returnUrl"].ToString()),
                     form["email"].ToString(), [CaptchaFailed], null, ctx.RequestServices.GetRequiredService<EnabledExternalProviders>().Providers,
                     oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, ctx.RequestServices.GetRequiredService<LegalLinks>(),
-                    passkeys: signup.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup) is not null);
+                    passkeys: signup.Mfa.Passkeys, captchaSiteKey: SignInCaptchaKey(signup)), StatusCodes.Status400BadRequest, captcha: SignInCaptchaKey(signup) is not null);
             }
 
             return await next(inv);
@@ -99,7 +99,7 @@ internal static class SignupEndpoints
                 }
 
                 return Page(ctx, AccountPages.SignInPage(Model(ctx, af), target, null, ["This FlowLedger is invitation-only and that account is not on the invite list."], null,
-                    providers.Providers, oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
+                    providers.Providers, oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: SignInCaptchaKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: SignInCaptchaKey(signup.Value) is not null);
             }
 
             if (result.MfaTicket is { } retry && result.Outcome == LoginOutcome.InvalidCredentials)
@@ -111,7 +111,7 @@ internal static class SignupEndpoints
                 ? "Too many failed attempts. Try again in 15 minutes, or reset your password."
                 : "That sign-in expired. Enter your email and password again.";
             return Page(ctx, AccountPages.SignInPage(Model(ctx, af), target, null, [message], null, providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: SignInCaptchaKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: SignInCaptchaKey(signup.Value) is not null);
         });
 
         g.MapGet("/register", (HttpContext ctx, IAntiforgery af, IOptions<SignupOptions> signup, LegalLinks legal, string? returnUrl) =>
@@ -390,11 +390,11 @@ internal static class SignupEndpoints
     private static string? SiteKey(SignupOptions signup) => signup.Captcha.Enabled ? signup.Captcha.SiteKey : null;
 
     /// <summary>The site key when the CAPTCHA is also required on sign-in (<c>Signup:Captcha:OnLogin</c>), else null.</summary>
-    private static string? LoginSiteKey(SignupOptions signup) => signup.Captcha.EnabledOnLogin ? signup.Captcha.SiteKey : null;
+    private static string? SignInCaptchaKey(SignupOptions signup) => signup.Captcha.EnabledOnSignIn ? signup.Captcha.SiteKey : null;
 
     /// <summary>True when no CAPTCHA is required on sign-in, or the posted token verifies (the verifier fails closed).</summary>
-    private static async Task<bool> LoginCaptchaPassedAsync(HttpContext ctx, SignupOptions signup, ICaptchaVerifier captcha) =>
-        LoginSiteKey(signup) is null
+    private static async Task<bool> SignInCaptchaPassedAsync(HttpContext ctx, SignupOptions signup, ICaptchaVerifier captcha) =>
+        SignInCaptchaKey(signup) is null
         || await captcha.VerifyAsync((await ctx.Request.ReadFormAsync(ctx.RequestAborted))[AccountPages.CaptchaField].ToString(), ClientIp(ctx), ctx.RequestAborted);
 
     private static string? ClientIp(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString();

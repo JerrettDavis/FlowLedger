@@ -39,7 +39,7 @@ internal sealed class CaptchaOptions
     /// <summary>Also ask for the CAPTCHA on the sign-in form (default off, so enabling Turnstile for sign-up does not change sign-in). Needs a provider; ignored without one.</summary>
     public bool OnLogin { get; set; }
 
-    public bool EnabledOnLogin => Enabled && OnLogin;
+    public bool EnabledOnSignIn => Enabled && OnLogin;
 
     public IReadOnlyList<string> Validate()
     {
