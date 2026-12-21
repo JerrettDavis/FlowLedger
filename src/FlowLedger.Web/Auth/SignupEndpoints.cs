@@ -79,7 +79,7 @@ internal static class SignupEndpoints
                 return Page(ctx, AccountPages.SignInPage(Model(ctx, ctx.RequestServices.GetRequiredService<IAntiforgery>()), AuthSetup.SafeLocal(form["returnUrl"].ToString()),
                     form["email"].ToString(), [CaptchaFailed], null, ctx.RequestServices.GetRequiredService<EnabledExternalProviders>().Providers,
                     oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, ctx.RequestServices.GetRequiredService<LegalLinks>(),
-                    passkeys: signup.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup)), StatusCodes.Status400BadRequest, captcha: true);
+                    passkeys: signup.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup) is not null);
             }
 
             return await next(inv);
