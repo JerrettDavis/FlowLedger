@@ -36,18 +36,10 @@ internal static class SignupEndpoints
         });
 
         g.MapPost("/local/login", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IUserResolver resolver,
-            IOptions<SignupOptions> signup, EnabledExternalProviders providers, LegalLinks legal, ICaptchaVerifier captcha) =>
+            IOptions<SignupOptions> signup, EnabledExternalProviders providers, LegalLinks legal) =>
         {
             var email = form["email"].ToString();
             var target = AuthSetup.SafeLocal(form["returnUrl"].ToString());
-            // Checked before the password so a bot that fails the CAPTCHA never reaches (or locks) an account.
-            if (!await LoginCaptchaPassedAsync(ctx, signup.Value, captcha))
-            {
-                return Page(ctx, AccountPages.Login(Model(ctx, af), target, email, [CaptchaFailed], null, providers.Providers,
-                    oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)),
-                    StatusCodes.Status400BadRequest, captcha: true);
-            }
-
             var result = await accounts.LoginAsync(email, form["password"].ToString());
 
             string? error = result.Outcome switch
@@ -75,6 +67,22 @@ internal static class SignupEndpoints
 
             return Page(ctx, AccountPages.Login(Model(ctx, af), target, email, [error!], null, providers.Providers,
                 oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
+        })
+        // A filter (not a branch in the handler): a bot that fails the CAPTCHA is turned away before the password is looked at, so it can neither guess nor lock an account.
+        .AddEndpointFilter(async (inv, next) =>
+        {
+            var ctx = inv.HttpContext;
+            var signup = ctx.RequestServices.GetRequiredService<IOptions<SignupOptions>>().Value;
+            if (!await LoginCaptchaPassedAsync(ctx, signup, ctx.RequestServices.GetRequiredService<ICaptchaVerifier>()))
+            {
+                var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
+                return Page(ctx, AccountPages.Login(Model(ctx, ctx.RequestServices.GetRequiredService<IAntiforgery>()), AuthSetup.SafeLocal(form["returnUrl"].ToString()),
+                    form["email"].ToString(), [CaptchaFailed], null, ctx.RequestServices.GetRequiredService<EnabledExternalProviders>().Providers,
+                    oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, ctx.RequestServices.GetRequiredService<LegalLinks>(),
+                    passkeys: signup.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup)), StatusCodes.Status400BadRequest, captcha: true);
+            }
+
+            return await next(inv);
         });
 
         // Step two of a sign-in with a second factor. Always mapped (not behind the Signup:Mfa switches): an enrolled account must be able to finish signing in.
