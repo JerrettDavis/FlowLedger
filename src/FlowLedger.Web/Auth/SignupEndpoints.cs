@@ -31,7 +31,7 @@ internal static class SignupEndpoints
                 return Results.Redirect(target);
             }
 
-            return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, null, NoticeText(notice), providers.Providers,
+            return Page(ctx, AccountPages.SignInPage(Model(ctx, af), target, null, null, NoticeText(notice), providers.Providers,
                 oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), captcha: LoginSiteKey(signup.Value) is not null);
         });
 
@@ -65,7 +65,7 @@ internal static class SignupEndpoints
                 error = "This FlowLedger is invitation-only and that account is not on the invite list.";
             }
 
-            return Page(ctx, AccountPages.Login(Model(ctx, af), target, email, [error!], null, providers.Providers,
+            return Page(ctx, AccountPages.SignInPage(Model(ctx, af), target, email, [error!], null, providers.Providers,
                 oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
         })
         // A filter (not a branch in the handler): a bot that fails the CAPTCHA is turned away before the password is looked at, so it can neither guess nor lock an account.
@@ -76,7 +76,7 @@ internal static class SignupEndpoints
             if (!await LoginCaptchaPassedAsync(ctx, signup, ctx.RequestServices.GetRequiredService<ICaptchaVerifier>()))
             {
                 var form = await ctx.Request.ReadFormAsync(ctx.RequestAborted);
-                return Page(ctx, AccountPages.Login(Model(ctx, ctx.RequestServices.GetRequiredService<IAntiforgery>()), AuthSetup.SafeLocal(form["returnUrl"].ToString()),
+                return Page(ctx, AccountPages.SignInPage(Model(ctx, ctx.RequestServices.GetRequiredService<IAntiforgery>()), AuthSetup.SafeLocal(form["returnUrl"].ToString()),
                     form["email"].ToString(), [CaptchaFailed], null, ctx.RequestServices.GetRequiredService<EnabledExternalProviders>().Providers,
                     oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, ctx.RequestServices.GetRequiredService<LegalLinks>(),
                     passkeys: signup.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup)), StatusCodes.Status400BadRequest, captcha: true);
@@ -98,7 +98,7 @@ internal static class SignupEndpoints
                     return done;
                 }
 
-                return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, ["This FlowLedger is invitation-only and that account is not on the invite list."], null,
+                return Page(ctx, AccountPages.SignInPage(Model(ctx, af), target, null, ["This FlowLedger is invitation-only and that account is not on the invite list."], null,
                     providers.Providers, oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
             }
 
@@ -110,7 +110,7 @@ internal static class SignupEndpoints
             var message = result.Outcome == LoginOutcome.LockedOut
                 ? "Too many failed attempts. Try again in 15 minutes, or reset your password."
                 : "That sign-in expired. Enter your email and password again.";
-            return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, [message], null, providers.Providers,
+            return Page(ctx, AccountPages.SignInPage(Model(ctx, af), target, null, [message], null, providers.Providers,
                 oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
         });
 

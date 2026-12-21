@@ -63,7 +63,7 @@ internal static class AccountPages
     private static string ReturnField(string returnUrl) =>
         $"<input type=\"hidden\" name=\"returnUrl\" value=\"{E(returnUrl)}\">";
 
-    public static string Login(PageModel m, string returnUrl, string? email, IEnumerable<string>? errors, string? notice,
+    public static string SignInPage(PageModel m, string returnUrl, string? email, IEnumerable<string>? errors, string? notice,
         IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen, LegalLinks? legal = null, bool passkeys = false, string? captchaSiteKey = null)
     {
         var q = Uri.EscapeDataString(returnUrl);
