@@ -154,6 +154,8 @@ them to only one host would leave the hosts disagreeing (for example the API req
 the wizard does not do that: it stores them, verifies them, and shows an "environment variables" block to paste into your compose file or secret store.
 Treat the sign-up mode the same way: the gate protects the wizard's own switch; the environment is still authoritative.
 
+**Accepted current behaviour (#312 item 1).** The environment hand-off is the decided design for now, not a gap awaiting a fix: the web host does not read the ledger database, so the wizard does not feed it values. A shared settings store that every host reads would be a product decision (it changes where secrets live and how hosts agree) and is deliberately not built. Until that is revisited, copy the "environment variables" block into each host's environment and restart it.
+
 **Recovery.** If a saved value ever keeps the API from starting: set `Setup__IgnorePersisted=true` (the source is skipped), or override the one value
 in the environment (for billing, `Billing__Mode=Disabled`).
 
