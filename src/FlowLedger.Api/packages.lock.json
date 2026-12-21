@@ -338,7 +338,7 @@
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",
           "Quartz": "[4.10.0, )",
           "Quartz.AspNetCore": "[4.10.0, )",
-          "Stripe.net": "[53.2.1, )"
+          "Stripe.net": "[53.3.0, )"
         }
       },
       "flowledger.integrations.abstractions": {
@@ -361,7 +361,7 @@
           "FluentValidation": "[12.2.0, )",
           "FluentValidation.DependencyInjectionExtensions": "[12.2.0, )",
           "Microsoft.Extensions.Http.Resilience": "[11.1.0, )",
-          "PatternKit.Core": "[0.147.41, )"
+          "PatternKit.Core": "[0.147.43, )"
         }
       },
       "flowledger.integrations.quiltt": {
@@ -402,9 +402,9 @@
           "Microsoft.Extensions.ServiceDiscovery": "[11.1.0, )",
           "OpenTelemetry.Exporter.OpenTelemetryProtocol": "[1.22.0, )",
           "OpenTelemetry.Extensions.Hosting": "[1.22.0, )",
-          "OpenTelemetry.Instrumentation.AspNetCore": "[1.21.0, )",
-          "OpenTelemetry.Instrumentation.Http": "[1.21.0, )",
-          "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
+          "OpenTelemetry.Instrumentation.AspNetCore": "[1.22.0, )",
+          "OpenTelemetry.Instrumentation.Http": "[1.22.0, )",
+          "OpenTelemetry.Instrumentation.Runtime": "[1.22.0, )"
         }
       },
       "flowledger.sharedkernel": {
@@ -573,42 +573,42 @@
       },
       "OpenTelemetry.Instrumentation.AspNetCore": {
         "type": "CentralTransitive",
-        "requested": "[1.21.0, )",
-        "resolved": "1.21.0",
-        "contentHash": "mHX+dOb0uGLGuVJxoKdYTsndz8pNg+Uxe7YqTp6IY3No9tmoLCiUjXf/fI82IrTRnF1PraVzU+VWymzLR1CmFw==",
+        "requested": "[1.22.0, )",
+        "resolved": "1.22.0",
+        "contentHash": "iQNbF/bs5Ra6ty8w+D5IZ6yaSIErt/pNxTbHVBTH9vX1ba7TYCZ5FdHbYtG50XH5DFad3PRQe/VSFiZ3Us0zpg==",
         "dependencies": {
-          "OpenTelemetry.Api.ProviderBuilderExtensions": "[1.21.0, 2.0.0)"
+          "OpenTelemetry.Api.ProviderBuilderExtensions": "[1.22.0, 2.0.0)"
         }
       },
       "OpenTelemetry.Instrumentation.Http": {
         "type": "CentralTransitive",
-        "requested": "[1.21.0, )",
-        "resolved": "1.21.0",
-        "contentHash": "sThY0J9yMUZ4yWX5/JWpRlFN0LedPpA2ZTj35Z2unkxXLcCiXxDmmlL8UkqFDR6I16E+o/bTFC1HPylr/CbJ8A==",
+        "requested": "[1.22.0, )",
+        "resolved": "1.22.0",
+        "contentHash": "FV25aCegveLIbNT7RvOJeq1+CvwmEYTMFJr+OPAw9+6WS+y/LuV6GOTfAqxp4yVDkrKx/VVuLqD4uPV6IwaznQ==",
         "dependencies": {
-          "OpenTelemetry.Api.ProviderBuilderExtensions": "[1.21.0, 2.0.0)"
+          "OpenTelemetry.Api.ProviderBuilderExtensions": "[1.22.0, 2.0.0)"
         }
       },
       "OpenTelemetry.Instrumentation.Runtime": {
         "type": "CentralTransitive",
-        "requested": "[1.21.0, )",
-        "resolved": "1.21.0",
-        "contentHash": "CpkfBbVIHR6Jn8QrGwt7RtOEDyKOHL2rs9HL+5ckzvlsvQiJ5lHD/qvB7NqJuFZIvXnACSYB7AD0ycXITPQFPg==",
+        "requested": "[1.22.0, )",
+        "resolved": "1.22.0",
+        "contentHash": "fHlOPP0ySrwQHKFtFC42j32z3CwkTXxDTpxLAQn6wN/SO+6rivh5SOgsJdqAFFIm1HpDFuI0VSSh/E+veighKA==",
         "dependencies": {
-          "OpenTelemetry.Api": "[1.21.0, 2.0.0)"
+          "OpenTelemetry.Api": "[1.22.0, 2.0.0)"
         }
       },
       "PatternKit.Core": {
         "type": "CentralTransitive",
-        "requested": "[0.147.41, )",
-        "resolved": "0.147.41",
-        "contentHash": "xT6Ag2j+djb2EDzEzEsZA2zRGwquDU7QRgm5+J2FYA046iKDYokLIkqTKovWQxEnApJkuEUxo3gmKeCDSm6iuw=="
+        "requested": "[0.147.43, )",
+        "resolved": "0.147.43",
+        "contentHash": "sBuq1+UZSXmP2Bg3r2lSyse8BH8wHQcZ5oy+t0y6CMJuIo/M0nHcBYkgOkZko5eOfKZWJuZcUm/QHCv73srlyA=="
       },
       "Stripe.net": {
         "type": "CentralTransitive",
-        "requested": "[53.2.1, )",
-        "resolved": "53.2.1",
-        "contentHash": "TQydW7b05JvO0xTAyCdRNVTnWt681QGc9twdiSdbkmhtwg5KGHmbiOBeNYUsKr9MAddV9z7EpypLrxv/gKkKDw==",
+        "requested": "[53.3.0, )",
+        "resolved": "53.3.0",
+        "contentHash": "Od86Nr6Uo9kDRV9KgoF0Hv3vfuO6w1UboFJ3E8aPvK8uacTv77Q3TwsQLirnx+PeR3WojOYYeF1YoVzbzw4kDA==",
         "dependencies": {
           "Newtonsoft.Json": "13.0.3",
           "System.Configuration.ConfigurationManager": "10.0.0"
