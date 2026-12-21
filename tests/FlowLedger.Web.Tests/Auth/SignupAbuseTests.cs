@@ -217,6 +217,54 @@ public sealed class SignupAbuseTests
         fake.Calls.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Login_asks_for_the_captcha_only_when_OnLogin_is_set()
+    {
+        var fake = new FakeCaptchaVerifier();
+        await using var off = await SignupTestHost.StartAsync(TurnstileConfig(), UseFakeCaptcha(fake));
+        var (_, offPage) = await off.Browser().GetAsync("/auth/login");
+        offPage.Should().NotContain("cf-turnstile");
+
+        var on = TurnstileConfig();
+        on["Signup:Captcha:OnLogin"] = "true";
+        await using var host = await SignupTestHost.StartAsync(on, UseFakeCaptcha(fake));
+        var (_, page) = await host.Browser().GetAsync("/auth/login");
+        page.Should().Contain("class=\"cf-turnstile\"").And.Contain("data-sitekey=\"site-key-123\"").And.NotContain("secret-key-456");
+    }
+
+    [Fact]
+    public async Task Login_with_OnLogin_rejects_a_missing_or_forged_token_before_checking_the_password()
+    {
+        var fake = new FakeCaptchaVerifier();
+        var cfg = TurnstileConfig();
+        cfg["Signup:Captcha:OnLogin"] = "true";
+        await using var host = await SignupTestHost.StartAsync(cfg, UseFakeCaptcha(fake));
+        await RegisterAndConfirmAsync(host, "sam@example.com", FakeCaptchaVerifier.GoodToken);
+
+        var creds = new Dictionary<string, string> { ["email"] = "sam@example.com", ["password"] = Password };
+        var (missing, missingBody) = await host.Browser().PostFormAsync("/auth/login", "/auth/local/login", new(creds));
+        var (forged, _) = await host.Browser().PostFormAsync("/auth/login", "/auth/local/login", new(creds) { ["cf-turnstile-response"] = "forged" });
+        missing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        forged.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        missingBody.Should().Contain("verification").And.Contain("cf-turnstile");
+
+        var (ok, _) = await host.Browser().PostFormAsync("/auth/login", "/auth/local/login", new(creds) { ["cf-turnstile-response"] = FakeCaptchaVerifier.GoodToken });
+        ok.StatusCode.Should().Be(HttpStatusCode.Redirect);
+    }
+
+    [Fact]
+    public async Task Login_never_asks_the_verifier_without_OnLogin()
+    {
+        var fake = new FakeCaptchaVerifier();
+        await using var host = await SignupTestHost.StartAsync(TurnstileConfig(), UseFakeCaptcha(fake));
+        await RegisterAndConfirmAsync(host, "sam@example.com", FakeCaptchaVerifier.GoodToken);
+        var calls = fake.Calls.Count;
+
+        var (ok, _) = await host.Browser().PostFormAsync("/auth/login", "/auth/local/login", new() { ["email"] = "sam@example.com", ["password"] = Password });
+        ok.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        fake.Calls.Should().HaveCount(calls);
+    }
+
     [Theory]
     [InlineData("recaptcha", null, null)]
     [InlineData("turnstile", null, "secret")]

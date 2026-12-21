@@ -32,14 +32,22 @@ internal static class SignupEndpoints
             }
 
             return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, null, NoticeText(notice), providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys));
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), captcha: LoginSiteKey(signup.Value) is not null);
         });
 
         g.MapPost("/local/login", async (HttpContext ctx, IFormCollection form, IAntiforgery af, LocalAccountService accounts, IUserResolver resolver,
-            IOptions<SignupOptions> signup, EnabledExternalProviders providers, LegalLinks legal) =>
+            IOptions<SignupOptions> signup, EnabledExternalProviders providers, LegalLinks legal, ICaptchaVerifier captcha) =>
         {
             var email = form["email"].ToString();
             var target = AuthSetup.SafeLocal(form["returnUrl"].ToString());
+            // Checked before the password so a bot that fails the CAPTCHA never reaches (or locks) an account.
+            if (LoginSiteKey(signup.Value) is not null && !await captcha.VerifyAsync(form[AccountPages.CaptchaField].ToString(), ClientIp(ctx), ctx.RequestAborted))
+            {
+                return Page(ctx, AccountPages.Login(Model(ctx, af), target, email, [CaptchaFailed], null, providers.Providers,
+                    oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)),
+                    StatusCodes.Status400BadRequest, captcha: true);
+            }
+
             var result = await accounts.LoginAsync(email, form["password"].ToString());
 
             string? error = result.Outcome switch
@@ -66,7 +74,7 @@ internal static class SignupEndpoints
             }
 
             return Page(ctx, AccountPages.Login(Model(ctx, af), target, email, [error!], null, providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys), StatusCodes.Status400BadRequest);
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
         });
 
         // Step two of a sign-in with a second factor. Always mapped (not behind the Signup:Mfa switches): an enrolled account must be able to finish signing in.
@@ -83,7 +91,7 @@ internal static class SignupEndpoints
                 }
 
                 return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, ["This FlowLedger is invitation-only and that account is not on the invite list."], null,
-                    providers.Providers, oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys), StatusCodes.Status400BadRequest);
+                    providers.Providers, oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
             }
 
             if (result.MfaTicket is { } retry && result.Outcome == LoginOutcome.InvalidCredentials)
@@ -95,7 +103,7 @@ internal static class SignupEndpoints
                 ? "Too many failed attempts. Try again in 15 minutes, or reset your password."
                 : "That sign-in expired. Enter your email and password again.";
             return Page(ctx, AccountPages.Login(Model(ctx, af), target, null, [message], null, providers.Providers,
-                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys), StatusCodes.Status400BadRequest);
+                oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)), StatusCodes.Status400BadRequest, captcha: LoginSiteKey(signup.Value) is not null);
         });
 
         g.MapGet("/register", (HttpContext ctx, IAntiforgery af, IOptions<SignupOptions> signup, LegalLinks legal, string? returnUrl) =>
@@ -372,6 +380,9 @@ internal static class SignupEndpoints
 
     /// <summary>The Turnstile site key when a CAPTCHA is configured, else null (no widget, no verification).</summary>
     private static string? SiteKey(SignupOptions signup) => signup.Captcha.Enabled ? signup.Captcha.SiteKey : null;
+
+    /// <summary>The site key when the CAPTCHA is also required on sign-in (<c>Signup:Captcha:OnLogin</c>), else null.</summary>
+    private static string? LoginSiteKey(SignupOptions signup) => signup.Captcha.EnabledOnLogin ? signup.Captcha.SiteKey : null;
 
     private static string? ClientIp(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString();
 
