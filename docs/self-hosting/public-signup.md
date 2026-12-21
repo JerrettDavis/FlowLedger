@@ -64,6 +64,7 @@ several instances share the work. Default off; with it off nothing above changes
 | `Signup:Throttle:PerIpAddressPerHour` | Default `3`. Emails per (client IP, recipient address) pair per hour, so one client cannot spend the whole address budget. `0` disables. |
 | `Signup:Captcha:Provider` | `none` (default) or `turnstile` (Cloudflare Turnstile). |
 | `Signup:Captcha:SiteKey`, `SecretKey` or `SecretKeyFile` | Turnstile keys, required (and validated at startup) when the provider is `turnstile`. |
+| `Signup:Captcha:OnLogin` | Default `false`. When `true` (and the provider is `turnstile`) the sign-in form also carries the widget and the token is verified before the password is checked. Passkey and second-factor steps are unaffected. |
 
 A throttled request is answered exactly like an accepted one (same page, same status): it only suppresses the email, so the limit cannot be used to
 probe addresses. The windows slide over one hour, are kept in memory per instance and keyed by a hash. Behind a proxy, enable forwarded headers so the

@@ -63,14 +63,15 @@ internal static class AccountPages
     private static string ReturnField(string returnUrl) =>
         $"<input type=\"hidden\" name=\"returnUrl\" value=\"{E(returnUrl)}\">";
 
-    public static string Login(PageModel m, string returnUrl, string? email, IEnumerable<string>? errors, string? notice,
-        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen, LegalLinks? legal = null, bool passkeys = false)
+    public static string SignInPage(PageModel m, string returnUrl, string? email, IEnumerable<string>? errors, string? notice,
+        IReadOnlyList<ExternalProviderInfo> providers, bool showOidc, bool registrationOpen, LegalLinks? legal = null, bool passkeys = false, string? captchaSiteKey = null)
     {
         var q = Uri.EscapeDataString(returnUrl);
         var sb = new StringBuilder(Messages(errors, notice));
         sb.Append("<form method=\"post\" action=\"/auth/local/login\">").Append(Hidden(m)).Append(ReturnField(returnUrl));
         sb.Append("<label for=\"email\">Email</label><input id=\"email\" name=\"email\" type=\"email\" autocomplete=\"username\" required maxlength=\"254\" value=\"").Append(E(email)).Append("\">");
         sb.Append("<label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"current-password\" required maxlength=\"256\">");
+        sb.Append(Captcha(captchaSiteKey));
         sb.Append("<button type=\"submit\">Sign in</button></form>");
         sb.Append("<p class=\"links\"><a href=\"/auth/forgot-password\">Forgot password?</a>");
         if (registrationOpen)
