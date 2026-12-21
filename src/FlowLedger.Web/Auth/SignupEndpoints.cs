@@ -41,7 +41,7 @@ internal static class SignupEndpoints
             var email = form["email"].ToString();
             var target = AuthSetup.SafeLocal(form["returnUrl"].ToString());
             // Checked before the password so a bot that fails the CAPTCHA never reaches (or locks) an account.
-            if (LoginSiteKey(signup.Value) is not null && !await captcha.VerifyAsync(form[AccountPages.CaptchaField].ToString(), ClientIp(ctx), ctx.RequestAborted))
+            if (!await LoginCaptchaPassedAsync(ctx, signup.Value, captcha))
             {
                 return Page(ctx, AccountPages.Login(Model(ctx, af), target, email, [CaptchaFailed], null, providers.Providers,
                     oidc.ShowsOidcOn(ctx.Request.Host.Host), registrationOpen: true, legal, passkeys: signup.Value.Mfa.Passkeys, captchaSiteKey: LoginSiteKey(signup.Value)),
@@ -383,6 +383,11 @@ internal static class SignupEndpoints
 
     /// <summary>The site key when the CAPTCHA is also required on sign-in (<c>Signup:Captcha:OnLogin</c>), else null.</summary>
     private static string? LoginSiteKey(SignupOptions signup) => signup.Captcha.EnabledOnLogin ? signup.Captcha.SiteKey : null;
+
+    /// <summary>True when no CAPTCHA is required on sign-in, or the posted token verifies (the verifier fails closed).</summary>
+    private static async Task<bool> LoginCaptchaPassedAsync(HttpContext ctx, SignupOptions signup, ICaptchaVerifier captcha) =>
+        LoginSiteKey(signup) is null
+        || await captcha.VerifyAsync((await ctx.Request.ReadFormAsync(ctx.RequestAborted))[AccountPages.CaptchaField].ToString(), ClientIp(ctx), ctx.RequestAborted);
 
     private static string? ClientIp(HttpContext ctx) => ctx.Connection.RemoteIpAddress?.ToString();
 
