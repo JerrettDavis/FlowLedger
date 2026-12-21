@@ -7,18 +7,18 @@
   <!-- Build-time analyzers (#113); referenced for every project from Directory.Build.props. -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.354" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.359" />
   </ItemGroup>
 
   <!-- ============================================================
        Aspire
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="Aspire.Hosting" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.1" />
-    <PackageVersion Include="Aspire.Hosting.Redis" Version="17.0.1" />
+    <PackageVersion Include="Aspire.Hosting" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.PostgreSQL" Version="17.0.2" />
+    <PackageVersion Include="Aspire.Hosting.Redis" Version="17.0.2" />
     <PackageVersion Include="Aspire.Npgsql.EntityFrameworkCore.PostgreSQL" Version="13.4.3" />
     <PackageVersion Include="Aspire.StackExchange.Redis" Version="13.4.3" />
   </ItemGroup>
@@ -48,7 +48,7 @@
     <PackageVersion Include="AspNet.Security.OAuth.Apple" Version="10.1.0" />
     <PackageVersion Include="AspNet.Security.OAuth.Twitter" Version="10.1.0" />
     <!-- SMTP sender for account email (MIT). -->
-    <PackageVersion Include="MailKit" Version="5.1.0" />
+    <PackageVersion Include="MailKit" Version="5.1.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
   </ItemGroup>
@@ -57,7 +57,7 @@
        MudBlazor
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="MudBlazor" Version="9.15.0" />
+    <PackageVersion Include="MudBlazor" Version="9.16.0" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -76,7 +76,7 @@
   ============================================================ -->
   <!-- Billing (ADR 0024 B2): Stripe adapter behind IBillingProvider (MIT). -->
   <ItemGroup>
-    <PackageVersion Include="Stripe.net" Version="53.2.1" />
+    <PackageVersion Include="Stripe.net" Version="53.3.0" />
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="Quartz" Version="4.10.0" />
@@ -111,18 +111,18 @@
     <PackageVersion Include="Serilog.AspNetCore" Version="10.0.0" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
     <PackageVersion Include="Serilog.Sinks.OpenTelemetry" Version="4.2.0" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
   </ItemGroup>
 
   <!-- ============================================================
        OpenTelemetry (versions aligned with ServiceDefaults template)
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.21.0" />
-    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.21.0" />
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Http" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Instrumentation.Runtime" Version="1.22.0" />
+    <PackageVersion Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" Version="1.22.0" />
     <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
     <PackageVersion Include="Microsoft.Extensions.ServiceDiscovery" Version="11.1.0" />
   </ItemGroup>
@@ -140,16 +140,16 @@
     <!-- Pinned to 7.x: 8.x moved to a commercial (Xceed) license and changed the API. -->
     <PackageVersion Include="FluentAssertions" Version="7.2.2" />
     <PackageVersion Include="Deque.AxeCore.Playwright" Version="4.14.0" />
-    <PackageVersion Include="Microsoft.Playwright" Version="1.66.0" />
-    <PackageVersion Include="Microsoft.Playwright.Xunit" Version="1.66.0" />
+    <PackageVersion Include="Microsoft.Playwright" Version="1.66.1" />
+    <PackageVersion Include="Microsoft.Playwright.Xunit" Version="1.66.1" />
   </ItemGroup>
 
   <!-- ============================================================
        Testing — BDD
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="TinyBDD" Version="0.19.50" />
-    <PackageVersion Include="TinyBDD.Xunit" Version="0.19.50" />
+    <PackageVersion Include="TinyBDD" Version="0.19.52" />
+    <PackageVersion Include="TinyBDD.Xunit" Version="0.19.52" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -162,7 +162,7 @@
     <PackageVersion Include="Bogus" Version="35.6.5" />
     <PackageVersion Include="CsCheck" Version="5.0.2" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
-    <PackageVersion Include="WireMock.Net" Version="2.36.0" />
+    <PackageVersion Include="WireMock.Net" Version="2.37.0" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -171,15 +171,15 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <!-- llama.cpp in-process (optional generative tie-breaker). Backend/CPU version must match LLamaSharp exactly. -->
-    <PackageVersion Include="LLamaSharp" Version="0.30.0" />
-    <PackageVersion Include="LLamaSharp.Backend.Cpu" Version="0.30.0" />
+    <PackageVersion Include="LLamaSharp" Version="1.1.1" />
+    <PackageVersion Include="LLamaSharp.Backend.Cpu" Version="1.1.1" />
   </ItemGroup>
 
   <!-- ============================================================
        Patterns (dogfooding)
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="PatternKit.Core" Version="0.147.41" />
+    <PackageVersion Include="PatternKit.Core" Version="0.147.43" />
   </ItemGroup>
 
   <!-- ============================================================
