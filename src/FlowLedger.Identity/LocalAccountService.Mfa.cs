@@ -112,6 +112,35 @@ internal sealed partial class LocalAccountService
         return new MfaChangeResult(MfaChangeOutcome.Succeeded, [], await users.GetSecurityStampAsync(user));
     }
 
+    /// <summary>
+    /// Re-authentication gate for destructive account actions (#316 account deletion): the current password, plus a current authenticator or recovery
+    /// code when TOTP is on. Wrong answers count towards the same lockout as sign-in. Changes nothing on success (no stamp rotation).
+    /// <see cref="MfaChangeOutcome.NotAvailable"/> when there is no local account (an external-provider login has no password to confirm).
+    /// </summary>
+    public async Task<MfaChangeResult> ReauthenticateAsync(Guid userId, string? password, string? code)
+    {
+        if (await users.FindByIdAsync(userId.ToString()) is not { } user)
+        {
+            return new MfaChangeResult(MfaChangeOutcome.NotAvailable, [], null);
+        }
+
+        if (await CheckPasswordCountingAsync(user, password) is { } refused)
+        {
+            return refused;
+        }
+
+        if (await users.GetTwoFactorEnabledAsync(user) && !await VerifySecondFactorAsync(user, code))
+        {
+            await users.AccessFailedAsync(user);
+            return new MfaChangeResult(MfaChangeOutcome.InvalidCode, [], null);
+        }
+
+        // Fail closed: if the counter could not be written (concurrent update), the answer is a refusal, not a pass.
+        return (await users.ResetAccessFailedCountAsync(user)).Succeeded
+            ? new MfaChangeResult(MfaChangeOutcome.Succeeded, [], null)
+            : new MfaChangeResult(MfaChangeOutcome.NotAvailable, [], null);
+    }
+
     /// <summary>Null when the password is right; otherwise the refusal (a wrong password counts towards lockout).</summary>
     private async Task<MfaChangeResult?> CheckPasswordCountingAsync(ApplicationUser user, string? password)
     {
