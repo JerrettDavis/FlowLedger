@@ -7,7 +7,7 @@
   <!-- Build-time analyzers (#113); referenced for every project from Directory.Build.props. -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
-    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.359" />
+    <PackageVersion Include="Meziantou.Analyzer" Version="3.0.362" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -48,7 +48,7 @@
     <PackageVersion Include="AspNet.Security.OAuth.Apple" Version="10.1.0" />
     <PackageVersion Include="AspNet.Security.OAuth.Twitter" Version="10.1.0" />
     <!-- SMTP sender for account email (MIT). -->
-    <PackageVersion Include="MailKit" Version="5.1.1" />
+    <PackageVersion Include="MailKit" Version="5.2.0" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.16" />
     <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.16" />
   </ItemGroup>
@@ -57,7 +57,7 @@
        MudBlazor
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="MudBlazor" Version="9.16.0" />
+    <PackageVersion Include="MudBlazor" Version="9.17.0" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -79,8 +79,8 @@
     <PackageVersion Include="Stripe.net" Version="53.3.0" />
   </ItemGroup>
   <ItemGroup>
-    <PackageVersion Include="Quartz" Version="4.10.0" />
-    <PackageVersion Include="Quartz.AspNetCore" Version="4.10.0" />
+    <PackageVersion Include="Quartz" Version="4.10.1" />
+    <PackageVersion Include="Quartz.AspNetCore" Version="4.10.1" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -148,8 +148,8 @@
        Testing — BDD
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="TinyBDD" Version="0.19.52" />
-    <PackageVersion Include="TinyBDD.Xunit" Version="0.19.52" />
+    <PackageVersion Include="TinyBDD" Version="0.19.56" />
+    <PackageVersion Include="TinyBDD.Xunit" Version="0.19.56" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -162,7 +162,7 @@
     <PackageVersion Include="Bogus" Version="35.6.5" />
     <PackageVersion Include="CsCheck" Version="5.0.2" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.1" />
-    <PackageVersion Include="WireMock.Net" Version="2.37.0" />
+    <PackageVersion Include="WireMock.Net" Version="2.38.0" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -171,15 +171,15 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <!-- llama.cpp in-process (optional generative tie-breaker). Backend/CPU version must match LLamaSharp exactly. -->
-    <PackageVersion Include="LLamaSharp" Version="1.1.1" />
-    <PackageVersion Include="LLamaSharp.Backend.Cpu" Version="1.1.1" />
+    <PackageVersion Include="LLamaSharp" Version="1.1.2" />
+    <PackageVersion Include="LLamaSharp.Backend.Cpu" Version="1.1.2" />
   </ItemGroup>
 
   <!-- ============================================================
        Patterns (dogfooding)
   ============================================================ -->
   <ItemGroup>
-    <PackageVersion Include="PatternKit.Core" Version="0.147.43" />
+    <PackageVersion Include="PatternKit.Core" Version="0.147.44" />
   </ItemGroup>
 
   <!-- ============================================================
@@ -197,8 +197,8 @@
          LZ4 out-of-bounds read vulnerability. Aspire.Hosting 13.4.3 pulls 2.5.192
          transitively. 2.5.301 is the patched release on the 2.5.x line (3.1.7 on 3.x).
          Forced via a direct PackageReference in FlowLedger.AppHost.csproj. -->
-    <PackageVersion Include="MessagePack" Version="4.1.1" />
-    <PackageVersion Include="MessagePack.Annotations" Version="4.1.1" />
+    <PackageVersion Include="MessagePack" Version="4.1.2" />
+    <PackageVersion Include="MessagePack.Annotations" Version="4.1.2" />
     <!-- Microsoft.OpenApi pinned to 2.7.5 (>= 2.7.5 clears GHSA-v5pm-xwqc-g5wc).
          DO NOT bump to Microsoft.OpenApi 3.x while on Microsoft.AspNetCore.OpenApi 10.0.x:
          AspNetCore.OpenApi 10.0.10's OpenApiXmlCommentSupport source generator targets the
