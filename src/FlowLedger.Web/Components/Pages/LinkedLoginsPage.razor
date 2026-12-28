@@ -141,6 +141,14 @@ else
                 backups are removed as those backups expire.
             </MudText>
             <div class="d-flex align-center gap-3 flex-wrap">
+                @if (_localUser is not null)
+                {
+                    <MudTextField T="string" Immediate="true" @bind-Value="_reauthPassword" InputType="InputType.Password" Label="Your password" Margin="Margin.Dense" Style="max-width:220px" />
+                    @if (_reauthNeedsCode)
+                    {
+                        <MudTextField T="string" Immediate="true" @bind-Value="_reauthCode" Label="Authenticator or recovery code" Margin="Margin.Dense" Style="max-width:240px" />
+                    }
+                }
                 <MudTextField T="string" Immediate="true" @bind-Value="_confirmDelete" Label="Type DELETE MY DATA" Margin="Margin.Dense" Style="max-width:260px" />
                 <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="DeleteMyData" Disabled="@(_confirmDelete != "DELETE MY DATA" || _deleting)">Delete everything</MudButton>
             </div>
@@ -163,6 +171,10 @@ else
     private Guid _me;
     private string? _confirmDelete;
     private bool _deleting;
+    private Guid? _localUser;
+    private bool _reauthNeedsCode;
+    private string? _reauthPassword;
+    private string? _reauthCode;
     private FlowLedger.Web.ApiClient.FlowLedgerApiClient.DeleteMyDataResult? _deleted;
 
     private async Task RestoreAccount()
@@ -193,6 +205,18 @@ else
         _deleting = true;
         try
         {
+            // #316: deleting the account re-asks for the password (and the second factor when enrolled). A session left open on a shared screen must not be enough.
+            if (_localUser is { } localUser && Services.GetService<FlowLedger.Identity.LocalAccountService>() is { } accounts)
+            {
+                var check = await accounts.ReauthenticateAsync(localUser, _reauthPassword, _reauthCode);
+                if (check.Outcome != FlowLedger.Identity.MfaChangeOutcome.Succeeded)
+                {
+                    _reauthCode = null;
+                    Snackbar.Add(FlowLedger.Web.Auth.SignupEndpoints.MfaMessage(check.Outcome), Severity.Warning);
+                    return;
+                }
+            }
+
             _deleted =await ApiClient.DeleteMyDataAsync(_confirmDelete ?? string.Empty);
             if (_deleted is null)
             {
@@ -207,6 +231,13 @@ else
     {
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         Guid.TryParse(user.FindFirst(FlowLedger.Web.Auth.AuthSetup.UserClaim)?.Value, out _me);
+        if (FlowLedger.Web.Auth.SignupEndpoints.LocalUserId(user) is { } localId
+            && Services.GetService<FlowLedger.Identity.LocalAccountService>() is { } local)
+        {
+            _localUser = localId;
+            _reauthNeedsCode = (await local.GetMfaStatusAsync(localId))?.TotpEnabled == true;
+        }
+
         await Load();
     }
 

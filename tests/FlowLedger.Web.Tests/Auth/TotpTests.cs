@@ -213,6 +213,33 @@ public sealed partial class TotpTests
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
     }
 
+    [Fact]
+    public async Task Reauthentication_for_account_deletion_needs_the_password_and_only_enrolled_accounts_also_a_code()
+    {
+        await using var host = await SignupTestHost.StartAsync(OnConfig());
+        var browser = host.Browser();
+        await RegisterAndConfirmAsync(host, browser);
+        await using var scope = host.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<ApplicationUser>>();
+        var userId = (await users.FindByEmailAsync(Email))!.Id;
+        var accounts = scope.ServiceProvider.GetRequiredService<LocalAccountService>();
+
+        (await accounts.ReauthenticateAsync(userId, "wrong-wrong-wrong", null)).Outcome.Should().Be(MfaChangeOutcome.InvalidPassword);
+        (await accounts.ReauthenticateAsync(userId, null, null)).Outcome.Should().Be(MfaChangeOutcome.InvalidPassword);
+        (await accounts.ReauthenticateAsync(userId, Password, null)).Outcome.Should().Be(MfaChangeOutcome.Succeeded, "no second factor is enrolled");
+        (await accounts.ReauthenticateAsync(Guid.NewGuid(), Password, null)).Outcome.Should().Be(MfaChangeOutcome.NotAvailable, "no local account, nothing to confirm");
+
+        var (_, enrol) = await browser.GetAsync("/auth/security/totp");
+        var key = KeyFrom(enrol);
+        await browser.PostFormAsync("/auth/security/totp", "/auth/security/totp/enable", new() { ["password"] = Password, ["code"] = CodeFor(key) });
+
+        await using var fresh = host.Services.CreateAsyncScope(); // the first scope still tracks the pre-enrolment user row
+        accounts = fresh.ServiceProvider.GetRequiredService<LocalAccountService>();
+        (await accounts.ReauthenticateAsync(userId, Password, null)).Outcome.Should().Be(MfaChangeOutcome.InvalidCode, "an enrolled account must also give a code");
+        (await accounts.ReauthenticateAsync(userId, Password, "000000")).Outcome.Should().Be(MfaChangeOutcome.InvalidCode);
+        (await accounts.ReauthenticateAsync(userId, Password, CodeFor(key))).Outcome.Should().Be(MfaChangeOutcome.Succeeded);
+    }
+
     private static async Task<(TestBrowser Browser, IReadOnlyList<string> Recovery, string Key)> EnrolSignedInAsync(SignupTestHost host)
     {
         var browser = host.Browser();
