@@ -1,6 +1,9 @@
+using System.Globalization;
+using System.Reflection;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Http.Resilience;
@@ -19,6 +22,7 @@ public static class Extensions
     private const string HealthEndpointPath = "/health";
     private const string AlivenessEndpointPath = "/alive";
     private const string ReadinessEndpointPath = "/ready";
+    private const string VersionEndpointPath = "/health/version";
 
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
@@ -210,6 +214,52 @@ public static class Extensions
         })
         .AllowAnonymous();
 
+        // Build identity for "which commit is deployed?" checks. Anonymous and deliberately minimal: three non-sensitive strings.
+        app.MapGet(VersionEndpointPath, (IConfiguration configuration) =>
+           {
+               var build = BuildVersion.Resolve(configuration);
+               return Results.Json(new Dictionary<string, string> { ["sha"] = build.Sha, ["builtAt"] = build.BuiltAt, ["version"] = build.Version });
+           })
+           .AllowAnonymous();
+
         return app;
+    }
+
+    /// <summary>
+    /// Body of <c>GET /health/version</c>. <c>sha</c> and <c>version</c> come from <c>FLOWLEDGER_COMMIT</c> / <c>FLOWLEDGER_VERSION</c>
+    /// (set from the Docker build args), falling back to the assembly's informational version and then "unknown".
+    /// <c>builtAt</c> is the UTC write time of the host assembly.
+    /// </summary>
+    internal sealed record BuildVersion(string Sha, string BuiltAt, string Version)
+    {
+        internal static BuildVersion Resolve(IConfiguration configuration)
+        {
+            var informational = typeof(BuildVersion).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            var plus = informational?.IndexOf('+') ?? -1;
+            var assemblyVersion = plus >= 0 ? informational![..plus] : informational;
+            var assemblyCommit = plus >= 0 ? informational![(plus + 1)..] : null;
+
+            string builtAt = "unknown";
+            try
+            {
+                var location = (Assembly.GetEntryAssembly() ?? typeof(BuildVersion).Assembly).Location;
+                if (!string.IsNullOrEmpty(location))
+                {
+                    builtAt = File.GetLastWriteTimeUtc(location).ToString("o", CultureInfo.InvariantCulture);
+                }
+            }
+            catch (IOException)
+            {
+            }
+
+            return new BuildVersion(
+                Pick(configuration["FLOWLEDGER_COMMIT"], assemblyCommit),
+                builtAt,
+                Pick(configuration["FLOWLEDGER_VERSION"], assemblyVersion));
+        }
+
+        private static string Pick(string? primary, string? fallback)
+            => !string.IsNullOrWhiteSpace(primary) ? primary.Trim() : !string.IsNullOrWhiteSpace(fallback) ? fallback.Trim() : "unknown";
     }
 }
