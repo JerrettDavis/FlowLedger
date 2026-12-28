@@ -340,6 +340,35 @@ public static class AuthSetup
             })
             .RequireAuthorization();
 
+        // #316: a login with no local password (OIDC or social) confirms a destructive account action by signing in again at its provider with
+        // prompt=login, which forces a fresh authentication there. The new session starts "now", which is what SessionClaims.IsFreshSignIn checks.
+        app.MapGet("/auth/reauth", async (HttpContext ctx, string? returnUrl) =>
+            {
+                var site = ctx.Request.Headers["Sec-Fetch-Site"].ToString();
+                if (site.Length > 0 && site is not ("same-origin" or "none"))
+                {
+                    return Results.StatusCode(StatusCodes.Status400BadRequest);
+                }
+
+                var target = string.IsNullOrEmpty(returnUrl) ? "/account/logins" : SafeLocal(returnUrl);
+                var source = ctx.User.FindFirst(SessionClaims.LoginSourceClaim)?.Value;
+                await ctx.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+                var props = new AuthenticationProperties { RedirectUri = target };
+                props.SetParameter(OpenIdConnectParameterNames.Prompt, "login");
+                if (SessionClaims.IsOidcSession(ctx.User, oidc))
+                {
+                    return Results.Challenge(props, [OpenIdConnectDefaults.AuthenticationScheme]);
+                }
+
+                if (source is not null && SignupSetup.FindProvider(ctx.RequestServices, source) is { } provider)
+                {
+                    return Results.Challenge(props, [provider.Scheme]);
+                }
+
+                return Results.Redirect($"{LoginPath}?returnUrl={Uri.EscapeDataString(target)}");
+            })
+            .RequireAuthorization();
+
         app.MapGet("/auth/failed", () => Results.Text(
                 "Sign-in failed. Try again at /auth/login. If it keeps failing, check the identity provider configuration.",
                 statusCode: StatusCodes.Status401Unauthorized))

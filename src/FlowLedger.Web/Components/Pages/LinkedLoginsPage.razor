@@ -179,6 +179,7 @@ else
 
     private async Task RestoreAccount()
     {
+        ClearReauthInputs();
         try
         {
             if (await ApiClient.CancelAccountDeletionAsync())
@@ -206,36 +207,63 @@ else
         try
         {
             // #316: deleting the account re-asks for the password (and the second factor when enrolled). A session left open on a shared screen must not be enough.
-            if (_localUser is { } localUser && Services.GetService<FlowLedger.Identity.LocalAccountService>() is { } accounts)
+            // Everything fails closed: no identity store, or a session that is neither local nor freshly signed in, means no deletion.
+            var user = (await AuthState.GetAuthenticationStateAsync()).User;
+            if (_localUser is { } localUser)
             {
+                // A fresh DI scope per attempt: the circuit-scoped UserManager would answer from entities it loaded earlier (stale lockout / MFA state).
+                await using var scope = Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+                if (scope.ServiceProvider.GetService<FlowLedger.Identity.LocalAccountService>() is not { } accounts)
+                {
+                    Snackbar.Add("Password confirmation is not available, so the account was not deleted.", Severity.Warning);
+                    return;
+                }
+
                 var check = await accounts.ReauthenticateAsync(localUser, _reauthPassword, _reauthCode);
                 if (check.Outcome != FlowLedger.Identity.MfaChangeOutcome.Succeeded)
                 {
-                    _reauthCode = null;
                     Snackbar.Add(FlowLedger.Web.Auth.SignupEndpoints.MfaMessage(check.Outcome), Severity.Warning);
                     return;
                 }
             }
+            else if (user.FindFirst(FlowLedger.Web.Auth.AuthSetup.UserClaim) is not null
+                && !FlowLedger.Web.Auth.SessionClaims.IsFreshSignIn(user, (Services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow()))
+            {
+                Snackbar.Add("Sign in again to confirm it is you, then retry.", Severity.Warning);
+                Nav.NavigateTo("/auth/reauth?returnUrl=/account/logins", forceLoad: true);
+                return;
+            }
 
-            _deleted =await ApiClient.DeleteMyDataAsync(_confirmDelete ?? string.Empty);
+            _deleted = await ApiClient.DeleteMyDataAsync(_confirmDelete ?? string.Empty);
             if (_deleted is null)
             {
                 Snackbar.Add("The data was not deleted. The household account cannot be deleted from here.", Severity.Warning);
             }
         }
         catch (Exception ex) { Snackbar.AddFailure(ex); }
-        finally { _deleting = false; }
+        finally
+        {
+            _deleting = false;
+            ClearReauthInputs();
+        }
+    }
+
+    private void ClearReauthInputs()
+    {
+        _reauthPassword = null;
+        _reauthCode = null;
     }
 
     protected override async Task OnInitializedAsync()
     {
         var user = (await AuthState.GetAuthenticationStateAsync()).User;
         Guid.TryParse(user.FindFirst(FlowLedger.Web.Auth.AuthSetup.UserClaim)?.Value, out _me);
-        if (FlowLedger.Web.Auth.SignupEndpoints.LocalUserId(user) is { } localId
-            && Services.GetService<FlowLedger.Identity.LocalAccountService>() is { } local)
+        if (FlowLedger.Web.Auth.SignupEndpoints.LocalUserId(user) is { } localId)
         {
             _localUser = localId;
-            _reauthNeedsCode = (await local.GetMfaStatusAsync(localId))?.TotpEnabled == true;
+            await using var scope = Services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+            _reauthNeedsCode = scope.ServiceProvider.GetService<FlowLedger.Identity.LocalAccountService>() is { } local
+                && (await local.GetMfaStatusAsync(localId))?.TotpEnabled == true;
         }
 
         await Load();

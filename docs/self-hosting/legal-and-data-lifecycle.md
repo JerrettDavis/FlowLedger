@@ -64,8 +64,9 @@ Set `AccountLifecycle:SelfDelete:Enabled=true` (needs `TenantProtection:Director
 hard erase of `POST /api/account/delete-my-data` with a soft delete. With the flag off nothing below exists and the old immediate erase is unchanged.
 
 1. **Request.** The signed-in user types `DELETE MY DATA`. A local-password login must also re-enter its password on the Linked logins page (and a current authenticator or
-recovery code when TOTP is on); wrong answers count towards the sign-in lockout. The check runs in the Web app, where the identity store lives. Logins that come from an
-external OIDC provider have no password here and are not re-prompted yet (#316 follow-up). FlowLedger cancels the Stripe subscription(s) immediately (a processor failure aborts the request
+recovery code when TOTP is on); wrong answers count towards the sign-in lockout. The check runs in the Web app, where the identity store lives, against fresh lockout/MFA state. Logins that come from an
+external OIDC or social provider have no password here: they must have signed in within the last 5 minutes, otherwise the page sends them through `/auth/reauth`,
+which signs in again at the provider with `prompt=login` (providers that ignore that parameter may re-sign in silently). The check is in the Web app, not the API route. FlowLedger cancels the Stripe subscription(s) immediately (a processor failure aborts the request
    before anything changes, so it can be repeated), revokes bank-provider consent (best effort) and marks the tenant `pending_deletion` with a purge date
    `AccountLifecycle:SelfDelete:GraceDays` (default 30) ahead. The household tenant is refused. The response carries `purgeAfterUtc` and `exportUrl`.
 2. **Grace period (read-only).** Every `/api` request for the tenant answers `423 Locked`, except `/api/account/*`: `GET /api/account/export` (the final export,

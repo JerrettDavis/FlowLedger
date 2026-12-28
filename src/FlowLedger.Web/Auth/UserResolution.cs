@@ -66,6 +66,17 @@ internal static class SessionClaims
     public const string Oidc = "oidc";
     public const string Local = "local";
 
+    /// <summary>How recent a sign-in must be to count as a confirmation for destructive account actions by a login that has no local password (#316).</summary>
+    public static readonly TimeSpan FreshSignInWindow = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// True when the session began (the <see cref="AuthSetup.SessionStartClaim"/>, stamped at sign-in and never renewed) within <see cref="FreshSignInWindow"/>.
+    /// A missing or unparsable claim is NOT fresh: this fails closed.
+    /// </summary>
+    public static bool IsFreshSignIn(ClaimsPrincipal? principal, DateTimeOffset now) =>
+        long.TryParse(principal?.FindFirst(AuthSetup.SessionStartClaim)?.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+        && now - DateTimeOffset.FromUnixTimeSeconds(seconds) is var age && age >= TimeSpan.Zero - TimeSpan.FromMinutes(1) && age <= FreshSignInWindow;
+
     public static void Add(ClaimsIdentity identity, ResolvedLogin user, string source, DateTimeOffset now)
     {
         identity.AddClaim(new Claim(AuthSetup.TenantClaim, user.TenantId.ToString()));

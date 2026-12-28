@@ -135,8 +135,10 @@ internal sealed partial class LocalAccountService
             return new MfaChangeResult(MfaChangeOutcome.InvalidCode, [], null);
         }
 
-        await users.ResetAccessFailedCountAsync(user);
-        return new MfaChangeResult(MfaChangeOutcome.Succeeded, [], null);
+        // Fail closed: if the counter could not be written (concurrent update), the answer is a refusal, not a pass.
+        return (await users.ResetAccessFailedCountAsync(user)).Succeeded
+            ? new MfaChangeResult(MfaChangeOutcome.Succeeded, [], null)
+            : new MfaChangeResult(MfaChangeOutcome.NotAvailable, [], null);
     }
 
     /// <summary>Null when the password is right; otherwise the refusal (a wrong password counts towards lockout).</summary>
