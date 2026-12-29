@@ -4,9 +4,9 @@
     "net10.0": {
       "Meziantou.Analyzer": {
         "type": "Direct",
-        "requested": "[3.0.359, )",
-        "resolved": "3.0.359",
-        "contentHash": "CBaezvN539ze4Sdr357ulqInzj5KpEWLNNDy+OGwLFPD64MWzG0cxylnuHteoTyFZd/97d8o8NB7qsxIfJL6TA=="
+        "requested": "[3.0.362, )",
+        "resolved": "3.0.362",
+        "contentHash": "/HeB5mHXr5oL0TjU/96jCDMh7KDNrmxJQbSSeActdpv+4wK6NfB+HPwEXPAr5fG44V/3BYm3VdjTJXYPwvyORQ=="
       },
       "Microsoft.CodeAnalysis.BannedApiAnalyzers": {
         "type": "Direct",
@@ -16,9 +16,9 @@
       },
       "Quartz": {
         "type": "Direct",
-        "requested": "[4.10.0, )",
-        "resolved": "4.10.0",
-        "contentHash": "mKpAkGzaC4s5GpzWb4l4byCcM6EL5HATPtiywtkOqXe/s2dpXzeDsXUIcp/ooufIefPeCvHS2q1fpxVNK4n/9w==",
+        "requested": "[4.10.1, )",
+        "resolved": "4.10.1",
+        "contentHash": "Je1hwlZESpr6Vw/lnNY9jiwqhkoyAgMxufj3q/pCS9bXMlCD6jZjJG0YmEGMvUngu4m5cHziJufYNgteCXG2yg==",
         "dependencies": {
           "Microsoft.Extensions.Configuration.Binder": "10.0.0",
           "Microsoft.Extensions.DependencyInjection": "10.0.0",
@@ -30,11 +30,11 @@
       },
       "Quartz.AspNetCore": {
         "type": "Direct",
-        "requested": "[4.10.0, )",
-        "resolved": "4.10.0",
-        "contentHash": "QqsPrbGMYlLC8YtXKWBMF26MUTkODdn04XPmlr1dZ6oQPN+d84MNhGwGfAV6HKH3boTNe3hizuTX2Jgp927ipw==",
+        "requested": "[4.10.1, )",
+        "resolved": "4.10.1",
+        "contentHash": "o8axtonxts1EqDPnYGUqsrQwcljRztY3n1oKd91S+KhGFh0Rcz3H2E8Vf+dv+fb9hl98BeeYxWLVKWMmKsx8ig==",
         "dependencies": {
-          "Quartz": "4.10.0"
+          "Quartz": "4.10.1"
         }
       },
       "CommunityToolkit.HighPerformance": {
@@ -334,8 +334,8 @@
       },
       "MimeKit.Core": {
         "type": "Transitive",
-        "resolved": "5.1.1",
-        "contentHash": "qxMi1kECCCG07Z/Yogvc1TXRNTJvpDhV2j4blHmpm4Ddjsacj6iKqb6WopMBf14zOCpCjPWDi0GciAp8MCj9tw=="
+        "resolved": "5.2.0",
+        "contentHash": "70fuALKkNl9z/fpuRfIv7EkCsE27c649E0crdYlRiTBQiI5r/m55gDgoXMzi8XRO88s5D+6LOVsXoPkeODWvaQ=="
       },
       "Newtonsoft.Json": {
         "type": "Transitive",
@@ -485,15 +485,15 @@
           "FlowLedger.Integrations.SimpleFin": "[1.0.0, )",
           "FlowLedger.Integrations.Simulated": "[1.0.0, )",
           "FlowLedger.SharedKernel": "[1.0.0, )",
-          "LLamaSharp": "[1.1.1, )",
-          "LLamaSharp.Backend.Cpu": "[1.1.1, )",
-          "MailKit": "[5.1.1, )",
+          "LLamaSharp": "[1.1.2, )",
+          "LLamaSharp.Backend.Cpu": "[1.1.2, )",
+          "MailKit": "[5.2.0, )",
           "Microsoft.EntityFrameworkCore": "[10.0.16, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.16, )",
           "Microsoft.ML.OnnxRuntime": "[1.32.0, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",
-          "Quartz": "[4.10.0, )",
-          "Quartz.AspNetCore": "[4.10.0, )",
+          "Quartz": "[4.10.1, )",
+          "Quartz.AspNetCore": "[4.10.1, )",
           "Stripe.net": "[53.3.0, )"
         }
       },
@@ -517,7 +517,7 @@
           "FluentValidation": "[12.2.0, )",
           "FluentValidation.DependencyInjectionExtensions": "[12.2.0, )",
           "Microsoft.Extensions.Http.Resilience": "[11.1.0, )",
-          "PatternKit.Core": "[0.147.43, )"
+          "PatternKit.Core": "[0.147.44, )"
         }
       },
       "flowledger.integrations.quiltt": {
@@ -590,9 +590,9 @@
       },
       "LLamaSharp": {
         "type": "CentralTransitive",
-        "requested": "[1.1.1, )",
-        "resolved": "1.1.1",
-        "contentHash": "cLqNpFg889OGLDLn5fxW5ECR7z/JGK4veNhiJMbB27ZcrjScaGDzZBSR7W2qd64bAJHZ9JpPrQtSojukGsBHTg==",
+        "requested": "[1.1.2, )",
+        "resolved": "1.1.2",
+        "contentHash": "DUT3fxTXdXrDuoJymleW7EVKujU92P2/eXq/KLe6rP4uyKEl1Yji5ZE6CuSghaXzrcrCXG5NsXxF44OiBTZfww==",
         "dependencies": {
           "CommunityToolkit.HighPerformance": "8.4.2",
           "Microsoft.Bcl.AsyncInterfaces": "11.0.1",
@@ -606,17 +606,17 @@
       },
       "LLamaSharp.Backend.Cpu": {
         "type": "CentralTransitive",
-        "requested": "[1.1.1, )",
-        "resolved": "1.1.1",
-        "contentHash": "CqXBrq4/JQbd7NJVnuD6hKPxL7TnRfg4LD8RDpCvHiDTegYTi1jcoyGGg7xOTLNEYEHF9CPjlRBhP2qjjcVDhg=="
+        "requested": "[1.1.2, )",
+        "resolved": "1.1.2",
+        "contentHash": "NdUbD6GrrzRYJLaaIg038kDsClILJmJK1vhJMK1kxsa0efeWWSNYmgnYnL62yv17yfh555VhpA5mMidubJlrBg=="
       },
       "MailKit": {
         "type": "CentralTransitive",
-        "requested": "[5.1.1, )",
-        "resolved": "5.1.1",
-        "contentHash": "vcOmgTo5AFVOWpUt356YU+eUcg7s+3xecSgMDegLJaXeQ8L68QWxQFAS+kPNvDZddMjoGhWuWSPxlGDCDLsNrg==",
+        "requested": "[5.2.0, )",
+        "resolved": "5.2.0",
+        "contentHash": "Ppqoq2BKkwwDDQJgsNmNRmr+qkDH6WSG8T3HrjX+qhkIzbohpHak0idVT/aF1L8VFhnMHOGIMAfxh9/2acxteg==",
         "dependencies": {
-          "MimeKit.Core": "5.1.1"
+          "MimeKit.Core": "5.2.0"
         }
       },
       "Microsoft.EntityFrameworkCore": {
@@ -793,9 +793,9 @@
       },
       "PatternKit.Core": {
         "type": "CentralTransitive",
-        "requested": "[0.147.43, )",
-        "resolved": "0.147.43",
-        "contentHash": "sBuq1+UZSXmP2Bg3r2lSyse8BH8wHQcZ5oy+t0y6CMJuIo/M0nHcBYkgOkZko5eOfKZWJuZcUm/QHCv73srlyA=="
+        "requested": "[0.147.44, )",
+        "resolved": "0.147.44",
+        "contentHash": "l7cIVvVlSgQNA4tu30PPiOM5naBatM1KwMuguK3QJUKxZ9culFQF20Rk8mh8ULYnp8Tss0Ms4d6S//duuulTSg=="
       },
       "Stripe.net": {
         "type": "CentralTransitive",
