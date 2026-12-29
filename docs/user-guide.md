@@ -26,18 +26,18 @@ Debt, Investments, Reports, Ask, Bill Sheet, Data & Backups, Linked logins).
 The Dashboard is your home screen. It shows a high-level summary of your financial
 position and a forward-looking Balance Projection chart.
 
-![Dashboard with forecast chart and overdraft warning](assets/screenshots/dashboard.png)
-*The Dashboard summary cards show Total Balance, Net Worth, Forecast Low, and Overdraft Risk.
+![Dashboard with a balance projection and no forecast overdraft](assets/screenshots/dashboard.png)
+*The Dashboard summary cards show Cash, Net Worth, Forecast Low, and Overdraft Risk.
 The Balance Projection chart plots the running balance 30–90 days forward, highlighting
 low-water marks where the balance dips below a safe threshold.*
 
 ### What you will see
 
-- **Total Balance** — the sum of all non-mortgage, non-investment asset accounts.
+- **Cash** — the combined balance of checking and savings accounts.
 - **Net Worth** — total assets minus total liabilities.
-- **Forecast Low** — the minimum projected checking balance in the forecast window.
+- **Forecast Low** — the minimum projected cash balance in the forecast window.
 - **Overdraft Risk** — a flag that turns red when the forecast low dips below zero.
-- **Balance Projection chart** — a time-series line chart of your projected checking
+- **Balance Projection chart** — a time-series line chart of your projected cash
   balance driven by Recurring Flows. The chart is deterministic: it will always produce
   the same curve for the same set of recurring flows.
 - **Upcoming Flows** — the next few scheduled inflows and outflows from your Recurring
@@ -56,7 +56,7 @@ This is the primary signal FlowLedger uses to alert you before a problem occurs.
 The Accounts page lists every connected financial account with its current balance,
 account type, and currency.
 
-![Accounts grid showing 6 demo accounts](assets/screenshots/accounts.png)
+![Accounts grouped by type showing 6 demo accounts](assets/screenshots/accounts.png)
 *The demo household has six accounts: Primary Checking, High-Yield Savings,
 Everyday Visa (credit), Apex Rewards Card (credit), Horizon Brokerage (investment),
 and Home Mortgage. Each row shows the current balance and account type.*
@@ -112,7 +112,7 @@ The **Assets** page tracks physical items you own — vehicles, electronics, fir
 The Transactions page shows the full history of imported transactions across all accounts,
 with filtering and search capabilities.
 
-![Transactions grid with multi-month history](assets/screenshots/transactions.png)
+![Transactions with merchant, amount, status, category, and account](assets/screenshots/transactions.png)
 *The transaction grid shows date, description, merchant, category, account, and amount.
 The demo data spans multiple months and includes diverse categories: payroll, housing,
 utilities, groceries, dining, transport, subscriptions, insurance, healthcare,
@@ -159,8 +159,7 @@ a planned inflow or outflow, and the rightmost column shows the running balance 
 each row is applied.
 
 ![Money Plan running balance view](assets/screenshots/money-plan.png)
-*The Money Plan shows planned flows in chronological order with a running balance column.
-Rows where the balance turns red indicate a projected shortfall. Green rows are on track.*
+*Money Plan shows posted and planned transactions in date order. The running balance tracks each account separately.*
 
 ### How it works
 
@@ -212,8 +211,7 @@ controls for adjusting the forecast horizon and toggling which accounts are incl
 
 ![Forecast chart showing balance projection](assets/screenshots/forecast.png)
 *The Forecasts chart plots the projected account balance over the selected time horizon.
-The demo data is designed to produce a visible low-water mark — a dip that triggers the
-overdraft warning on the Dashboard — so you can see the forecasting features in action.*
+The orange marker shows the lowest projected balance. In this example, the balance stays above zero throughout the three months.*
 
 ### Forecast parameters
 

@@ -10,10 +10,10 @@ FlowLedger is a FOSS-first, self-hostable, cloud-native personal finance platfor
 
 > Screenshots use 100% synthetic demo data — no real account numbers, no real names, no PII.
 
-![Dashboard with balance projection and overdraft warning](docs/assets/screenshots/dashboard.png)
+![Dashboard with cash balances, spending, and upcoming flows](docs/assets/screenshots/dashboard.png)
 *Dashboard — balance projection chart, summary cards, upcoming flows*
 
-![Accounts grid](docs/assets/screenshots/accounts.png)
+![Accounts grouped by type](docs/assets/screenshots/accounts.png)
 *Accounts — 6 demo accounts across checking, savings, credit, investment, and mortgage*
 
 ![Transactions grid](docs/assets/screenshots/transactions.png)

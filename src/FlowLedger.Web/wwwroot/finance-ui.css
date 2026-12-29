@@ -77,6 +77,16 @@ body.fl-col-resizing { cursor: col-resize; user-select: none; }
     background: var(--mud-palette-surface);
     box-shadow: 0 1px 0 var(--mud-palette-lines-default);
 }
+/* Fixed-height grids scroll below the app bar. Pin the whole header so
+   the filter row follows the column labels at their natural height. */
+.mud-main-content .mud-table-sticky-header .mud-table-container thead.mud-table-head {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+}
+.mud-main-content .mud-table-sticky-header .mud-table-container thead.mud-table-head th {
+    position: static;
+}
 .mud-dialog table thead th { position: sticky; top: 0; z-index: 4; background: var(--mud-palette-surface); }
 
 /* ── UX polish: motion, feedback, loading ─────────────────────────────── */

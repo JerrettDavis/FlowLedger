@@ -685,7 +685,7 @@ html.fl-share .fl-user-name { display: none; }
     gap: 8px;
 }
 
-.fl-select-sm { width: min(110px, 100%); }
+.fl-select-sm { min-width: min(8.5rem, 100%); }
 .fl-select-md { width: min(130px, 100%); }
 .fl-chip-xs { height: 18px; font-size: 10px; }
 .fl-chart-box { height: 220px; overflow: hidden; }
