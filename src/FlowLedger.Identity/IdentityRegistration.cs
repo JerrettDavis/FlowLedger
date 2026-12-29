@@ -73,6 +73,21 @@ internal static class IdentityRegistration
         }
 
         services.TryAddSingleton(TimeProvider.System);
+        if (!ThrottleStores.IsValid(signup.Throttle.Store))
+        {
+            throw new InvalidOperationException(
+                $"Signup:Throttle:Store '{signup.Throttle.Store}' is not supported (use '{ThrottleStores.Memory}' or '{ThrottleStores.Database}').");
+        }
+
+        if (ThrottleStores.IsDatabase(signup.Throttle.Store))
+        {
+            services.AddSingleton<IThrottleStore, DatabaseThrottleStore>();
+        }
+        else
+        {
+            services.AddSingleton<IThrottleStore, InMemoryThrottleStore>();
+        }
+
         services.AddSingleton<AccountEmailThrottle>();
 
         var smtp = cfg.GetSection(SmtpOptions.SectionName).Get<SmtpOptions>() ?? new SmtpOptions();

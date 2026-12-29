@@ -159,11 +159,11 @@ public sealed class FeatureGatingTests
         options.Packages.Select(p => (p.Id, p.MonthlyPrice, p.Standalone)).Should().Equal(("business", 10m, false), ("premium", 8m, true));
         options.Connectivity.MonthlyMinimum.Should().Be(5m);
         options.Connectivity.Included.Should().BeTrue("the base package includes connectivity");
-        options.Connectivity.Standalone.Should().BeTrue("connectivity is also sold solo");
+        options.Connectivity.Standalone.Should().BeFalse("connectivity is included in the $5 base plan and is not a separate line item (#309)");
         options.BasePlan.Features.Should().NotContain("tax.estimator", "tax is not part of the base package");
         options.AddOns.Single().Features.Should().Equal("tax.estimator");
-        options.Stripe.AutomaticTax.Should().BeFalse();
-        options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.ContinuousYear, "JetBrains-style continuous year is the shipped default");
+        options.Stripe.AutomaticTax.Should().BeTrue("Stripe Tax is the sales-tax decision (#309)");
+        options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.Monthly, "one release train per 12 whole paid months is the owner decision (#309)");
         options.Licence.MonthsPerTrain.Should().Be(12);
         options.ProviderCostPlans.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new ProviderCostPlanOptions { Name = "Quiltt", MonthlyBase = 100m, IncludedActiveUsers = 50, PerAdditionalUser = 2m });
@@ -177,7 +177,7 @@ public sealed class FeatureGatingTests
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Billing:Mode"] = "Enabled",
-                ["Billing:Licence:AccrualMode"] = "ContinuousYear",
+                ["Billing:Licence:AccrualMode"] = "Monthly",
                 ["TenantProtection:Directory"] = "true",
                 ["Billing:Stripe:SecretKey"] = "sk_test_x",
                 ["Billing:Stripe:WebhookSecret"] = "whsec_x",
@@ -195,7 +195,7 @@ public sealed class FeatureGatingTests
         var options = Provider(configuration).GetRequiredService<IOptions<BillingOptions>>().Value;
 
         options.Mode.Should().Be(BillingMode.Enabled);
-        options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.ContinuousYear);
+        options.Licence.AccrualMode.Should().Be(LicenceAccrualMode.Monthly);
         BillingOptionsValidator.Validate(options).Should().BeEmpty("the shipped catalogue plus Price ids and Stripe settings is a complete configuration");
     }
 

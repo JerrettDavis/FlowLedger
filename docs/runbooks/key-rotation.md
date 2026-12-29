@@ -67,3 +67,7 @@ printed (`prerekey-host-*`, `prerekey-shard-*`, `prerekey-directory-*`) restore 
 Changing the repository password uses restic's own tooling (`restic key add` then `restic key remove`) against the repository,
 with the same `B2_*` credentials. Do not remove the old key before the new one has restored a snapshot successfully. This
 procedure is restic's, not FlowLedger's, and is not covered by FlowLedger tests. Losing every password makes the off-site backups unreadable.
+
+## Pluggable KEK provider
+
+The tenant KEK is resolved through `TenantEncryption:Provider` (`local` by default; Vault or a cloud KMS can be added as a plugin). See [Writing a key provider](../self-hosting/key-management.md#writing-a-key-provider). `Secrets__EncryptionKey` above is separate and not provider-backed.

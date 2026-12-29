@@ -31,65 +31,65 @@ public sealed class SignupAbuseTests
 
     private static AccountEmailThrottle NewThrottle(ManualClock clock, int perAddress, int perIp) =>
         new(Options.Create(new SignupOptions { Throttle = new EmailThrottleOptions { PerAddressPerHour = perAddress, PerIpAddressPerHour = perIp } }),
-            clock, NullLogger<AccountEmailThrottle>.Instance);
+            new InMemoryThrottleStore(clock, NullLogger<InMemoryThrottleStore>.Instance), NullLogger<AccountEmailThrottle>.Instance);
 
     [Fact]
-    public void Per_address_limit_holds_for_an_hour_then_frees_up_without_any_sleeping()
+    public async Task Per_address_limit_holds_for_an_hour_then_frees_up_without_any_sleeping()
     {
         var clock = new ManualClock(Start);
         var throttle = NewThrottle(clock, perAddress: 2, perIp: 0);
 
-        throttle.TryAcquire("a@example.com", "1.1.1.1").Should().BeTrue();
+        (await throttle.TryAcquireAsync("a@example.com", "1.1.1.1")).Should().BeTrue();
         clock.Advance(TimeSpan.FromMinutes(10));
-        throttle.TryAcquire("A@Example.com", "2.2.2.2").Should().BeTrue("the address is compared case-insensitively, whichever client asks");
-        throttle.TryAcquire("a@example.com", "3.3.3.3").Should().BeFalse();
-        throttle.TryAcquire("other@example.com", "1.1.1.1").Should().BeTrue("another address has its own budget");
+        (await throttle.TryAcquireAsync("A@Example.com", "2.2.2.2")).Should().BeTrue("the address is compared case-insensitively, whichever client asks");
+        (await throttle.TryAcquireAsync("a@example.com", "3.3.3.3")).Should().BeFalse();
+        (await throttle.TryAcquireAsync("other@example.com", "1.1.1.1")).Should().BeTrue("another address has its own budget");
 
         clock.Advance(TimeSpan.FromMinutes(49)); // 59 minutes after the first send
-        throttle.TryAcquire("a@example.com", "1.1.1.1").Should().BeFalse();
+        (await throttle.TryAcquireAsync("a@example.com", "1.1.1.1")).Should().BeFalse();
         clock.Advance(TimeSpan.FromMinutes(1)); // the first send leaves the window
-        throttle.TryAcquire("a@example.com", "1.1.1.1").Should().BeTrue();
-        throttle.TryAcquire("a@example.com", "1.1.1.1").Should().BeFalse("the second send is still inside the window");
+        (await throttle.TryAcquireAsync("a@example.com", "1.1.1.1")).Should().BeTrue();
+        (await throttle.TryAcquireAsync("a@example.com", "1.1.1.1")).Should().BeFalse("the second send is still inside the window");
     }
 
     [Fact]
-    public void Per_ip_and_address_limit_stops_one_client_without_locking_the_address_for_everyone()
+    public async Task Per_ip_and_address_limit_stops_one_client_without_locking_the_address_for_everyone()
     {
         var clock = new ManualClock(Start);
         var throttle = NewThrottle(clock, perAddress: 5, perIp: 2);
 
-        throttle.TryAcquire("victim@example.com", "9.9.9.9").Should().BeTrue();
-        throttle.TryAcquire("victim@example.com", "9.9.9.9").Should().BeTrue();
-        throttle.TryAcquire("victim@example.com", "9.9.9.9").Should().BeFalse("this client reached its pair limit");
-        throttle.TryAcquire("victim@example.com", "8.8.8.8").Should().BeTrue("another client still has budget for the address");
-        throttle.TryAcquire("victim@example.com", "7.7.7.7").Should().BeTrue();
-        throttle.TryAcquire("victim@example.com", "6.6.6.6").Should().BeTrue("the fifth address-wide send; the refused attempt above used nothing");
-        throttle.TryAcquire("victim@example.com", "5.5.5.5").Should().BeFalse("the address-wide cap of 5 per hour is used up, whichever client asks");
+        (await throttle.TryAcquireAsync("victim@example.com", "9.9.9.9")).Should().BeTrue();
+        (await throttle.TryAcquireAsync("victim@example.com", "9.9.9.9")).Should().BeTrue();
+        (await throttle.TryAcquireAsync("victim@example.com", "9.9.9.9")).Should().BeFalse("this client reached its pair limit");
+        (await throttle.TryAcquireAsync("victim@example.com", "8.8.8.8")).Should().BeTrue("another client still has budget for the address");
+        (await throttle.TryAcquireAsync("victim@example.com", "7.7.7.7")).Should().BeTrue();
+        (await throttle.TryAcquireAsync("victim@example.com", "6.6.6.6")).Should().BeTrue("the fifth address-wide send; the refused attempt above used nothing");
+        (await throttle.TryAcquireAsync("victim@example.com", "5.5.5.5")).Should().BeFalse("the address-wide cap of 5 per hour is used up, whichever client asks");
 
         clock.Advance(TimeSpan.FromHours(1));
-        throttle.TryAcquire("victim@example.com", "9.9.9.9").Should().BeTrue();
+        (await throttle.TryAcquireAsync("victim@example.com", "9.9.9.9")).Should().BeTrue();
     }
 
     [Fact]
-    public void A_refused_send_does_not_use_up_the_other_budget()
+    public async Task A_refused_send_does_not_use_up_the_other_budget()
     {
         var clock = new ManualClock(Start);
         var throttle = NewThrottle(clock, perAddress: 2, perIp: 1);
 
-        throttle.TryAcquire("a@example.com", "1.1.1.1").Should().BeTrue();
-        throttle.TryAcquire("a@example.com", "1.1.1.1").Should().BeFalse("pair limit");
-        throttle.TryAcquire("a@example.com", "1.1.1.1").Should().BeFalse("still the pair limit, not the address budget being spent by refusals");
-        throttle.TryAcquire("a@example.com", "2.2.2.2").Should().BeTrue("one address slot is left");
+        (await throttle.TryAcquireAsync("a@example.com", "1.1.1.1")).Should().BeTrue();
+        (await throttle.TryAcquireAsync("a@example.com", "1.1.1.1")).Should().BeFalse("pair limit");
+        (await throttle.TryAcquireAsync("a@example.com", "1.1.1.1")).Should().BeFalse("still the pair limit, not the address budget being spent by refusals");
+        (await throttle.TryAcquireAsync("a@example.com", "2.2.2.2")).Should().BeTrue("one address slot is left");
     }
 
     [Fact]
-    public void Zero_disables_a_limit()
+    public async Task Zero_disables_a_limit()
     {
         var throttle = NewThrottle(new ManualClock(Start), perAddress: 0, perIp: 0);
 
         for (var i = 0; i < 50; i++)
         {
-            throttle.TryAcquire("a@example.com", "1.1.1.1").Should().BeTrue();
+            (await throttle.TryAcquireAsync("a@example.com", "1.1.1.1")).Should().BeTrue();
         }
     }
 

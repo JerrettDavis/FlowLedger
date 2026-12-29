@@ -209,6 +209,29 @@ partial class IdentityStoreDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("user_passkeys", "identity");
             });
 
+        modelBuilder.Entity("FlowLedger.Identity.ThrottleHit", b =>
+            {
+                b.Property<Guid>("Id")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("uuid");
+
+                b.Property<DateTimeOffset>("At")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<string>("Key")
+                    .IsRequired()
+                    .HasMaxLength(70)
+                    .HasColumnType("character varying(70)");
+
+                b.HasKey("Id");
+
+                b.HasIndex("At");
+
+                b.HasIndex("Key", "At");
+
+                b.ToTable("signup_throttle_hits", "identity");
+            });
+
         modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserToken<System.Guid>", b =>
             {
                 b.Property<Guid>("UserId")

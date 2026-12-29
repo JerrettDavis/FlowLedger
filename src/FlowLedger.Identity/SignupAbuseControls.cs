@@ -14,6 +14,9 @@ internal sealed class EmailThrottleOptions
 
     /// <summary>Emails per (client IP, recipient address) pair per hour. Lower than the per-address limit, so one client cannot use it all up. 0 disables the limit.</summary>
     public int PerIpAddressPerHour { get; set; } = 3;
+
+    /// <summary>Where the counts live: <c>Memory</c> (default, per instance) or <c>Database</c> (the identity database, shared by every instance).</summary>
+    public string Store { get; set; } = ThrottleStores.Memory;
 }
 
 /// <summary>CAPTCHA settings (section <c>Signup:Captcha</c>). <c>Provider</c> defaults to none; <c>turnstile</c> is Cloudflare Turnstile.</summary>
@@ -144,106 +147,46 @@ internal sealed partial class TurnstileCaptchaVerifier(HttpClient http, IOptions
 }
 
 /// <summary>
-/// Sliding one-hour window of account emails per recipient address and per (client IP, address) pair. State is in memory (per instance) and keyed by a
-/// hash, so neither addresses nor IPs are kept. Time comes from <see cref="TimeProvider"/>, so tests move the clock instead of sleeping.
+/// Sliding one-hour window of account emails per recipient address and per (client IP, address) pair. Counts live in an <see cref="IThrottleStore"/>
+/// (<c>Signup:Throttle:Store</c>: per-instance memory by default, or the shared identity database), keyed by a hash so neither addresses nor IPs are kept.
+/// Time comes from <see cref="TimeProvider"/>, so tests move the clock instead of sleeping.
 /// </summary>
-internal sealed partial class AccountEmailThrottle(IOptions<SignupOptions> options, TimeProvider clock, ILogger<AccountEmailThrottle> logger)
+internal sealed partial class AccountEmailThrottle(IOptions<SignupOptions> options, IThrottleStore store, ILogger<AccountEmailThrottle> logger)
 {
     internal static readonly TimeSpan Window = TimeSpan.FromHours(1);
-    private const int MaxKeys = 100_000;
-    private static readonly TimeSpan SweepEvery = TimeSpan.FromMinutes(5);
-
-    private readonly Lock _gate = new();
-    private readonly Dictionary<string, Queue<DateTimeOffset>> _hits = new(StringComparer.Ordinal);
-    private DateTimeOffset _nextSweep;
 
     /// <summary>True when an email to <paramref name="email"/> may be sent now (and counts it); false when a limit is reached (nothing is counted).</summary>
-    public bool TryAcquire(string email, string? clientIp)
+    public async Task<bool> TryAcquireAsync(string email, string? clientIp, CancellationToken ct = default)
     {
         var limits = options.Value.Throttle;
-        var now = clock.GetUtcNow();
-        var address = "a:" + Hash(email.Trim().ToLowerInvariant());
-        var pair = "p:" + Hash((clientIp ?? "unknown") + "|" + email.Trim().ToLowerInvariant());
-
-        lock (_gate)
+        var normalized = email.Trim().ToLowerInvariant();
+        var budgets = new List<ThrottleBudget>(2);
+        if (limits.PerAddressPerHour > 0)
         {
-            if (now >= _nextSweep)
-            {
-                Sweep(now);
-                _nextSweep = now + SweepEvery;
-            }
+            budgets.Add(new ThrottleBudget("a:" + Hash(normalized), limits.PerAddressPerHour));
+        }
 
-            var perAddress = limits.PerAddressPerHour;
-            var perPair = limits.PerIpAddressPerHour;
-            if ((perAddress > 0 && Count(address, now) >= perAddress) || (perPair > 0 && Count(pair, now) >= perPair))
-            {
-                LogThrottled(logger);
-                return false;
-            }
+        if (limits.PerIpAddressPerHour > 0)
+        {
+            budgets.Add(new ThrottleBudget("p:" + Hash((clientIp ?? "unknown") + "|" + normalized), limits.PerIpAddressPerHour));
+        }
 
-            if ((perAddress > 0 || perPair > 0) && _hits.Count >= MaxKeys)
-            {
-                LogSaturated(logger);
-                return false; // fail closed: better to withhold a mail than to let a flood of fresh addresses through
-            }
-
-            if (perAddress > 0)
-            {
-                Record(address, now);
-            }
-
-            if (perPair > 0)
-            {
-                Record(pair, now);
-            }
-
+        if (budgets.Count == 0)
+        {
             return true;
         }
-    }
 
-    private int Count(string key, DateTimeOffset now)
-    {
-        if (!_hits.TryGetValue(key, out var queue))
+        if (await store.TryAcquireAsync(budgets, Window, ct))
         {
-            return 0;
+            return true;
         }
 
-        while (queue.Count > 0 && now - queue.Peek() >= Window)
-        {
-            queue.Dequeue();
-        }
-
-        if (queue.Count == 0)
-        {
-            _hits.Remove(key);
-        }
-
-        return queue.Count;
-    }
-
-    private void Record(string key, DateTimeOffset now)
-    {
-        if (!_hits.TryGetValue(key, out var queue))
-        {
-            _hits[key] = queue = new Queue<DateTimeOffset>();
-        }
-
-        queue.Enqueue(now);
-    }
-
-    private void Sweep(DateTimeOffset now)
-    {
-        foreach (var key in _hits.Keys.ToList())
-        {
-            _ = Count(key, now);
-        }
+        LogThrottled(logger);
+        return false;
     }
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     [LoggerMessage(Level = LogLevel.Information, Message = "An account email was suppressed by the send throttle (the visitor still saw the normal answer).")]
     private static partial void LogThrottled(ILogger logger);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The account email throttle table is full; withholding emails until entries expire.")]
-    private static partial void LogSaturated(ILogger logger);
 }

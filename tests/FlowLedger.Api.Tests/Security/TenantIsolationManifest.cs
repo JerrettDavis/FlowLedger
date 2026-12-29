@@ -44,6 +44,7 @@ internal static class TenantIsolationManifest
         ["ANY /alive"] = Global("liveness probe"),
         ["ANY /health"] = Global("health probe"),
         ["ANY /ready"] = Global("readiness probe"),
+        ["GET /health/version"] = Global("build identity (sha, builtAt, version); no tenant data"),
         ["DELETE /api/accounts/{id:guid}"] = ById("Account"),
         ["DELETE /api/accounts/{id:guid}/connector"] = ById("Account"),
         ["DELETE /api/assets/{id:guid}"] = ById("Asset"),

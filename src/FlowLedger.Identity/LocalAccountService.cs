@@ -281,7 +281,7 @@ internal sealed partial class LocalAccountService(
         }
 
         // Over the per-address / per-client limit: send nothing and say nothing (the caller's answer is the same).
-        if (!throttle.TryAcquire(user.Email!, clientIp))
+        if (!await throttle.TryAcquireAsync(user.Email!, clientIp, ct))
         {
             return;
         }
@@ -359,7 +359,7 @@ internal sealed partial class LocalAccountService(
 
     private async Task SendConfirmationAsync(ApplicationUser user, Uri publicBase, string? clientIp, CancellationToken ct)
     {
-        if (!throttle.TryAcquire(user.Email!, clientIp))
+        if (!await throttle.TryAcquireAsync(user.Email!, clientIp, ct))
         {
             return;
         }

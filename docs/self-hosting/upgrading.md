@@ -35,7 +35,8 @@ them to `ghcr.io/<owner>/flowledger-{api,web,worker}` and then, per image digest
 - attaches a GitHub build-provenance attestation (also pushed to the registry) and BuildKit's max-detail provenance.
 
 The image carries the tag and commit (`FLOWLEDGER_VERSION`, `FLOWLEDGER_COMMIT`, OCI labels), and `GET /api/status` returns
-`{ status, version, commit }`. Verify before deploying:
+`{ status, version, commit }`. After a deploy, confirm which build is running with the anonymous `GET /health/version` on the web and api hosts
+(`{ sha, builtAt, version }`): `sha` must equal the commit you deployed (`unknown` means a local build with no `COMMIT` build arg). Verify before deploying:
 
 ```bash
 cosign verify ghcr.io/<owner>/flowledger-api@sha256:<digest> \

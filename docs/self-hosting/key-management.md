@@ -17,7 +17,7 @@ Everything here is **operator-only**. Nothing in the repository rotates, escrows
 | **Directory key** | `TenantProtection:DirectoryKey` or `:DirectoryKeyFile` | Outside both databases, by design. | `ledger_tenant_id = HMAC-SHA256(directory_key, tenant_ref)` truncated to 128 bits. | Ledger ids can no longer be linked to logins, `tenant_ref` or billing, and every DEK lookup (DEKs are keyed by the ledger id) fails. Treat as total loss. |
 
 Both the KEK and the directory key are 32 random bytes, base64. `LocalKeyProvider` is the only key provider shipped: it reads the KEK from settings or a
-file and holds it in memory. The provider is pluggable (see [Extending the key provider](#extending-the-key-provider-kms-vault-transit)); a KMS or Vault provider is **not implemented** here.
+file and holds it in memory. The provider is pluggable (see [Extending the key provider](#writing-a-key-provider)); a KMS or Vault provider is **not implemented** here.
 
 How the settings are read, because the details matter when you rotate:
 
@@ -168,7 +168,7 @@ Do this once before you take real signups, and again after any rotation. Use scr
    DEKs that cannot be unwrapped.
 4. Write the date and the key ids you tested into your own operations log.
 
-## Extending the key provider (KMS, Vault Transit)
+## Writing a key provider
 
 The KEK boundary is one small interface, `IKeyProvider` (`FlowLedger.SharedKernel.Encryption`). FlowLedger ships **only** the file/env provider (`local`,
 the default) and deliberately has **no cloud dependency**: a KMS or Vault Transit provider is code you add, not something to enable. The extension points are:
@@ -180,6 +180,17 @@ the default) and deliberately has **no cloud dependency**: a KMS or Vault Transi
 | `TenantEncryption:Provider` | configuration | `local` (default) or the `Name` of a registered factory (case-insensitive). |
 | `TenantEncryption:ProviderSettings:*` | configuration | Free-form settings handed to `Create` as a flat dictionary (`Address`, `Auth:Role`, ...). Put secrets in environment variables or mounted files, as for the KEK. |
 | `KeyProviderContractTests` | `tests/FlowLedger.Infrastructure.Tests/Encryption` | The behavioural contract. Subclass it with four factory methods and your provider is held to the same rules as `LocalKeyProvider`. |
+
+### Providers and key rings
+
+| Selection (`TenantEncryption:Provider`) | Status | Notes |
+| --- | --- | --- |
+| `local` (default; env `TenantEncryption__Kek`, or `TenantEncryption__KekFile`) | built in | Behaviour unchanged for every existing config. |
+| `<your factory Name>` | plugin | Any `IKeyProviderFactory` registered in DI. An unknown name fails startup and lists the registered names. |
+| HashiCorp Vault Transit, cloud KMS (AWS, Azure, GCP) | future plugs | Not implemented here; build them as plugins on the points above (tracked on #314). |
+
+`Secrets__EncryptionKey` (Home Assistant and integration secrets, SecretBox) is a separate key ring with its own rotation procedure
+([key-rotation runbook](../runbooks/key-rotation.md)). It is not behind `IKeyProvider`; only the tenant-DEK KEK is pluggable today.
 
 To plug one in, build it in an assembly of your own, register the factory before the host starts
 (`services.AddSingleton<IKeyProviderFactory, MyVaultFactory>()`), and set:

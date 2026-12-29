@@ -66,6 +66,8 @@ jobs:
           context:    .
           file:       ${{ matrix.dockerfile }}
           push:       false
+          build-args: |
+            COMMIT=${{ github.sha }}
           tags: |
             ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.image }}:${{ steps.meta.outputs.tag }}
           # Inline cache — speeds up PR builds using previously cached layers
