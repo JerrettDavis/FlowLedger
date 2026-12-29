@@ -162,7 +162,10 @@ internal sealed partial class LocalAccountService
     private async Task<bool> VerifySecondFactorAsync(ApplicationUser user, string? code)
     {
         var digits = Digits(code);
-        if (digits.Length == 6)
+
+        // Only a code made of digits (and spacing) is an authenticator code. A recovery code can contain exactly six
+        // digit characters among its letters, and must not be mistaken for one.
+        if (digits.Length == 6 && (code ?? string.Empty).All(c => char.IsAsciiDigit(c) || char.IsWhiteSpace(c)))
         {
             return await users.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultAuthenticatorProvider, digits);
         }

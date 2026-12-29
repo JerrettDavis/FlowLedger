@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using FlowLedger.Identity;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
@@ -103,6 +104,25 @@ public sealed partial class TotpTests
         var second = await SignInWithCodeAsync(host, recovery[0]);
         second.Response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         second.Browser.Cookies.Should().NotContainKey("flowledger.auth");
+    }
+
+    [Fact]
+    public async Task A_recovery_code_holding_exactly_six_digits_is_still_read_as_a_recovery_code()
+    {
+        await using var host = await SignupTestHost.StartAsync(OnConfig());
+        await EnrolAsync(host);
+
+        const string Tricky = "ab12c-34d56"; // six digit characters among letters: must not be mistaken for an authenticator code
+        await using (var scope = host.Services.CreateAsyncScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var user = (await users.FindByEmailAsync(Email))!;
+            await ((IUserTwoFactorRecoveryCodeStore<ApplicationUser>)scope.ServiceProvider.GetRequiredService<IUserStore<ApplicationUser>>()).ReplaceCodesAsync(user, [Tricky], default);
+            await users.UpdateAsync(user); // the EF store only queues the token change; this saves it
+        }
+
+        var signedIn = await SignInWithCodeAsync(host, Tricky);
+        signedIn.Response.StatusCode.Should().Be(HttpStatusCode.Redirect);
     }
 
     [Fact]
