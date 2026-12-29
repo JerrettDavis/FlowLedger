@@ -35,3 +35,12 @@ Status: Accepted as configuration defaults, with open confirmations listed below
 5. Exact prices: $5 / $5 / $5 / ~$10 / $8 are face values and only config.
 6. Which concrete features are the "base integrations", and what "business account" gates (no endpoint yet).
 7. Should tax stay a separate $5 add-on for premium holders (shipped: included in premium and business via `IncludesAddOns`)?
+
+## Owner decisions, 2026-12-28 (#309, supersede the above where they differ)
+
+1. **Licence accrual: Monthly.** One release train per 12 whole paid months (`Billing:Licence:AccrualMode=Monthly`, `MonthsPerTrain=12`) is now the shipped default; runs add together. `ContinuousYear` stays available as a setting.
+2. **Everything requires the $5 base plan; add-ons are layered.** `tax.estimator` needs the base plan plus the `tax` add-on. The draft feature catalogue (base vs add-on vs tiers) is in [the billing catalogue](../self-hosting/billing-catalogue.md) for owner review.
+3. **Connectivity is included in the $5 base plan.** There is no separate connectivity line item: `Billing:Connectivity:Included=true`, `Standalone=false` (no solo connectivity SKU), and `Billing:Connectivity:PriceId` is no longer needed.
+4. **Sales tax: Stripe Tax.** `Billing:Stripe:AutomaticTax` is `true` by default, so every Checkout session sets `automatic_tax[enabled]=true`. Enabling Stripe Tax and adding tax registrations are manual owner steps in the Stripe dashboard.
+5. **The 735 duplicate rows** are decided at prod run time through the setup wizard; nothing to implement.
+6. **A lapsed licence keeps its add-ons** (current behaviour), now pinned by `A_lapsed_licence_keeps_the_tax_add_on_it_paid_for_but_not_one_it_never_bought`.
