@@ -12,6 +12,8 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
 {
     public DbSet<EmailOutboxMessage> EmailOutbox => Set<EmailOutboxMessage>();
 
+    public DbSet<ThrottleHit> ThrottleHits => Set<ThrottleHit>();
+
     public const string Schema = "identity";
     public const string MigrationsHistoryTable = "__ef_migrations_history";
 
@@ -33,6 +35,14 @@ internal sealed class IdentityStoreDbContext(DbContextOptions<IdentityStoreDbCon
             b.Property(m => m.LastError).HasMaxLength(200);
             b.Property(m => m.Version).IsConcurrencyToken();
             b.HasIndex(m => new { m.Status, m.NextAttemptAt });
+        });
+        builder.Entity<ThrottleHit>(b =>
+        {
+            b.ToTable("signup_throttle_hits");
+            b.HasKey(h => h.Id);
+            b.Property(h => h.Key).HasMaxLength(70).IsRequired();
+            b.HasIndex(h => new { h.Key, h.At });
+            b.HasIndex(h => h.At);
         });
         builder.Entity<IdentityUserClaim<Guid>>().ToTable("user_claims");
         builder.Entity<IdentityUserLogin<Guid>>().ToTable("user_logins");
