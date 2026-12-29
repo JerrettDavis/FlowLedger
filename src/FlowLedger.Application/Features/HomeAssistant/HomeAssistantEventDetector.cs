@@ -26,7 +26,8 @@ internal static class HomeAssistantEventDetector
         IReadOnlyList<HaBudgetBreach> budgets,
         decimal? projectedLowBalance,
         HomeAssistantSettings settings,
-        IReadOnlyList<Alerts.ActivityAlert>? activity = null)
+        IReadOnlyList<Alerts.ActivityAlert>? activity = null,
+        IReadOnlyList<HaConnectionIssue>? connections = null)
     {
         var events = new List<HaEvent>();
         var lead = Math.Clamp(settings.LeadDays, 0, 30);
@@ -111,8 +112,21 @@ internal static class HomeAssistantEventDetector
                 settings.ShareAmounts && a.Kind == Alerts.ActivityAlertKinds.LowBalance ? a.Amount : null));
         }
 
+        // A bank connection that has stopped syncing until the household reconnects it (SimpleFIN: re-authenticate at the Bridge).
+        // One event per connection per day the problem is observed, so a lingering problem re-reminds daily but never per sync.
+        foreach (var c in connections ?? [])
+        {
+            var label = settings.IncludeNames ? $"\"{c.Institution}\"" : "A bank connection";
+            events.Add(new HaEvent(HaEventKinds.ConnectionAttention, "error", "Reconnect your bank",
+                $"{label} needs to be reconnected, so new transactions are not syncing. Re-authenticate the affected accounts at your bank data bridge (SimpleFIN).",
+                $"{HaEventKinds.ConnectionAttention}:{c.Connector}:{today:yyyy-MM-dd}",
+                settings.IncludeNames ? c.Institution : null, DateOnly.FromDateTime(c.At.UtcDateTime)));
+        }
+
+        // connection_attention is operational, not a preference: a household whose saved selection predates it (or who unticked "everything")
+        // must still be told the data has stopped syncing, so it bypasses the kind selection.
         var allowed = settings.Kinds.ToHashSet(StringComparer.Ordinal);
-        return events.Where(e => allowed.Contains(e.Kind)).ToList();
+        return events.Where(e => e.Kind == HaEventKinds.ConnectionAttention || allowed.Contains(e.Kind)).ToList();
     }
 
     private static HaRecentTransaction? FindPayment(HaFlow f, IReadOnlyList<HaRecentTransaction> recent, DateOnly scheduled, DateOnly today)

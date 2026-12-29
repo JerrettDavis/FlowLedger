@@ -218,6 +218,33 @@ public sealed class SimpleFinProviderTests
     }
 
     [Fact]
+    public async Task Bridge_errors_alongside_working_accounts_report_a_reauth_issue_without_failing_the_sync()
+    {
+        var json = """
+        { "errors": ["Arvest needs attention"], "accounts": [
+          { "org": { "id": "x", "name": "Other Bank" }, "id": "a1", "name": "Savings", "currency": "USD", "balance": "10", "transactions": [] } ] }
+        """;
+        var (p, h) = Make(json);
+
+        (await p.GetAccountsAsync("simplefin")).Should().ContainSingle();
+        var health = await p.GetConnectionHealthAsync("simplefin");
+
+        p.Capabilities.Should().HaveFlag(ProviderCapabilities.ConnectionHealth);
+        health.IsHealthy.Should().BeFalse();
+        health.Issue!.Kind.Should().Be(ProviderIssueKind.ReauthRequired);
+        health.Issue.RequiresUserAction.Should().BeTrue();
+        health.Issue.Message.Should().Contain("Arvest needs attention");
+        h.Calls.Should().Be(1, "the health read reuses the sync's single bridge request");
+    }
+
+    [Fact]
+    public async Task A_clean_bridge_response_is_healthy()
+    {
+        var (p, _) = Make(Json(0));
+        (await p.GetConnectionHealthAsync("simplefin")).IsHealthy.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Errors_with_no_accounts_need_user_action()
     {
         var (p, _) = Make("""{ "errors": ["Arvest needs attention"], "accounts": [] }""");

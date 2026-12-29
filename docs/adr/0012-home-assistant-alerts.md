@@ -22,6 +22,7 @@ FlowLedger holding an HA long-lived token.
 | `overdraft` | a checking, savings or cash account has a negative balance |
 | `low_balance_forecast` | the 7-day forecast dips below zero while nothing is overdrawn yet |
 | `budget_alert` | a monthly budget is >= 80% used or over |
+| `connection_attention` | a provider connection (e.g. SimpleFIN Bridge) needs the household to re-authenticate/reconnect, or has failed 3+ syncs in a row; repeats at most once a day until it recovers. SimpleFIN raises it when the bridge reports an institution "needs attention" even though other accounts still sync. Always on: it bypasses the per-kind selection so households with an older saved selection still get it |
 
 **Default payload carries no numbers**: `source, version, kind, severity, title, message, event_id` plus (if allowed)
 `subject, date, due_in_days`. `amount`/`balance` exist only when the household turns on *Also share amounts and balances*

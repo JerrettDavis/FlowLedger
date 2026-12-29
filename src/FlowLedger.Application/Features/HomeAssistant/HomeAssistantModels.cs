@@ -16,9 +16,12 @@ public static class HaEventKinds
     public const string LowBalance = "low_balance";
     public const string GoalSlipping = "goal_slipping";
 
+    /// <summary>A bank connection (e.g. SimpleFIN Bridge) needs the household to reconnect or re-authenticate it.</summary>
+    public const string ConnectionAttention = "connection_attention";
+
     public static IReadOnlyList<string> All { get; } =
         [BillDueSoon, BillPaid, PaycheckExpected, PaycheckReceived, Overdraft, LowBalanceForecast, BudgetAlert,
-         LargeCharge, PriceIncrease, NewSubscription, LowBalance, GoalSlipping];
+         LargeCharge, PriceIncrease, NewSubscription, LowBalance, GoalSlipping, ConnectionAttention];
 }
 
 /// <summary>
@@ -63,6 +66,9 @@ internal sealed record HaAccountBalance(Guid Id, string Name, decimal Balance, b
 internal sealed record HaRecentTransaction(string Description, string? Merchant, bool IsIncome, decimal Amount, DateOnly Date);
 
 internal sealed record HaBudgetBreach(string Category, bool Over);
+
+/// <summary>A provider connection the household has to reconnect (or that keeps failing). <paramref name="Connector"/> is the provider id, e.g. <c>simplefin</c>.</summary>
+internal sealed record HaConnectionIssue(string Connector, string Institution, DateTimeOffset At);
 
 /// <summary>Where alert events come from: the detection Home Assistant already uses, also delivered to subscribed webhooks.</summary>
 public interface IAlertEventSource
