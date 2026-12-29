@@ -64,14 +64,14 @@ x-billing-api: &billing-api
   Billing__AddOns__0__PriceId: ${Billing__AddOns__0__PriceId:-}
   Billing__Packages__0__PriceId: ${Billing__Packages__0__PriceId:-}
   Billing__Packages__1__PriceId: ${Billing__Packages__1__PriceId:-}
-  Billing__Connectivity__PriceId: ${Billing__Connectivity__PriceId:-}
+  Billing__Connectivity__PriceId: ${Billing__Connectivity__PriceId:-}   # unused while connectivity is included in the base plan
   Billing__Stripe__SecretKey: ${Billing__Stripe__SecretKey:-}
   Billing__Stripe__WebhookSecret: ${Billing__Stripe__WebhookSecret:-}
   Billing__Stripe__SuccessUrl: ${Billing__Stripe__SuccessUrl:-}
   Billing__Stripe__CancelUrl: ${Billing__Stripe__CancelUrl:-}
   Billing__Stripe__PortalReturnUrl: ${Billing__Stripe__PortalReturnUrl:-}
   Billing__Stripe__WebhookToleranceSeconds: ${Billing__Stripe__WebhookToleranceSeconds:-300}
-  Billing__Stripe__AutomaticTax: ${Billing__Stripe__AutomaticTax:-false}
+  Billing__Stripe__AutomaticTax: ${Billing__Stripe__AutomaticTax:-true}
 
 # Public sign-up (ADR 0022). The api only needs the mode and the invite list; the web owns accounts, links and providers.
 x-signup-shared: &signup-shared
