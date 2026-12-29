@@ -17,6 +17,43 @@ public sealed class HomeAssistantEventDetectorTests
         decimal? low = null, HomeAssistantSettings? settings = null)
         => HomeAssistantEventDetector.Detect(Today, flows ?? [], accounts ?? [], recent ?? [], budgets ?? [], low, settings ?? Alerts);
 
+    private static IReadOnlyList<HaEvent> RunWithConnections(HomeAssistantSettings? settings = null, params HaConnectionIssue[] issues)
+        => HomeAssistantEventDetector.Detect(Today, [], [], [], [], null, settings ?? Alerts, connections: issues);
+
+    [Fact]
+    public void A_connection_needing_reconnection_raises_one_connection_attention_event_per_day()
+    {
+        var issue = new HaConnectionIssue("simplefin", "SimpleFIN Bridge", new DateTimeOffset(2026, 11, 17, 8, 0, 0, TimeSpan.Zero));
+
+        var e = RunWithConnections(null, issue).Single();
+
+        e.Kind.Should().Be(HaEventKinds.ConnectionAttention);
+        e.Severity.Should().Be("error");
+        e.Message.Should().Contain("SimpleFIN Bridge").And.Contain("reconnected");
+        e.DedupeKey.Should().Be("connection_attention:simplefin:2026-11-18");
+        e.Amount.Should().BeNull();
+    }
+
+    [Fact]
+    public void Connection_attention_withholds_the_institution_name_when_names_are_off()
+    {
+        var issue = new HaConnectionIssue("simplefin", "Arvest Bank", DateTimeOffset.UnixEpoch);
+
+        var e = RunWithConnections(Alerts with { IncludeNames = false }, issue).Single();
+
+        e.Subject.Should().BeNull();
+        e.Message.Should().NotContain("Arvest");
+    }
+
+    [Fact]
+    public void Connection_attention_is_sent_even_when_the_saved_kind_selection_predates_it()
+    {
+        var issue = new HaConnectionIssue("simplefin", "SimpleFIN Bridge", DateTimeOffset.UnixEpoch);
+
+        RunWithConnections(Alerts with { Kinds = [HaEventKinds.BillDueSoon] }, issue)
+            .Should().ContainSingle(e => e.Kind == HaEventKinds.ConnectionAttention);
+    }
+
     [Fact]
     public void Bill_inside_the_lead_window_is_due_soon_without_any_numbers()
     {

@@ -41,7 +41,7 @@ public sealed partial class SimpleFinFinancialDataProvider : IFinancialDataProvi
     public string ProviderName => "SimpleFIN";
 
     public ProviderCapabilities Capabilities =>
-        ProviderCapabilities.Accounts | ProviderCapabilities.IncrementalTransactions;
+        ProviderCapabilities.Accounts | ProviderCapabilities.IncrementalTransactions | ProviderCapabilities.ConnectionHealth;
 
     /// <summary>Operator-held access URL (household tenant only), connection is a local record, balances use the holdings sign.</summary>
     public const ConnectorTraits DeclaredTraits = ConnectorTraits.ProvisionsLocally | ConnectorTraits.ReportsHoldingsSign;
@@ -58,6 +58,26 @@ public sealed partial class SimpleFinFinancialDataProvider : IFinancialDataProvi
     {
         EnsureConfigured();
         return Task.FromResult(ConnectionStatus.Healthy);
+    }
+
+    /// <summary>
+    /// The bridge reports per-institution problems ("needs attention", re-authenticate) in the same response that still returns the
+    /// healthy accounts, so a sync succeeds while some institutions have gone stale. Surface those as a re-authentication issue; the
+    /// sync service records it (informational: reads still succeed) and Home Assistant tells the household to reconnect at the bridge.
+    /// Reuses the response the sync already fetched, so it costs no extra bridge request.
+    /// </summary>
+    public async Task<ConnectionHealth> GetConnectionHealthAsync(string memberProviderId, CancellationToken cancellationToken = default)
+    {
+        var res = await FetchAsync(cancellationToken).ConfigureAwait(false);
+        if (res.Errors is not { Count: > 0 } errors)
+        {
+            return ConnectionHealth.Healthy;
+        }
+
+        return ConnectionHealth.FromIssue(ProviderIssue.Of(
+            ProviderIssueKind.ReauthRequired,
+            "SimpleFIN reports an institution needs attention: " + string.Join("; ", errors),
+            providerCode: "simplefin_bridge_errors"));
     }
 
     public async Task<IReadOnlyList<ProviderAccount>> GetAccountsAsync(string memberProviderId, CancellationToken cancellationToken = default)

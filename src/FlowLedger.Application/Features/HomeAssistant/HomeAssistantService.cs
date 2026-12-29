@@ -27,7 +27,8 @@ internal sealed class HomeAssistantService(
     GetMonthlySpendByCategoryHandler spend,
     GetForecastHandler forecast,
     ITenantContext tenant,
-    TimeProvider clock) : IAlertEventSource
+    TimeProvider clock,
+    IProviderConnectionStore connections) : IAlertEventSource
 {
     private readonly TimeProvider _clock = clock;
 
@@ -214,8 +215,19 @@ internal sealed class HomeAssistantService(
         }
 
         var activity = await DetectActivityAsync(today, accountList, visible, ct);
-        return HomeAssistantEventDetector.Detect(today, haFlows, balances, recent, breaches, lowest, settings, activity);
+        var attention = await DetectConnectionIssuesAsync(ct);
+        return HomeAssistantEventDetector.Detect(today, haFlows, balances, recent, breaches, lowest, settings, activity, attention);
     }
+
+    /// <summary>Connections only the household can fix (re-authenticate/reconnect at the bridge), or that have failed repeatedly.</summary>
+    private async Task<IReadOnlyList<HaConnectionIssue>> DetectConnectionIssuesAsync(CancellationToken ct)
+        => (await connections.ListAsync(ct))
+            .Where(c => c.Issue is { } i && (i.RequiresUserAction || i.ConsecutiveFailures >= ConnectionFailureThreshold))
+            .Select(c => new HaConnectionIssue(c.Connector.Value, c.Institution, c.Issue!.At))
+            .ToList();
+
+    /// <summary>Consecutive failed syncs after which a retryable outage is worth telling the household about.</summary>
+    public const int ConnectionFailureThreshold = 3;
 
     /// <summary>Large-charge, price-increase, new-subscription and low-balance alerts from recent history.</summary>
     private async Task<IReadOnlyList<Alerts.ActivityAlert>> DetectActivityAsync(
