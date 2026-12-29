@@ -25,14 +25,14 @@ All prices come from configuration, never from code. The shipped `appsettings.js
 | `Billing:Stripe:WebhookSecret` | The endpoint signing secret, `whsec_...`. **Secret.** |
 | `Billing:Stripe:SuccessUrl`, `CancelUrl`, `PortalReturnUrl` | Absolute http(s) URLs Stripe sends the browser back to. Fixed in config; a request cannot choose them. |
 | `Billing:Stripe:WebhookToleranceSeconds` | Replay window for the signed timestamp, 300 by default (1 to 3600). |
-| `Billing:Stripe:AutomaticTax` | `false` by default. When `true`, Checkout sets `automatic_tax[enabled]=true`, collects the billing address and saves it to the existing customer (`customer_update[address]=auto`) so Stripe Tax can compute sales tax / VAT. See Sales tax below. |
+| `Billing:Stripe:AutomaticTax` | `true` by default (Stripe Tax is the sales-tax decision, #309). When `true`, Checkout sets `automatic_tax[enabled]=true`, collects the billing address and saves it to the existing customer (`customer_update[address]=auto`) so Stripe Tax can compute sales tax / VAT. See Sales tax below. |
 | `Billing:BasePlan:PriceId`, `Features[]` | The recurring Stripe Price for the base plan, and the feature keys it grants. |
 | `Billing:AddOns:N:PriceId`, `Features[]` | One Price per add-on (`tax` by default) and the feature keys it grants. |
 | `Billing:Packages:N` | `Id`, `Name`, `MonthlyPrice`, `PriceId`, `Standalone`, `IncludesConnectivity`, `Features[]`, `IncludesAddOns[]`. See Packages below. |
-| `Billing:Connectivity:PriceId` | The connectivity Price. Needed when connectivity is billed separately (`Included=false`) or sold on its own (`Standalone=true`). |
+| `Billing:Connectivity:PriceId` | Not needed by default: the $5 connectivity charge is included in the $5 base plan (#309), so there is no separate connectivity line item. Only needed if you opt back into `Included=false` or `Standalone=true`. |
 | `Billing:Connectivity:Included` | `true` (shipped): the base plan includes connectivity, so a base subscriber needs no connectivity line. |
-| `Billing:Connectivity:Standalone` | `true` (shipped): connectivity can also be bought without the base plan. |
-| `Billing:Licence:AccrualMode` | `ContinuousYear` (shipped, JetBrains style) or `Monthly`; `MonthsPerTrain` is 12. A lapsed licence keeps its add-ons. |
+| `Billing:Connectivity:Standalone` | `false` (shipped, #309): connectivity is not sold on its own; it comes with the base plan or a package that includes it. |
+| `Billing:Licence:AccrualMode` | `Monthly` (shipped, #309): every 12 whole paid months (`MonthsPerTrain`) earn one more release train, runs add together. `ContinuousYear` (JetBrains style, unbroken runs only) is available. A lapsed licence keeps its add-ons (pinned by a test). |
 | `TenantProtection:Directory`, `ConnectionStrings:directory`, `TenantProtection:DirectoryKey` | Required: the directory store holds the billing tables. |
 
 Every Price id (base plan, add-ons, packages, connectivity) must be distinct. Keep the two secrets out of `appsettings.json`: use user-secrets, environment variables (`Billing__Stripe__SecretKey`) or a secret file. They are never logged.
@@ -57,7 +57,7 @@ A connectivity-only or package-only subscription still creates paid periods (eve
 
 ## Sales tax (Stripe Tax)
 
-Set `Billing:Stripe:AutomaticTax=true` once Stripe Tax is ready. Because Checkout is created for an existing Customer, Stripe cannot infer an address: the session therefore also asks for the billing address (`billing_address_collection=required`) and writes it back to the customer (`customer_update[address]=auto`); without that Stripe rejects the session. **Operator items in the Stripe dashboard before turning it on:** enable Stripe Tax, set the business origin (head office) address, add tax registrations for each jurisdiction where you must collect, and give each product a tax code (Stripe Tax settings). Prices should be tax-exclusive. Test it in test mode first.
+`Billing:Stripe:AutomaticTax` is `true` by default, so Checkout always asks Stripe to compute tax (Stripe is the seller of record for tax calculation; registration and remittance stay with you). **Tax registration is a manual owner step**: until Stripe Tax is enabled and registrations exist, set `Billing:Stripe:AutomaticTax=false` or Checkout is rejected. Because Checkout is created for an existing Customer, Stripe cannot infer an address: the session therefore also asks for the billing address (`billing_address_collection=required`) and writes it back to the customer (`customer_update[address]=auto`); without that Stripe rejects the session. **Operator items in the Stripe dashboard before turning it on:** enable Stripe Tax, set the business origin (head office) address, add tax registrations for each jurisdiction where you must collect, and give each product a tax code (Stripe Tax settings). Prices should be tax-exclusive. Test it in test mode first.
 
 ## Stripe dashboard setup (owner)
 

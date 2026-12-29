@@ -199,6 +199,7 @@
          Forced via a direct PackageReference in FlowLedger.AppHost.csproj. -->
     <PackageVersion Include="MessagePack" Version="4.1.2" />
     <PackageVersion Include="MessagePack.Annotations" Version="4.1.2" />
+    <PackageVersion Include="YamlDotNet" Version="18.1.2" />
     <!-- Microsoft.OpenApi pinned to 2.7.5 (>= 2.7.5 clears GHSA-v5pm-xwqc-g5wc).
          DO NOT bump to Microsoft.OpenApi 3.x while on Microsoft.AspNetCore.OpenApi 10.0.x:
          AspNetCore.OpenApi 10.0.10's OpenApiXmlCommentSupport source generator targets the

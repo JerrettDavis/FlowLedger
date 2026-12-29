@@ -62,12 +62,13 @@ several instances share the work. Default off; with it off nothing above changes
 |---|---|
 | `Signup:Throttle:PerAddressPerHour` | Default `5`. Confirmation and reset emails any one recipient address can receive per hour, from any client. `0` disables. |
 | `Signup:Throttle:PerIpAddressPerHour` | Default `3`. Emails per (client IP, recipient address) pair per hour, so one client cannot spend the whole address budget. `0` disables. |
+| `Signup:Throttle:Store` | `Memory` (default) keeps the counts in each instance's memory. `Database` keeps them in the identity database (`identity.signup_throttle_hits`, created by the migration that runs with the identity store at startup), so every instance counts against one limit. Anything else fails startup. |
 | `Signup:Captcha:Provider` | `none` (default) or `turnstile` (Cloudflare Turnstile). |
 | `Signup:Captcha:SiteKey`, `SecretKey` or `SecretKeyFile` | Turnstile keys, required (and validated at startup) when the provider is `turnstile`. |
 | `Signup:Captcha:OnLogin` | Default `false`. When `true` (and the provider is `turnstile`) the sign-in form also carries the widget and the token is verified before the password is checked. Passkey and second-factor steps are unaffected. |
 
 A throttled request is answered exactly like an accepted one (same page, same status): it only suppresses the email, so the limit cannot be used to
-probe addresses. The windows slide over one hour, are kept in memory per instance and keyed by a hash. Behind a proxy, enable forwarded headers so the
+probe addresses. The windows slide over one hour, are keyed by a hash (neither addresses nor IPs are stored). With the default `Memory` store they are kept per instance, so N instances allow N times the limit and a restart forgets them; set `Signup:Throttle:Store=Database` behind more than one instance. The database store checks and records inside one transaction (on Postgres under a per-key advisory lock), prunes expired rows as it goes, and fails closed: if the identity database cannot be reached the email is withheld and the visitor still sees the normal answer. Instances compare against their own clocks, so keep them NTP-synced. Behind a proxy, enable forwarded headers so the
 client IP is the visitor's.
 
 With Turnstile on, the register and forgot-password forms show the widget and the server verifies the token with Cloudflare before doing anything else;

@@ -19,6 +19,8 @@
          reference (version from Directory.Packages.props) flows the patched 2.5.301. -->
     <PackageReference Include="MessagePack" />
     <PackageReference Include="MessagePack.Annotations" />
+    <!-- GHSA-r5w3-c3gf-w53h: Aspire pulls YamlDotNet 18.1.0 transitively; pin patched 18.1.2. -->
+    <PackageReference Include="YamlDotNet" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
   </ItemGroup>

@@ -220,6 +220,20 @@ public sealed class BillingPackagesTests
     }
 
     [Fact]
+    public void A_lapsed_licence_keeps_the_tax_add_on_it_paid_for_but_not_one_it_never_bought()
+    {
+        // #309 owner decision 6: two paid years (2025.1 covers +2 trains = 2026.1), then lapsed on 2027-01-01; "now" is after the lapse.
+        var clock = TestClock.At(D(2027, 3, 1));
+        var period = P(D(2025, 1, 1), D(2027, 1, 1));
+
+        var withTax = new EntitlementService(Shipped(), new FixedLicence(new LicenceRecord([period], ["tax"], false, true)), clock);
+        var withoutTax = new EntitlementService(Shipped(), new FixedLicence(new LicenceRecord([period], [], false, true)), clock);
+
+        withTax.Allows(FeatureCatalogue.TaxEstimator, T2026_1).Should().BeTrue("a lapsed licence keeps its add-ons of the covered train");
+        withoutTax.Allows(FeatureCatalogue.TaxEstimator, T2026_1).Should().BeFalse("a lapsed licence does not gain an add-on it never bought");
+    }
+
+    [Fact]
     public void A_package_that_is_no_longer_configured_grants_nothing()
     {
         Gate(Shipped(), Paid(basePlan: false, packages: ["retired"])).Allows(FeatureCatalogue.BusinessAccounts, App).Should().BeFalse();

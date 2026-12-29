@@ -213,6 +213,81 @@ public sealed partial class TotpTests
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
     }
 
+    [Fact]
+    public async Task Reauthentication_for_account_deletion_needs_the_password_and_only_enrolled_accounts_also_a_code()
+    {
+        await using var host = await SignupTestHost.StartAsync(OnConfig());
+        var browser = host.Browser();
+        await RegisterAndConfirmAsync(host, browser);
+        await using var scope = host.Services.CreateAsyncScope();
+        var users = scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<ApplicationUser>>();
+        var userId = (await users.FindByEmailAsync(Email))!.Id;
+        var accounts = scope.ServiceProvider.GetRequiredService<LocalAccountService>();
+
+        (await accounts.ReauthenticateAsync(userId, "wrong-wrong-wrong", null)).Outcome.Should().Be(MfaChangeOutcome.InvalidPassword);
+        (await accounts.ReauthenticateAsync(userId, null, null)).Outcome.Should().Be(MfaChangeOutcome.InvalidPassword);
+        (await accounts.ReauthenticateAsync(userId, Password, null)).Outcome.Should().Be(MfaChangeOutcome.Succeeded, "no second factor is enrolled");
+        (await accounts.ReauthenticateAsync(Guid.NewGuid(), Password, null)).Outcome.Should().Be(MfaChangeOutcome.NotAvailable, "no local account, nothing to confirm");
+
+        var (_, enrol) = await browser.GetAsync("/auth/security/totp");
+        var key = KeyFrom(enrol);
+        await browser.PostFormAsync("/auth/security/totp", "/auth/security/totp/enable", new() { ["password"] = Password, ["code"] = CodeFor(key) });
+
+        await using var fresh = host.Services.CreateAsyncScope(); // the first scope still tracks the pre-enrolment user row
+        accounts = fresh.ServiceProvider.GetRequiredService<LocalAccountService>();
+        (await accounts.ReauthenticateAsync(userId, Password, null)).Outcome.Should().Be(MfaChangeOutcome.InvalidCode, "an enrolled account must also give a code");
+        (await accounts.ReauthenticateAsync(userId, Password, "000000")).Outcome.Should().Be(MfaChangeOutcome.InvalidCode);
+        (await accounts.ReauthenticateAsync(userId, Password, CodeFor(key))).Outcome.Should().Be(MfaChangeOutcome.Succeeded);
+    }
+
+    [Fact]
+    public async Task Reauthentication_reads_fresh_state_each_time_so_a_lockout_from_another_scope_is_honoured()
+    {
+        await using var host = await SignupTestHost.StartAsync(OnConfig());
+        var browser = host.Browser();
+        await RegisterAndConfirmAsync(host, browser);
+        Guid userId;
+        await using (var lookup = host.Services.CreateAsyncScope())
+        {
+            userId = (await lookup.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Identity.UserManager<ApplicationUser>>().FindByEmailAsync(Email))!.Id;
+        }
+
+        async Task<MfaChangeOutcome> AttemptAsync(string password)
+        {
+            await using var scope = host.Services.CreateAsyncScope();
+            return (await scope.ServiceProvider.GetRequiredService<LocalAccountService>().ReauthenticateAsync(userId, password, null)).Outcome;
+        }
+
+        (await AttemptAsync(Password)).Should().Be(MfaChangeOutcome.Succeeded);
+        for (var i = 0; i < 5; i++)
+        {
+            await AttemptAsync("wrong-wrong-wrong");
+        }
+
+        (await AttemptAsync(Password)).Should().Be(MfaChangeOutcome.LockedOut, "wrong answers from earlier scopes lock the account, and the right password no longer passes");
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(299, true)]
+    [InlineData(301, false)]
+    [InlineData(-3600, false)]
+    public void Only_a_session_that_began_in_the_last_few_minutes_counts_as_a_fresh_sign_in(int ageSeconds, bool expected)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var user = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim("fl_session_start", now.AddSeconds(-ageSeconds).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture))], "test"));
+
+        FlowLedger.Web.Auth.SessionClaims.IsFreshSignIn(user, now).Should().Be(expected);
+    }
+
+    [Fact]
+    public void A_session_without_a_start_stamp_is_never_fresh()
+    {
+        FlowLedger.Web.Auth.SessionClaims.IsFreshSignIn(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity("test")), DateTimeOffset.UtcNow).Should().BeFalse();
+        FlowLedger.Web.Auth.SessionClaims.IsFreshSignIn(null, DateTimeOffset.UtcNow).Should().BeFalse();
+    }
+
     private static async Task<(TestBrowser Browser, IReadOnlyList<string> Recovery, string Key)> EnrolSignedInAsync(SignupTestHost host)
     {
         var browser = host.Browser();

@@ -479,10 +479,10 @@ Stripe verified in the wizard in **test mode**, products/prices/portal/webhook c
 | `Billing:Mode` | `Enabled`, on the **api AND the web host** (`Billing__Mode=Enabled` on both): the web app reads the same key to show Subscription; a mismatch is safe but hides the page. |
 | `Billing:Stripe:SecretKey`, `WebhookSecret` | Secrets: environment or file, never `appsettings.json`. |
 | `Billing:Stripe:SuccessUrl`, `CancelUrl`, `PortalReturnUrl` | Absolute http(s) URLs. |
-| `Billing:Stripe:AutomaticTax` | Default `false`. `true` needs Stripe Tax enabled, an origin address and your registrations in the Stripe dashboard. |
+| `Billing:Stripe:AutomaticTax` | Default `true` (#309). It needs Stripe Tax enabled, an origin address and your registrations in the Stripe dashboard. |
 | `Billing:BasePlan:PriceId`, `Billing:AddOns:N:PriceId`, `Billing:Packages:N:PriceId` | One distinct Stripe price per item: add-on `tax`, packages `business` and `premium`, plus the base plan. The wizard's price field takes `id=price` pairs for add-ons and packages. |
 | `Billing:Connectivity:PriceId` | Required whenever `Billing:Connectivity:Included=false` **or** `Billing:Connectivity:Standalone=true` (shipped true). |
-| `Billing:Licence:AccrualMode` | `Monthly` or (shipped default) `ContinuousYear`; `MonthsPerTrain` 12. |
+| `Billing:Licence:AccrualMode` | (shipped default, #309) `Monthly` or `ContinuousYear`; `MonthsPerTrain` 12. |
 
 **Order:** test mode end to end (Stripe CLI `stripe listen`, test card `4242 4242 4242 4242`) with sign-up `Invite`; then live keys (typed confirmation in the wizard) and, last, sign-up `Open`.
 
