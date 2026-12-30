@@ -13,7 +13,7 @@ public static class OnboardingCopy
         {
             "demo" => "Use Connect & Sync in the top bar to load demo data",
             "sandbox" => "Use Connect & Sync in the top bar to load sandbox data",
-            "production" => "Use Connect bank in the top bar to link an institution (owner only)",
+            "production" => "Use Connect bank in the top bar to link an institution when available",
             _ => "Connect a data source from the top bar, or add records by hand",
         };
         return string.IsNullOrWhiteSpace(then) ? body + "." : $"{body}, {then}.";

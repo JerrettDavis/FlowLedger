@@ -77,6 +77,17 @@ public sealed partial class SyncCoordinator(
     }
 
     public Task SyncNowAsync() => RunSyncAsync(auto: false);
+    internal Task<bool> SyncBridgeAsync() => RunSyncAsync(auto: false);
+
+    internal async Task OpenSimpleFinAsync()
+    {
+        var dialog = await dialogs.ShowAsync<Components.Dialogs.SimpleFinDialog>("Connect SimpleFIN Bridge",
+            new DialogOptions { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false });
+        if (await dialog.Result is { Canceled: false, Data: true })
+        {
+            nav.NavigateTo("accounts", forceLoad: true);
+        }
+    }
 
     public async Task ConnectAndSyncAsync()
     {
@@ -175,12 +186,7 @@ public sealed partial class SyncCoordinator(
             switch (option.Flow)
             {
                 case "personal-bridge":
-                    var dialog = await dialogs.ShowAsync<Components.Dialogs.SimpleFinDialog>("Connect SimpleFIN Bridge");
-                    if (await dialog.Result is { Canceled: false, Data: true })
-                    {
-                        snackbar.Add("Your SimpleFIN Bridge connection is saved.", Severity.Success);
-                        await SyncNowAsync();
-                    }
+                    await OpenSimpleFinAsync();
 
                     return null;
                 case "embedded":
@@ -370,7 +376,7 @@ public sealed partial class SyncCoordinator(
         }
     }
 
-    private async Task RunSyncAsync(bool auto)
+    private async Task<bool> RunSyncAsync(bool auto)
     {
         Set(syncing: true, "Syncing");
         try
@@ -385,7 +391,7 @@ public sealed partial class SyncCoordinator(
                     snackbar.Add($"Sync {Announcement}", Severity.Info);
                 }
 
-                return;
+                return false;
             }
 
             LastSyncedAt = DateTimeOffset.UtcNow;
@@ -401,11 +407,12 @@ public sealed partial class SyncCoordinator(
                     Announcement = "Sync finished";
                 }
 
-                return;
+                return result is not null;
             }
 
             Announcement = result is not null ? $"Sync complete: {result.TransactionsAdded} new transactions" : "Sync complete";
             snackbar.Add(result is not null ? $"Sync complete — {result.TransactionsAdded} new transactions" : "Sync complete", Severity.Success);
+            return result is not null;
         }
         catch (Exception ex)
         {
@@ -421,6 +428,8 @@ public sealed partial class SyncCoordinator(
                 Announcement = "Sync failed";
                 snackbar.AddFailure(ex, "Sync failed");
             }
+
+            return false;
         }
         finally
         {

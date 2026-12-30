@@ -43,7 +43,7 @@
     {
         @if (IsOwner)
         {
-            <MudTooltip Text="Link a bank or credit union (opens your provider's secure widget)">
+            <MudTooltip Text="Choose a bank connection or follow the SimpleFIN setup guide">
                 <MudButton StartIcon="@Icons.Material.Filled.AccountBalance" Color="Color.Inherit" Variant="Variant.Text"
                            OnClick="Sync.ConnectBankAsync" Disabled="Sync.Syncing" aria-label="Connect bank">
                     <span class="fl-bar-label">Connect bank</span>
@@ -134,7 +134,7 @@
     /// <summary>Environment and backup state from the layout; decides which sync actions exist.</summary>
     [Parameter, EditorRequired] public LayoutStatus Status { get; set; } = LayoutStatus.Unknown;
 
-    /// <summary>Only the household owner can link banks.</summary>
+    /// <summary>Show the bank action for eligible household and personal connections.</summary>
     [Parameter] public bool IsOwner { get; set; } = true;
 
     [Parameter] public EventCallback OnToggleDrawer { get; set; }

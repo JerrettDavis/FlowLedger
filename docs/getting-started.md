@@ -1,5 +1,7 @@
 # Getting Started
 
+Already signed in? [Connect your bank with SimpleFIN](simplefin-setup.md) using the four-step illustrated checklist.
+
 ## Prerequisites
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (10.0.109 or later; see `global.json`)

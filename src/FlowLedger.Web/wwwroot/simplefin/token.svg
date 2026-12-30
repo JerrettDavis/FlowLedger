@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464 136" font-family="Arial, sans-serif" font-size="16" fill="#173957">
+  <title>SimpleFIN Bridge to Setup token</title>
+  <rect width="464" height="136" rx="14" fill="#e5f2f7"/>
+  <g transform="translate(12,12)"><rect width="192" height="112" rx="10" fill="#fff" stroke="#b1cfde"/><path d="M0 31H192" stroke="#d0e1e9"/><text x="14" y="21" font-weight="bold">SimpleFIN Bridge</text><text x="15" y="56">New app</text><rect x="14" y="69" width="164" height="31" rx="6" fill="#15588a"/><text x="96" y="90" text-anchor="middle" fill="white" font-weight="bold">FlowLedger</text></g>
+  <path d="M216 68h31m-10-10 10 10-10 10" fill="none" stroke="#08796c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(260,12)"><rect width="192" height="112" rx="10" fill="#fff" stroke="#b1cfde"/><path d="M0 31H192" stroke="#d0e1e9"/><text x="14" y="21" font-weight="bold">Setup token</text><text x="15" y="58" letter-spacing="3">••••••••••••</text><rect x="14" y="69" width="164" height="31" rx="6" fill="#15588a"/><text x="96" y="90" text-anchor="middle" fill="white" font-weight="bold">Copy token</text></g>
+</svg>

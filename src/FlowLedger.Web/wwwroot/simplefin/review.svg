@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 464 136" font-family="Arial, sans-serif" font-size="16" fill="#173957">
+  <title>Accounts to Transactions</title>
+  <rect width="464" height="136" rx="14" fill="#e5f2f7"/>
+  <g transform="translate(12,12)"><rect width="192" height="112" rx="10" fill="#fff" stroke="#b1cfde"/><path d="M0 31H192" stroke="#d0e1e9"/><text x="14" y="21" font-weight="bold">Accounts</text><path d="M20 60L42 46L64 60Z M24 66V85M36 66V85M48 66V85M60 66V85M19 91H65" stroke="#245784" stroke-width="4" fill="#c9e8ff" stroke-linejoin="round"/><text x="77" y="62">Checking</text><text x="77" y="85">$825.00</text></g>
+  <path d="M216 68h31m-10-10 10 10-10 10" fill="none" stroke="#08796c" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <g transform="translate(260,12)"><rect width="192" height="112" rx="10" fill="#fff" stroke="#b1cfde"/><path d="M0 31H192" stroke="#d0e1e9"/><text x="14" y="21" font-weight="bold">Transactions</text><text x="14" y="60">Groceries</text><text x="14" y="92">Deposit</text><text x="178" y="60" text-anchor="end">−$35</text><text x="178" y="92" text-anchor="end" fill="#08796c">+$500</text></g>
+</svg>

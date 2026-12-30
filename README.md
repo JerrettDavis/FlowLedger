@@ -163,7 +163,7 @@ By default, FlowLedger uses simulated (fake) bank data — no credentials needed
 
 | Connector | Enable with | Best for |
 |---|---|---|
-| **SimpleFIN Bridge** | `SimpleFin__Enabled=true`, `SimpleFin__AccessUrl` (claim with `scripts/simplefin-claim.ps1`) | Tracking your own accounts. Link institutions on the Bridge site; FlowLedger reads them. Household tenant only |
+| **SimpleFIN Bridge** | `SimpleFin__Enabled=true` and `Secrets__EncryptionKey` on the API and worker | [Follow the illustrated setup guide](docs/simplefin-setup.md) to connect your own Bridge and verify your first sync. |
 | **Quiltt** | `Quiltt__Enabled=true` + keys ([ADR 0017](docs/adr/0017-quiltt-embedded-connector.md)) | Multi-user installs: every user links banks inside the app |
 | **MX** | `Mx__Enabled=true`, `Mx__ApiKey`, `Mx__ClientId`, `Mx__BaseUrl`, `Mx__WebhookSecret` ([MX guide](docs/architecture/mx-integration.md)) | A direct MX contract. Household tenant only |
 

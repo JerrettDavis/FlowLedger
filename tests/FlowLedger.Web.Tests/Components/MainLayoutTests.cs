@@ -14,7 +14,7 @@ namespace FlowLedger.Web.Tests.Components;
 
 public sealed class MainLayoutTests : BunitContext, IAsyncLifetime
 {
-    private sealed class CountingHandler(string environment) : HttpMessageHandler
+    private sealed class CountingHandler(string environment, bool bridge = false) : HttpMessageHandler
     {
         private int _calls;
         public int Calls => _calls;
@@ -22,6 +22,12 @@ public sealed class MainLayoutTests : BunitContext, IAsyncLifetime
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Interlocked.Increment(ref _calls);
+            if (request.RequestUri!.AbsolutePath == "/api/integrations/link-options")
+            {
+                var options = bridge ? """[{"id":"SimpleFIN","name":"SimpleFIN Bridge","flow":"personal-bridge"}]""" : "[]";
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(options, Encoding.UTF8, "application/json") });
+            }
+
             var json = request.RequestUri!.AbsolutePath == "/api/environment"
                 ? $$"""{"environment":"{{environment}}","isProduction":{{(environment == "production" ? "true" : "false")}}}"""
                 : """{"environment":"x","backup":{"healthy":true,"stale":false,"offsiteConfigured":true,"lastSuccessUtc":null,"lastRun":null,"runs":[]},"providerUsage":{"provider":"x","callsToday":0,"callsThisMonth":0,"dailyBudget":1,"monthlyBudget":1,"paused":false,"byEndpoint":[]}}""";
@@ -129,7 +135,22 @@ public sealed class MainLayoutTests : BunitContext, IAsyncLifetime
     private static readonly FlowLedger.Web.Auth.OidcOptions Oidc = new() { Authority = "https://idp.test/", ClientId = "fl" };
 
     [Fact]
-    public void Non_owner_never_sees_connect_bank_but_can_still_sync()
+    public void New_tenant_can_open_the_personal_bridge_guide()
+    {
+        Arrange(new CountingHandler("production", bridge: true));
+        Services.AddSingleton(Oidc);
+        var auth = this.AddAuthorization();
+        auth.SetAuthorized("member");
+        auth.SetClaims(new System.Security.Claims.Claim("fl_tenant", Guid.NewGuid().ToString()));
+
+        var cut = RenderLayout();
+        cut.WaitForAssertion(() => cut.Find("button[aria-label='Connect bank']").Should().NotBeNull());
+        cut.Find("button[aria-label='Connect bank']").Click();
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Link your bank"));
+    }
+
+    [Fact]
+    public void Non_owner_without_a_personal_connector_can_still_sync()
     {
         Arrange("production");
         Services.AddSingleton(Oidc);
