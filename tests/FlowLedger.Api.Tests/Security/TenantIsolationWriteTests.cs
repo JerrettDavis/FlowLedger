@@ -190,6 +190,8 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         "GET /api/integrations/connectors/{connectorId}/available-accounts",
         "POST /api/integrations/quiltt/session",
         "POST /api/integrations/simplefin", // SimpleFinOnboardingTests uses a real directory login and a stub Bridge.
+        "POST /api/integrations/simplefin/preview",
+        "POST /api/integrations/simplefin/select",
         "POST /api/query/ask",
         "POST /api/tax/estimate",
     };

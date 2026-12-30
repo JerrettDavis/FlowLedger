@@ -3,6 +3,24 @@ namespace FlowLedger.Web.ApiClient;
 public sealed partial class FlowLedgerApiClient
 {
 
+    internal sealed record BridgeAccount(string Id, string Name);
+    internal sealed record BridgePreview(Guid PreviewId, BridgeAccount[] Accounts);
+    internal sealed record BridgeSelection(Guid PreviewId, string[] Accounts, DateOnly From);
+
+    internal async Task<BridgePreview?> PreviewBridgeAsync(string credential, CancellationToken ct = default)
+    {
+        using var response = await _http.PostAsJsonAsync("/api/integrations/simplefin/preview", new { credential }, JsonOptions, ct);
+        return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<BridgePreview>(JsonOptions, ct) : null;
+    }
+
+    internal async Task<bool> ApplyBridgeAsync(BridgeSelection selection, Guid? user = null, string? code = null, CancellationToken ct = default)
+    {
+        using var response = user.HasValue
+            ? await _http.PostAsJsonAsync("/api/users/link", new { userId = user, code, sharing = selection }, JsonOptions, ct)
+            : await _http.PostAsJsonAsync("/api/integrations/simplefin/select", selection, JsonOptions, ct);
+        return response.IsSuccessStatusCode;
+    }
+
     internal async Task<bool> ConnectSimpleFinAsync(string credential, CancellationToken ct = default)
     {
         using var response = await _http.PostAsJsonAsync("/api/integrations/simplefin", new { credential }, JsonOptions, ct);

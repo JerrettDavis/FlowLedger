@@ -28,11 +28,18 @@
                     <MudText Typo="Typo.body2">The token works once. Keep it private and use a separate token for each app.</MudText>
                     <MudCheckBox T="bool" @bind-Value="_copied" Label="I copied my setup token" Color="Color.Primary" />
                     break;
+                case 2 when _preview is not null:
+                    <BridgeAccountPicker Accounts="@(_preview.Accounts.Select(a => (a.Id, a.Name)).ToList())" Busy="_busy" Selected="ApplyAsync" />
+                    @if (_error)
+                    {
+                        <MudAlert Severity="Severity.Error">Could not save this selection. Retry or go back and use a fresh token if the preview expired.</MudAlert>
+                    }
+                    break;
                 case 2:
                     <MudText>Paste your token below. If you already claimed it, paste the full SimpleFIN access URL instead. Never enter your bank password here.</MudText>
                     <MudTextField T="string" Label="Setup token or access URL" @bind-Value="_input" InputType="InputType.Password"
                                   Immediate="true" Disabled="_busy" autocomplete="off" Variant="Variant.Outlined" />
-                    <MudText Typo="Typo.body2">FlowLedger encrypts your access URL. Saving replaces your own Bridge connection. Everyone in this household can see the imported accounts and transactions.</MudText>
+                    <MudText Typo="Typo.body2">Preview accounts privately first. Confirming your selection replaces your own encrypted Bridge connection.</MudText>
                     @if (_error)
                     {
                         <MudAlert Severity="Severity.Error" role="alert">Couldn’t confirm the connection. Check your login and paste the full access URL or create a fresh token in Bridge. A used token won’t work again.</MudAlert>
@@ -66,11 +73,11 @@
         {
             <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_step == 0 ? !_linked : !_copied)" OnClick="Next">Next</MudButton>
         }
-        else if (_step == 2)
+        else if (_step == 2 && _preview is null)
         {
-            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))" OnClick="SaveAsync">@(_busy ? "Connecting…" : "Connect and sync")</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))" OnClick="SaveAsync">@(_busy ? "Loading…" : "Choose accounts")</MudButton>
         }
-        else if (!_busy)
+        else if (_step == 3 && !_busy)
         {
             @if (!_synced && !_reviewed)
             {
@@ -90,7 +97,7 @@
     [
         "Checking and savings accounts appear in SimpleFIN Bridge.",
         "Create a FlowLedger app connection in Bridge and copy the masked token.",
-        "Paste the single-use token in FlowLedger and choose Connect and sync.",
+        "Paste the single-use token in FlowLedger and choose accounts.",
         "Example checking balance and recent transactions to compare with your bank.",
     ];
 
@@ -102,6 +109,7 @@
     private string _input = "";
     private bool _busy;
     private bool _error;
+    private FlowLedger.Web.ApiClient.FlowLedgerApiClient.BridgePreview? _preview;
 
     private void Cancel() => MudDialog.Cancel();
     private void Finish() => MudDialog.Close(DialogResult.Ok(true));
@@ -112,7 +120,11 @@
     {
         _input = "";
         _error = false;
-        _step--;
+        if (_preview is null)
+        {
+            _step--;
+        }
+        _preview = null;
     }
 
     private async Task SaveAsync()
@@ -125,7 +137,12 @@
         _busy = true;
         try
         {
-            _error = !await Api.ConnectSimpleFinAsync(_input);
+            _preview = await Api.PreviewBridgeAsync(_input);
+            _error = _preview is null || _preview.Accounts.Length == 0;
+            if (_error)
+            {
+                _preview = null;
+            }
         }
         catch (Exception)
         {
@@ -136,9 +153,32 @@
             _input = "";
             _busy = false;
         }
+    }
+
+    private async Task ApplyAsync((string[] Accounts, DateOnly From) choice)
+    {
+        if (_busy || _preview is null)
+        {
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            _error = !await Api.ApplyBridgeAsync(new(_preview.PreviewId, choice.Accounts, choice.From));
+        }
+        catch (Exception)
+        {
+            _error = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
 
         if (!_error)
         {
+            _preview = null;
             _step = 3;
             await SyncAsync();
         }

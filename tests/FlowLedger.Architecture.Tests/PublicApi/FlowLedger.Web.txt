@@ -70,6 +70,7 @@ class FlowLedger.Web.Components.Setup.RehearsalPanel
 class FlowLedger.Web.Components.Shared.AlertsPanel
 class FlowLedger.Web.Components.Shared.AllocationLegend
 class FlowLedger.Web.Components.Shared.AppErrorBoundary
+class FlowLedger.Web.Components.Shared.BridgeAccountPicker
 class FlowLedger.Web.Components.Shared.CardSkeleton
 class FlowLedger.Web.Components.Shared.CategoryChip
 class FlowLedger.Web.Components.Shared.CategoryPicker

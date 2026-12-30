@@ -36,6 +36,8 @@ public static partial class DependencyInjection
         // The first enabled connector (SimpleFIN, MX, Quiltt, Simulated) is also the un-keyed "primary" IFinancialDataProvider for older call sites.
         var connectors = new List<ConnectorDescriptor>();
         services.AddScoped<SimpleFinBridgeStore>();
+        services.AddMemoryCache();
+        services.AddScoped<FlowLedger.Application.Features.Users.IBridgeSharing, BridgeSharing>();
         if (simpleFinEnabled)
         {
             services.AddSimpleFinProvider(configuration, registerAsDefault: connectors.Count == 0);

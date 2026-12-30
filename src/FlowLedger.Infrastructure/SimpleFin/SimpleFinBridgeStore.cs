@@ -7,6 +7,7 @@ using FlowLedger.Integrations.Abstractions;
 using FlowLedger.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace FlowLedger.Infrastructure.SimpleFin;
@@ -23,6 +24,10 @@ internal sealed partial class SimpleFinBridgeStore(
     {
         public required Guid NamespaceId { get; init; }
         public required string Url { get; init; }
+        // Null is the pre-selection, all-accounts contract. A selection never auto-adds new accounts.
+        public string[]? Accounts { get; init; }
+        public DateOnly? From { get; init; }
+        public int HistoryDays { get; init; }
     }
 
     internal bool Enabled => _ring.CanSeal && bool.TryParse(configuration["SimpleFin:Enabled"], out var on) && on;
@@ -95,6 +100,73 @@ internal sealed partial class SimpleFinBridgeStore(
             .Select(pair => pair.Value).DistinctBy(b => b.Url, StringComparer.Ordinal).ToList();
     }
 
+    internal string ProtectPreview(string url, Guid id) =>
+        SecretBox.SealV2(url, _ring, SecretBox.Aad(tenant.TenantId, "bridge-preview", id));
+
+    internal string? OpenPreview(string sealedUrl, Guid id) =>
+        SecretBox.Open(sealedUrl, _ring, SecretBox.Aad(tenant.TenantId, "bridge-preview", id));
+
+    internal async Task<bool> CanConnectAsync(Guid? login, CancellationToken ct)
+    {
+        var owners = await OwnersAsync(ct);
+        return login.HasValue ? owners.Contains(login.Value) :
+            owners.Count == 0 && tenant.TenantId == TenancySettings.Legacy(configuration).LegacyTenantId;
+    }
+
+    internal async Task<string?> PersonalUrlAsync(Guid login, CancellationToken ct)
+    {
+        if (!Enabled || !(await OwnersAsync(ct)).Contains(login))
+        {
+            return null;
+        }
+
+        var (_, links) = await LoadAsync(ct);
+        // An adopted operator credential is never portable, even if only one owner remains.
+        return links.TryGetValue(login, out var link) && link.NamespaceId != Guid.Empty
+            && links.Values.Count(b => b.Url == link.Url) == 1 ? link.Url : null;
+    }
+
+    private sealed class Destination(Guid id) : ITenantContext
+    {
+        public Guid TenantId => id;
+        public Guid UserId => id;
+    }
+
+    internal async Task<bool> ShareAsync(Guid target, Guid login, string url, string[] accounts, DateOnly from,
+        IServiceProvider services, CancellationToken ct)
+    {
+        if (await PersonalUrlAsync(login, ct) != url)
+        {
+            return false;
+        }
+
+        var destination = new Destination(target);
+        await using var context = await services.GetRequiredService<Sharding.LedgerShards>().ForTenantAsync(services, destination, ct);
+        var store = new SimpleFinBridgeStore(context, directory, destination, configuration, clock, logger);
+        return await store.SaveSelectionAsync(login, url, accounts, from, ct);
+    }
+
+    internal async Task<bool> SaveSelectionAsync(Guid login, string url, string[] accounts, DateOnly from, CancellationToken ct)
+    {
+        var (row, links) = await LoadAsync(ct);
+        if (links.Any(pair => pair.Key != login && pair.Value.Url == url))
+        {
+            return false;
+        }
+
+        var ns = links.TryGetValue(login, out var previous) && previous.Url == url ? previous.NamespaceId : Guid.NewGuid();
+        links[login] = new Bridge
+        {
+            NamespaceId = ns,
+            Url = url,
+            Accounts = accounts,
+            From = from,
+            HistoryDays = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).DayNumber - from.DayNumber + 1,
+        };
+        await SaveAsync(row, links, ct);
+        return true;
+    }
+
     internal async Task<bool> ConnectAsync(Guid? login, string input, CancellationToken ct)
     {
         if (!Enabled || string.IsNullOrWhiteSpace(input))
@@ -102,10 +174,8 @@ internal sealed partial class SimpleFinBridgeStore(
             return false;
         }
 
-        var owners = await OwnersAsync(ct);
         var owner = login ?? tenant.TenantId;
-        if (login.HasValue ? !owners.Contains(owner) : owners.Count != 0 ||
-            tenant.TenantId != TenancySettings.Legacy(configuration).LegacyTenantId)
+        if (!await CanConnectAsync(login, ct))
         {
             return false;
         }

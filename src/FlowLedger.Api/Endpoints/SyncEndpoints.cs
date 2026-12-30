@@ -1,6 +1,8 @@
 using System.Globalization;
+using FlowLedger.Api.Tenancy;
 using FlowLedger.Application.Abstractions;
 using FlowLedger.Application.Features.Billing;
+using FlowLedger.Application.Features.Users;
 using FlowLedger.Infrastructure;
 using FlowLedger.Infrastructure.DataSafety;
 using FlowLedger.Infrastructure.Sync;
@@ -21,6 +23,16 @@ internal static class SyncEndpoints
     internal static IEndpointRouteBuilder MapSyncEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api").WithTags("Sync");
+
+        group.MapPost("/integrations/simplefin/preview", async (SimpleFinInput body, IBridgeSharing sharing,
+            IActingLogin actor, ITenantContext tenant, CancellationToken ct) =>
+            await sharing.PreviewAsync(actor.LoginFor(tenant.TenantId), body.Credential, ct) is { } preview
+                ? Results.Ok(preview) : Results.BadRequest()).WithName("PreviewSimpleFin").RequireRateLimiting("write");
+
+        group.MapPost("/integrations/simplefin/select", async (BridgeSelection body, IBridgeSharing sharing,
+            IActingLogin actor, ITenantContext tenant, CancellationToken ct) =>
+            await sharing.ApplyAsync(actor.LoginFor(tenant.TenantId), body, null, null, ct) == LinkOutcome.Linked
+                ? Results.NoContent() : Results.BadRequest()).WithName("SelectSimpleFin").RequireRateLimiting("write");
 
         group.MapPost("/integrations/simplefin", async (SimpleFinInput body, FlowLedger.Infrastructure.SimpleFin.SimpleFinBridgeStore bridges,
             FlowLedger.Api.Tenancy.IActingLogin actor, ITenantContext tenant, CancellationToken ct) =>

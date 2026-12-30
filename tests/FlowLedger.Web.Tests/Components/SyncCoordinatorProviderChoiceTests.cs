@@ -29,8 +29,9 @@ public sealed class SyncCoordinatorProviderChoiceTests : BunitContext, IAsyncLif
             var path = request.RequestUri!.AbsolutePath;
             return Task.FromResult(path switch
             {
-                "/api/integrations/simplefin" when reject => Json(HttpStatusCode.BadRequest, "{}"),
-                "/api/integrations/simplefin" => Json(HttpStatusCode.NoContent, "{}"),
+                "/api/integrations/simplefin/preview" when reject => Json(HttpStatusCode.BadRequest, "{}"),
+                "/api/integrations/simplefin/preview" => Json(HttpStatusCode.OK, """{"previewId":"00000000-0000-0000-0000-000000000001","accounts":[{"id":"a","name":"Savings"}]}"""),
+                "/api/integrations/simplefin/select" => Json(HttpStatusCode.NoContent, "{}"),
                 "/api/sync" when paused => Json(HttpStatusCode.OK, """{"paused":true,"pausedReason":"Paused"}"""),
                 "/api/sync" => Json(HttpStatusCode.OK, """{"transactionsAdded":3}"""),
                 "/api/integrations/link-options" => Json(HttpStatusCode.OK, linkOptions),
@@ -118,6 +119,10 @@ public sealed class SyncCoordinatorProviderChoiceTests : BunitContext, IAsyncLif
         provider.FindAll("button").Single(b => b.TextContent.Trim() == "Next").Click();
         await provider.WaitForAssertionAsync(() => provider.FindAll("input[type=password]").Should().ContainSingle());
         provider.Find("input[type=password]").Input("fake-credential");
+        provider.FindAll("button").Single(b => b.TextContent.Contains("Choose accounts")).Click();
+        await provider.WaitForAssertionAsync(() => provider.Markup.Should().Contain("Choose what to share"));
+        provider.FindAll("button").Single(b => b.TextContent.Contains("Connect and sync")).HasAttribute("disabled").Should().BeTrue();
+        provider.Find("input[type=checkbox]").Change(true);
         provider.FindAll("button").First(b => b.TextContent.Contains("Connect and sync")).Click();
         await provider.WaitForAssertionAsync(() => provider.Markup.Should().Contain("Verify your first sync"));
         provider.FindAll("button").Single(b => b.TextContent.Trim() == "Finish").HasAttribute("disabled").Should().BeTrue();
@@ -139,7 +144,13 @@ public sealed class SyncCoordinatorProviderChoiceTests : BunitContext, IAsyncLif
         await provider.WaitForAssertionAsync(() => provider.Markup.Should().Contain("Link your bank"));
         provider.FindAll("button").Single(b => b.TextContent.Contains("I already have")).Click();
         provider.Find("input[type=password]").Input("one-use-only");
-        provider.FindAll("button").Single(b => b.TextContent.Contains("Connect and sync")).Click();
+        provider.FindAll("button").Single(b => b.TextContent.Contains("Choose accounts")).Click();
+        if (!reject)
+        {
+            await provider.WaitForAssertionAsync(() => provider.Markup.Should().Contain("Choose what to share"));
+            provider.Find("input[type=checkbox]").Change(true);
+            provider.FindAll("button").Single(b => b.TextContent.Contains("Connect and sync")).Click();
+        }
         await provider.WaitForAssertionAsync(() => provider.Markup.Should().Contain(reject ? "fresh token" : "Retry sync"));
         provider.Markup.Should().NotContain("one-use-only");
         provider.FindAll("input[type=password]").Should().HaveCount(reject ? 1 : 0);

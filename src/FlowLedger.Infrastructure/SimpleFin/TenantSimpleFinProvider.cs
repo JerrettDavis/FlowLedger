@@ -23,8 +23,8 @@ internal sealed class TenantSimpleFinProvider(
     public ProviderCapabilities Capabilities => ProviderCapabilities.Accounts |
         ProviderCapabilities.IncrementalTransactions | ProviderCapabilities.ConnectionHealth;
 
-    private readonly Dictionary<string, (SimpleFinFinancialDataProvider Client, string Account, string Prefix)> _routes = new(StringComparer.Ordinal);
-    private List<(SimpleFinFinancialDataProvider Client, string Prefix)>? _connections;
+    private readonly Dictionary<string, (SimpleFinFinancialDataProvider Client, string Account, string Prefix, DateOnly? From)> _routes = new(StringComparer.Ordinal);
+    private List<(SimpleFinFinancialDataProvider Client, string Prefix, SimpleFinBridgeStore.Bridge Policy)>? _connections;
     private ConnectionHealth _health = ConnectionHealth.Healthy;
 
     public async Task<bool> PrepareAsync(CancellationToken ct)
@@ -32,13 +32,16 @@ internal sealed class TenantSimpleFinProvider(
         if (_connections is null)
         {
             var links = await store.ReadAsync(ct);
-            _connections = links.Select(b => (Create(b.Url), b.NamespaceId == Guid.Empty ? "" : $"{b.NamespaceId:N}/")).ToList();
+            _connections = links.Select(b => (Create(b.Url, b.HistoryDays), b.NamespaceId == Guid.Empty ? "" : $"{b.NamespaceId:N}/", b)).ToList();
         }
 
         return _connections.Count != 0;
     }
 
-    private SimpleFinFinancialDataProvider Create(string url)
+    internal Task<IReadOnlyList<ProviderAccount>> PreviewAsync(string url, CancellationToken ct) =>
+        Create(url, 1).GetAccountsAsync("simplefin", ct);
+
+    private SimpleFinFinancialDataProvider Create(string url, int historyDays)
     {
         var uri = new Uri(url);
         var http = clients.CreateClient(nameof(SimpleFinFinancialDataProvider));
@@ -47,6 +50,10 @@ internal sealed class TenantSimpleFinProvider(
             Convert.ToBase64String(Encoding.UTF8.GetBytes(Uri.UnescapeDataString(uri.UserInfo))));
         var settings = options.Create(Options.DefaultName);
         settings.AccessUrl = url;
+        if (historyDays > 0)
+        {
+            settings.BackfillDays = historyDays;
+        }
         return new SimpleFinFinancialDataProvider(http, Options.Create(settings), logger, clock);
     }
 
@@ -74,7 +81,7 @@ internal sealed class TenantSimpleFinProvider(
         _health = ConnectionHealth.Healthy;
         ProviderException? failure = null;
         var succeeded = false;
-        foreach (var (client, prefix) in _connections!)
+        foreach (var (client, prefix, policy) in _connections!)
         {
             try
             {
@@ -87,8 +94,13 @@ internal sealed class TenantSimpleFinProvider(
 
                 foreach (var account in batch)
                 {
+                    if (policy.Accounts is not null && !policy.Accounts.Contains(account.ProviderId, StringComparer.Ordinal))
+                    {
+                        continue;
+                    }
+
                     var id = prefix + account.ProviderId;
-                    _routes[id] = (client, account.ProviderId, prefix);
+                    _routes[id] = (client, account.ProviderId, prefix, policy.From);
                     accounts.Add(account with { ProviderId = id });
                 }
 
@@ -112,8 +124,13 @@ internal sealed class TenantSimpleFinProvider(
     public async Task<TransactionPage> GetTransactionsAsync(string providerAccountId, SyncCursor cursor, int pageSize = 100,
         CancellationToken cancellationToken = default)
     {
-        var (client, account, prefix) = _routes[providerAccountId];
+        var (client, account, prefix, from) = _routes[providerAccountId];
         var page = await client.GetTransactionsAsync(account, cursor, pageSize, cancellationToken);
+        if (from.HasValue)
+        {
+            page = page with { Items = page.Items.Where(t => t.PostedDate >= from.Value).ToList() };
+        }
+
         return prefix.Length == 0 ? page : page with
         {
             Items = page.Items.Select(t => t with
