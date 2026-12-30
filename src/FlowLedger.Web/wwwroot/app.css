@@ -416,6 +416,16 @@ html .fl-show-sm { display: none; }
 .fl-masonry-item { break-inside: avoid; margin-bottom: 16px; display: inline-block; width: 100%; }
 .fl-masonry-span { column-span: all; display: block; }
 
+/* Dashboard list rows (Suspicious Activity, Recent Activity, Pending, Large Transactions). The text column takes the
+   leftover width and wraps; the amount and any action button sit in a right-hand column pinned to the card's right edge
+   and the top of the row. Their position therefore never depends on how long the merchant name or the reason chips are,
+   so a button such as Dismiss can be tapped repeatedly in the same spot. */
+.fl-widget-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start; }
+.fl-widget-row__text { min-width: 0; overflow-wrap: anywhere; }
+.fl-widget-row__text .mud-chip { max-width: 100%; }
+.fl-widget-row__end { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-height: 2rem; white-space: nowrap; }
+.fl-widget-row__action { min-width: 5rem; flex: none; }
+
 /* Query editor: textarea over a syntax-highlight overlay (query-editor.js). Both share identical metrics. */
 .fl-editor { position: relative; }
 .fl-editor-overlay, .fl-editor-input {
