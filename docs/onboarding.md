@@ -32,6 +32,18 @@ What to expect on first sign-in:
 
 ## Minute 5 to 10: Connect your bank and run the first sync
 
+If you see **Bring in your bank accounts**, you can start here. You’re already signed
+in. Linking Google is optional and does not connect a bank. Choose **Set up SimpleFIN**
+to open the [illustrated guide](simplefin-setup.md). Link your bank in Bridge, paste
+your setup token in FlowLedger, preview the accounts and confirm the accounts and
+history you want. Saving starts the first sync. If that fetch fails, retry the sync
+without claiming another token.
+
+Choose **Maybe later** to dismiss the prompt for this session. **Connect bank** reopens
+setup and lets you choose another provider when available. While setup is pending,
+the browser skips automatic sync and hides **Sync now**. You can still add accounts
+manually or join an existing household.
+
 The top bar changes depending on the environment, shown as a chip:
 
 | What you see | Meaning | What to do |
@@ -46,7 +58,7 @@ For real data:
    - With **MX**, a dialog warns that creating the connection is a billable provider call
      that is made only once. Click **Continue**; your provider's secure widget opens in a
      new tab. You sign in to your bank there, not in FlowLedger.
-   - With **SimpleFIN Bridge**, the Bridge site opens in a new tab. Link or re-authenticate
+   - With an **operator-managed SimpleFIN Bridge**, the Bridge site opens in a new tab. Link or re-authenticate
      your institutions there.
 2. Finish linking, return to FlowLedger, and click **Sync now**.
 3. A progress spinner shows while it syncs. Afterwards open **Accounts** to confirm your
@@ -54,9 +66,8 @@ For real data:
 
 Good to know:
 
-- **Only the household owner can link a bank.** Provider credentials are tied to the
-  household tenant; other users' syncs are empty by design. Per-user linking is listed as
-  future work in [ADR 0008](adr/0008-multi-user-oidc-tenancy.md).
+- When personal SimpleFIN is enabled, owners and members can connect their own
+  Bridge. Operator-managed connections remain restricted to the configured household.
 - Syncs happen automatically: when you open the app and the last sync is over an hour old,
   then hourly while a tab is visible, plus a daily background sync. Real providers allow at
   most one sync every 30 minutes (a too-soon request is refused, nothing is sent to the

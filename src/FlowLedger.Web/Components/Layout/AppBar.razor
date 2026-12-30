@@ -50,12 +50,15 @@
                 </MudButton>
             </MudTooltip>
         }
-        <MudTooltip Text="Fetch new data from your connected institutions">
-            <MudButton StartIcon="@Icons.Material.Filled.CloudSync" Color="Color.Inherit" Variant="Variant.Text"
-                       OnClick="Sync.SyncNowAsync" Disabled="Sync.Syncing" aria-label="Sync now">
-                <span class="fl-bar-label">Sync now</span>
-            </MudButton>
-        </MudTooltip>
+        @if (_statusChecked && !Sync.NeedsBankSetup)
+        {
+            <MudTooltip Text="Fetch new data from your connected institutions">
+                <MudButton StartIcon="@Icons.Material.Filled.CloudSync" Color="Color.Inherit" Variant="Variant.Text"
+                           OnClick="Sync.SyncNowAsync" Disabled="Sync.Syncing" aria-label="Sync now">
+                    <span class="fl-bar-label">Sync now</span>
+                </MudButton>
+            </MudTooltip>
+        }
     }
     else if (!Status.IsKnown)
     {
@@ -144,6 +147,7 @@
     private string ThemeLabel => ThemeService.IsDarkMode ? "Switch to light mode" : "Switch to dark mode";
 
     private bool _lastSyncedRequested;
+    private bool _statusChecked;
 
     protected override void OnInitialized()
     {
@@ -158,6 +162,7 @@
         {
             _lastSyncedRequested = true;
             await Sync.RefreshLastSyncedAsync();
+            _statusChecked = true;
         }
     }
 

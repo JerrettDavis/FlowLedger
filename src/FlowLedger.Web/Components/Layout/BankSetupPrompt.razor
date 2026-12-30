@@ -1,0 +1,23 @@
+@implements IDisposable
+@inject SyncCoordinator Sync
+
+@if (Sync.NeedsBankSetup && !_setupDismissed && BridgeSetup is not null)
+{
+    <MudPaper Outlined="true" Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Bring in your bank accounts</MudText>
+        <MudText Class="mb-3">You’re signed in. No extra Google login is needed. Link your bank in SimpleFIN Bridge, then choose which accounts and how much history to import. Your first sync starts when you save.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="BridgeSetup.Invoke">Set up SimpleFIN</MudButton>
+        <MudButton OnClick="() => _setupDismissed = true">Maybe later</MudButton>
+    </MudPaper>
+}
+
+@code {
+    [CascadingParameter(Name = "BridgeSetup")] private Func<Task>? BridgeSetup { get; set; }
+    private bool _setupDismissed;
+
+    protected override void OnInitialized() => Sync.Changed += OnSyncChanged;
+
+    private void OnSyncChanged() => _ = InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Sync.Changed -= OnSyncChanged;
+}

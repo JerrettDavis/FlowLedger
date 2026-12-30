@@ -102,6 +102,8 @@ internal static class SyncEndpoints
         group.MapGet("/sync/status", async (
                 IConnectorRegistry connectors,
                 IConnectorStatusReader status,
+                FlowLedger.Infrastructure.SimpleFin.SimpleFinBridgeStore bridges,
+                IAccountConnectorLinkStore links,
                 FlowLedger.Integrations.Abstractions.IFinancialDataProvider primary,
                 IConfiguration cfg,
                 IProviderSyncGate gate,
@@ -119,6 +121,12 @@ internal static class SyncEndpoints
                     }
                 }
 
+                // A saved Bridge can be ready before its first successful fetch. Other providers
+                // and existing household links must remain able to sync independently.
+                var needsBankSetup = last is null &&
+                    connectors.Enabled.Any(c => c.Id.Value == ConnectorIds.SimpleFin && !c.SharedCredentials) &&
+                    !connectors.Enabled.Any(c => c.SharedCredentials && tenant.TenantId == TenancySettings.Legacy(cfg).LegacyTenantId) &&
+                    (await bridges.ReadAsync(ct)).Count == 0 && !(await links.ListAsync(ct)).Any();
                 var anyReal = connectors.Enabled.Any(c => !c.Traits.HasFlag(ConnectorTraits.SeedsDemoData));
                 var minutes = int.TryParse(cfg["Sync:MinIntervalMinutes"], CultureInfo.InvariantCulture, out var m) ? m : (anyReal ? 30 : 0);
                 // ADR 0024 B3: a lapsed connectivity subscription pauses provider sync; the page shows it as a status, not an error.
@@ -126,6 +134,7 @@ internal static class SyncEndpoints
                 return Results.Ok(new
                 {
                     lastSyncedAt = last,
+                    needsBankSetup,
                     minIntervalMinutes = minutes,
                     provider = primary.ProviderName,
                     paused,
