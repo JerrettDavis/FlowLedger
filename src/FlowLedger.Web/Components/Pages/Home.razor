@@ -443,8 +443,8 @@ else
                     <DashboardCard Title="Suspicious Activity" Caption="Worth a second look. Heuristics, not proof of fraud.">
                             @foreach (var f in _activity.Suspicious)
                             {
-                                <div class="d-flex justify-space-between align-center py-1">
-                                    <div>
+                                <div class="fl-widget-row py-1" data-testid="suspicious-row">
+                                    <div class="fl-widget-row__text">
                                         <MudText Typo="Typo.body2" Class="fl-strong">@(string.IsNullOrWhiteSpace(f.Transaction.MerchantName) ? f.Transaction.Description : f.Transaction.MerchantName)</MudText>
                                         <MudText Typo="Typo.caption" Color="Color.Secondary">@AccountName(f.Transaction.AccountId) · @Format.DayMonth(f.Transaction.PostedDate ?? f.Transaction.EffectiveDate)</MudText>
                                         <div>
@@ -454,9 +454,9 @@ else
                                             }
                                         </div>
                                     </div>
-                                    <div class="d-flex align-center">
+                                    <div class="fl-widget-row__end">
                                         <MudText Typo="Typo.body2" Class="fl-num">@Signed(f.Transaction)</MudText>
-                                        <MudButton Size="Size.Small" Color="Color.Default" OnClick="() => DismissFlag(f)"
+                                        <MudButton Size="Size.Small" Color="Color.Default" Class="fl-widget-row__action" OnClick="() => DismissFlag(f)"
                                                    aria-label="@($"Dismiss alert for {FlagName(f)}")">Dismiss</MudButton>
                                     </div>
                                 </div>
@@ -567,12 +567,14 @@ else
         <DashboardCard Title="@title" Caption="@subtitle" Class="fl-fill" State="@(items.Count == 0 ? DashboardCardState.Empty : DashboardCardState.Ready)" EmptyText="@empty">
                 @foreach (var t in items)
                 {
-                    <div class="d-flex justify-space-between align-center py-1">
-                        <div>
+                    <div class="fl-widget-row py-1">
+                        <div class="fl-widget-row__text">
                             <MudText Typo="Typo.body2" Class="fl-strong">@(string.IsNullOrWhiteSpace(t.MerchantName) ? t.Description : t.MerchantName)</MudText>
                             <MudText Typo="Typo.caption" Color="Color.Secondary">@AccountName(t.AccountId) · @Format.DayMonth(t.PostedDate ?? t.EffectiveDate)@(t.Status == "Pending" ? " · pending" : "")</MudText>
                         </div>
-                        <MudText Typo="Typo.body2" Class="fl-num" Color="@Format.Delta(SignedValue(t))">@Signed(t)</MudText>
+                        <div class="fl-widget-row__end">
+                            <MudText Typo="Typo.body2" Class="fl-num" Color="@Format.Delta(SignedValue(t))">@Signed(t)</MudText>
+                        </div>
                     </div>
                 }
         </DashboardCard>
