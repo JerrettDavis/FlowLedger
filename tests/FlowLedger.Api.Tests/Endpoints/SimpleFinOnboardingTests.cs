@@ -36,7 +36,7 @@ public sealed class SimpleFinApiFactory : FlowLedgerApiFactory
 }
 
 [Collection("ApiIntegration")]
-public sealed class SimpleFinOnboardingTests(SimpleFinApiFactory factory) : IClassFixture<SimpleFinApiFactory>
+public sealed class SimpleFinOnboardingTests(SimpleFinApiFactory factory)
 {
     private sealed record Resolved(Guid UserId, Guid TenantId, bool Created);
 

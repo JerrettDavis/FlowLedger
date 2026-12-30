@@ -39,7 +39,12 @@ internal static class SimpleFinCredentials
         }
 
         // Single-use token in the path. Avoid factory request logging, redirects and retries.
-        using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
+        using var handler = new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            ActivityHeadersPropagator = null, // No outgoing HTTP diagnostic activity containing the single-use claim path.
+        };
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20), MaxResponseContentBufferSize = 4096 };
         try
         {
