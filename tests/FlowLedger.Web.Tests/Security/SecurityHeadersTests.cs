@@ -11,12 +11,12 @@ public sealed class SecurityHeadersTests
     [Fact]
     public void The_csp_allows_the_quiltt_connector_only_when_quiltt_is_enabled()
     {
-        SecurityHeaders.BuildCsp("n").Should().NotContain("quiltt.io");
+        SecurityHeaders.BuildCsp("n").Should().NotContain("quiltt.io").And.NotContain("quiltt.app");
 
         var csp = SecurityHeaders.BuildCsp("n", turnstile: false, quiltt: true);
         csp.Should().Contain("script-src 'self' 'nonce-n' https://cdn.quiltt.io")
             .And.Contain("connect-src 'self' https://api.quiltt.io https://auth.quiltt.io")
-            .And.Contain("frame-src https://*.quiltt.io")
+            .And.Contain("frame-src https://*.quiltt.io https://quiltt.app https://*.quiltt.app")
             .And.Contain("frame-ancestors 'none'");
     }
 
