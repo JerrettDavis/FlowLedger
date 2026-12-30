@@ -20,6 +20,7 @@ internal sealed partial class TenantRekeyer
     [
         ("home_assistant_settings", "webhook", null, EfHomeAssistantStore.Purpose),
         ("integrations", "secrets", "id", EfIntegrationStore.Purpose),
+        ("provider_connections", "bridge_secrets", "id", FlowLedger.Infrastructure.SimpleFin.SimpleFinBridgeStore.Purpose),
     ];
 
     /// <summary>A table whose payload text embeds the tenant id (the event's own tenant id); pending messages must follow the tenant.</summary>

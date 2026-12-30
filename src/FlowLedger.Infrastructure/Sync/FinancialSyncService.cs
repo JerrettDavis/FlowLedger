@@ -11,6 +11,11 @@ using Microsoft.Extensions.Logging;
 
 namespace FlowLedger.Infrastructure.Sync;
 
+internal interface IProviderPreparation
+{
+    Task<bool> PrepareAsync(CancellationToken ct);
+}
+
 /// <summary>
 /// Infrastructure implementation of <see cref="IFinancialSyncService"/>.
 ///
@@ -148,7 +153,12 @@ internal sealed partial class FinancialSyncService : IFinancialSyncService
     /// </summary>
     public async Task<SyncResult> SyncAsync(CancellationToken ct = default)
     {
-        using var conflicts = new SyncConflictResolver(_db, _logger).Install(); // a user edit mid-sync neither fails it nor is overwritten (#157)
+        if (_provider is IProviderPreparation preparation && !await preparation.PrepareAsync(ct))
+        {
+            return new SyncResult(0, 0, 0, 0);
+        }
+
+        using var conflicts = new SyncConflictResolver(_db, _logger).Install();
         SyncResult result;
         try
         {

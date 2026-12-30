@@ -38,6 +38,8 @@ public static class ServiceCollectionExtensions
             http.DefaultRequestHeaders.Authorization =
                 new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(userInfo)));
         })
+        // The factory pools handlers across households. Never persist Bridge cookies across clients.
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false })
         .AddConnectorCallGuard(
             ConnectorIds.SimpleFin,
             "SimpleFin:CallsPaused",

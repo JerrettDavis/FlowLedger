@@ -10,6 +10,7 @@ internal sealed class ProviderConnectionRecordConfiguration : IEntityTypeConfigu
     {
         builder.ToTable("provider_connections");
         builder.HasKey(r => r.Id);
+        builder.Property<string>("BridgeSecrets").HasColumnName("bridge_secrets").IsConcurrencyToken();
         builder.Property(r => r.Id).HasColumnName("id").ValueGeneratedNever();
         builder.Property(r => r.TenantId).HasColumnName("tenant_id").IsRequired();
         builder.Property(r => r.ProviderName).HasColumnName("provider_name").HasMaxLength(100).IsRequired();

@@ -58,6 +58,16 @@ public sealed class SecretReencryptor
             }
         }
 
+        if (await TableExistsAsync(conn, "provider_connections", ct))
+        {
+            await using var cmd = new NpgsqlCommand("SELECT tenant_id, id, bridge_secrets FROM provider_connections WHERE bridge_secrets IS NOT NULL", conn);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct))
+            {
+                rows.Add(("provider_connections", r.GetGuid(0), r.GetGuid(1), SimpleFin.SimpleFinBridgeStore.Purpose, r.GetString(2)));
+            }
+        }
+
         foreach (var (table, tenant, row, purpose, stored) in rows)
         {
             if (!SecretBox.NeedsReseal(stored, _ring))
@@ -76,7 +86,9 @@ public sealed class SecretReencryptor
             // Optimistic: only replace the exact value that was read, so a concurrent save is never overwritten.
             var sql = table == "home_assistant_settings"
                 ? "UPDATE home_assistant_settings SET webhook = @n WHERE tenant_id = @t AND webhook = @o"
-                : "UPDATE integrations SET secrets = @n WHERE tenant_id = @t AND id = @r AND secrets = @o";
+                : table == "provider_connections"
+                    ? "UPDATE provider_connections SET bridge_secrets = @n WHERE tenant_id = @t AND id = @r AND bridge_secrets = @o"
+                    : "UPDATE integrations SET secrets = @n WHERE tenant_id = @t AND id = @r AND secrets = @o";
             await using var upd = new NpgsqlCommand(sql, conn);
             upd.Parameters.AddWithValue("n", next);
             upd.Parameters.AddWithValue("o", stored);

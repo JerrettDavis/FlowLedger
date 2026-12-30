@@ -1,0 +1,51 @@
+@inject FlowLedger.Web.ApiClient.FlowLedgerApiClient Api
+
+<MudDialog>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudText>Link your institutions in <MudLink Href="https://bridge.simplefin.org/simplefin/" Target="_blank">SimpleFIN Bridge</MudLink> and create a setup token for FlowLedger.</MudText>
+            <MudTextField T="string" Label="Setup token or access URL" @bind-Value="_input" InputType="InputType.Password"
+                          Immediate="true" Disabled="_busy" autocomplete="off" />
+            <MudText Typo="Typo.body2">Saving replaces your own Bridge connection. Everyone in this household can see the imported accounts and transactions.</MudText>
+            @if (_error)
+            {
+                <MudAlert Severity="Severity.Error">Couldn’t save the connection. Check your login and try a fresh setup token or a Bridge access URL.</MudAlert>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="_busy" OnClick="Cancel">Cancel</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))" OnClick="SaveAsync">Connect and sync</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    private string _input = "";
+    private bool _busy;
+    private bool _error;
+
+    private void Cancel() => MudDialog.Cancel();
+
+    private async Task SaveAsync()
+    {
+        _busy = true;
+        try
+        {
+            _error = !await Api.ConnectSimpleFinAsync(_input);
+            if (!_error)
+            {
+                MudDialog.Close(DialogResult.Ok(true));
+            }
+        }
+        catch (Exception)
+        {
+            _error = true;
+        }
+        finally
+        {
+            _busy = false;
+            _input = "";
+        }
+    }
+}

@@ -174,6 +174,15 @@ public sealed partial class SyncCoordinator(
         {
             switch (option.Flow)
             {
+                case "personal-bridge":
+                    var dialog = await dialogs.ShowAsync<Components.Dialogs.SimpleFinDialog>("Connect SimpleFIN Bridge");
+                    if (await dialog.Result is { Canceled: false, Data: true })
+                    {
+                        snackbar.Add("Your SimpleFIN Bridge connection is saved.", Severity.Success);
+                        await SyncNowAsync();
+                    }
+
+                    return null;
                 case "embedded":
                     return await TryStartQuilttAsync();
                 case "bridge" when !string.IsNullOrWhiteSpace(option.Url):

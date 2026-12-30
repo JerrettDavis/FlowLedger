@@ -89,6 +89,7 @@ in-memory (decrypt then filter per tenant) is the planned route. `blind-index-la
 | `provider_connections.member_provider_id` | blind-index-later | The webhook resolver finds the tenant from this value (unscoped lookup); needs an HMAC column. |
 | `provider_connections.provider_name` | plaintext | Connector id; part of the unique index. |
 | `provider_connections.status` | plaintext | Enum text. |
+| `provider_connections.bridge_secrets` | sealed-already | `SecretBox` v2 binds the per-login SimpleFIN credentials to the tenant, purpose and connection row. |
 | `provider_connections.issue_kind` | plaintext | Enum text. |
 | `provider_connections.issue_message` | plaintext | Provider error text, short, shown in health views; no ledger data. |
 | `provider_connections.issue_provider_code` | plaintext | Provider error code. |

@@ -4,7 +4,7 @@ FlowLedger reads bank data through *connectors*. Four exist; the ones you turn o
 
 | Connector | Turn on with | Who can link banks | How a bank is linked | Typical use |
 |---|---|---|---|---|
-| **SimpleFIN Bridge** | `SimpleFin__Enabled=true` + `SimpleFin__AccessUrl` | The household tenant only (operator-held credential) | On the Bridge website; FlowLedger only reads | A self-hoster tracking their own accounts |
+| **SimpleFIN Bridge** | `SimpleFin__Enabled=true` + `Secrets__EncryptionKey` | Each signed-in household member | On the Bridge website; FlowLedger only reads | A self-hoster tracking their own accounts |
 | **Quiltt** | `Quiltt__Enabled=true` + keys | Every tenant (one Quiltt profile per tenant) | Quiltt Connector inside FlowLedger ([ADR 0017](../adr/0017-quiltt-embedded-connector.md)) | Public or multi-user installs |
 | **MX** | `Mx__Enabled=true` + credentials | The household tenant only | MX connection widget ([MX guide](mx-integration.md)) | Direct MX contract |
 | **Simulated** | Nothing (default when no real connector is on) | Everyone | n/a | Demo, development, tests |
@@ -14,6 +14,12 @@ More than one real connector can be on at once; each account remembers which con
 Turning on a real connector marks the database as PRODUCTION (or Sandbox for `Quiltt__Environment=sandbox`). The data-environment guard refuses to mix real rows with demo rows, so use a fresh database when you switch (the claim script below does this for SimpleFIN).
 
 ## SimpleFIN Bridge
+
+For multiple users, set `SimpleFin__Enabled=true` and the same persistent `Secrets__EncryptionKey` (32 random bytes in base64) on the API and worker. Existing integration and Home Assistant keys remain supported as fallbacks. Back up the key separately. Each signed-in member can choose **Connect bank → SimpleFIN Bridge**, paste a single-use setup token or Bridge access URL, and select **Connect and sync**. Repeating this replaces only that login’s connection. Imported financial data is shared within the household.
+
+The API adopts the configured legacy URL on startup, encrypting it in the household provider row and warning if multiple existing logins share it. Identical credentials sync once. Other tenants never inherit the URL. Verify the migration before removing the environment URL. Without a key, only the original household flow is available. The daily call cap applies across all connections on the instance.
+
+### Legacy single-household configuration
 
 [SimpleFIN Bridge](https://bridge.simplefin.org) is a low-cost personal aggregator. You link institutions on the Bridge site, then FlowLedger pulls accounts and transactions through one read-only access URL.
 
@@ -27,7 +33,7 @@ Turning on a real connector marks the database as PRODUCTION (or Sandbox for `Qu
    ./scripts/simplefin-claim.ps1
    ```
 
-   For Docker or production, put the claimed URL in the environment instead: `SimpleFin__Enabled=true` and `SimpleFin__AccessUrl=https://user:pass@bridge.simplefin.org/simplefin`. The access URL contains credentials, so keep it in secrets or an env file with tight permissions, never in source, logs or the database.
+   For Docker or production, put the claimed URL in the environment instead: `SimpleFin__Enabled=true` and `SimpleFin__AccessUrl=https://user:pass@bridge.simplefin.org/simplefin`. The access URL contains credentials, so keep it in secrets or an env file with tight permissions, never in source or logs.
 4. Restart the stack, then press **Sync now**. In the setup wizard the SimpleFIN step runs one read-only check against the Bridge.
 
 ### Settings
@@ -43,11 +49,11 @@ Turning on a real connector marks the database as PRODUCTION (or Sandbox for `Qu
 | `SimpleFin__MonthlyCallBudget` | `0` | Hard cap per UTC month (0 = unlimited) |
 | `SimpleFin__CallsPaused` | `false` | Kill switch: no request is sent while true |
 
-A sync costs one `GET /accounts` request, shared by the account list and every account's transactions.
+Each distinct Bridge normally costs one `GET /accounts` request, shared by the account list and every account's transactions.
 
 ### Connect bank and reconnecting
 
-With SimpleFIN, **Connect bank** opens the Bridge site in a new tab. Link a new institution or re-authenticate an existing one there, then press **Sync now**. FlowLedger never sees your bank login.
+With the legacy flow, **Connect bank** opens the Bridge site in a new tab. Link a new institution or re-authenticate an existing one there, then press **Sync now**. FlowLedger never sees your bank login.
 
 ### When an institution needs attention
 
@@ -84,9 +90,9 @@ MX is an aggregator you contract directly. Setup, credentials and the webhook fl
 
 ## What "Connect bank" does
 
-The button asks the server which connectors you can link with (`GET /api/integrations/link-options`): Quiltt for any user, SimpleFIN and MX for the household tenant only, never the simulated one.
+The button asks the server which connectors you can link with (`GET /api/integrations/link-options`): Quiltt for any user, SimpleFIN for members with encrypted storage enabled, MX for the household tenant only, never the simulated one.
 
-- **One connector:** it starts straight away (Quiltt opens the in-app Connector, SimpleFIN opens the Bridge site, MX confirms the billable call and opens its widget).
+- **One connector:** it starts straight away (Quiltt opens the in-app Connector, SimpleFIN asks for your token when encrypted storage is enabled, MX confirms the billable call and opens its widget).
 - **Several connectors:** a chooser lists them, so you can pick SimpleFIN even when Quiltt is also configured.
 - **One fails to start** (for example the Quiltt Connector is blocked by the browser or misconfigured): you get a warning naming it and are offered the remaining connectors instead of a dead end. The failure is logged.
 - **No usable options, or the endpoint is unreachable:** it falls back to the older single-provider behaviour (Quiltt if enabled, otherwise the Bridge or the provider widget).

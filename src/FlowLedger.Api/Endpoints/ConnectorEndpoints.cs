@@ -29,7 +29,8 @@ internal static class ConnectorEndpoints
             "Personal bank aggregation through a SimpleFIN Bridge access URL. Institutions are linked at the Bridge, not in FlowLedger.",
             ["SimpleFin:Enabled", "SimpleFin:AccessUrl"],
             c => bool.TryParse(c["SimpleFin:Enabled"], out var on) && on,
-            c => Has(c, "SimpleFin:AccessUrl")),
+            c => Has(c, "SimpleFin:AccessUrl") || Has(c, "Secrets:EncryptionKey") ||
+                Has(c, "Integrations:EncryptionKey") || Has(c, "HomeAssistant:EncryptionKey")),
         new(ConnectorIds.Mx, "MX", "Aggregator (widget)",
             "MX Platform API with the hosted connect widget. Billable per call; honours daily/monthly budgets and a kill switch.",
             ["Mx:Enabled", "Mx:ApiKey", "Mx:ClientId", "Mx:BaseUrl", "Mx:WebhookSecret"],

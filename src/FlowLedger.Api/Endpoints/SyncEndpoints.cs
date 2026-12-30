@@ -9,6 +9,11 @@ using FlowLedger.SharedKernel;
 
 namespace FlowLedger.Api.Endpoints;
 
+internal sealed class SimpleFinInput
+{
+    public string Credential { get; init; } = string.Empty;
+}
+
 internal static class SyncEndpoints
 {
     private const string SimpleFinBridgeUrl = "https://bridge.simplefin.org/simplefin/";
@@ -16,6 +21,18 @@ internal static class SyncEndpoints
     internal static IEndpointRouteBuilder MapSyncEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api").WithTags("Sync");
+
+        group.MapPost("/integrations/simplefin", async (SimpleFinInput body, FlowLedger.Infrastructure.SimpleFin.SimpleFinBridgeStore bridges,
+            FlowLedger.Api.Tenancy.IActingLogin actor, ITenantContext tenant, CancellationToken ct) =>
+        {
+            var login = actor.LoginFor(tenant.TenantId);
+            return await bridges.ConnectAsync(login, body.Credential, ct)
+                ? Results.NoContent()
+                : Results.Problem(title: "Could not connect SimpleFIN. Check your login and use a fresh setup token or a Bridge access URL.",
+                    statusCode: StatusCodes.Status400BadRequest);
+        })
+        .WithName("ConnectSimpleFin")
+        .RequireRateLimiting("write");
 
         group.MapPost("/connect", async (IFinancialSyncService syncService, DataEnvironmentState env, CancellationToken ct) =>
         {
@@ -60,7 +77,8 @@ internal static class SyncEndpoints
                     {
                         id = c.Id.Value,
                         name = c.DisplayName,
-                        flow = c.Id.Value == ConnectorIds.Quiltt ? "embedded" : c.Id.Value == ConnectorIds.SimpleFin ? "bridge" : "widget",
+                        flow = c.Id.Value == ConnectorIds.Quiltt ? "embedded" : c.Id.Value == ConnectorIds.SimpleFin
+                            ? (c.SharedCredentials ? "bridge" : "personal-bridge") : "widget",
                         url = c.Id.Value == ConnectorIds.SimpleFin ? SimpleFinBridgeUrl : null,
                     });
                 return Results.Ok(options);

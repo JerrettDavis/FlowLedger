@@ -1,3 +1,4 @@
+using FlowLedger.Infrastructure.SimpleFin;
 using FlowLedger.Integrations.Abstractions;
 using FlowLedger.Integrations.Mx;
 using FlowLedger.Integrations.Quiltt;
@@ -34,10 +35,20 @@ public static partial class DependencyInjection
 
         // The first enabled connector (SimpleFIN, MX, Quiltt, Simulated) is also the un-keyed "primary" IFinancialDataProvider for older call sites.
         var connectors = new List<ConnectorDescriptor>();
+        services.AddScoped<SimpleFinBridgeStore>();
         if (simpleFinEnabled)
         {
             services.AddSimpleFinProvider(configuration, registerAsDefault: connectors.Count == 0);
-            connectors.Add(Describe(ConnectorIds.SimpleFin, "SimpleFIN Bridge", "Aggregator (personal)", SimpleFinFinancialDataProvider.DeclaredTraits));
+            var traits = SimpleFinFinancialDataProvider.DeclaredTraits;
+            if (SecretsKeyRing(configuration, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey").CanSeal)
+            {
+                services.AddScoped<TenantSimpleFinProvider>();
+                services.AddKeyedScoped<IFinancialDataProvider>(ConnectorIds.SimpleFin, (sp, _) => sp.GetRequiredService<TenantSimpleFinProvider>());
+                services.AddScoped<IFinancialDataProvider>(sp => sp.GetRequiredService<TenantSimpleFinProvider>());
+                traits = TenantSimpleFinProvider.DeclaredTraits;
+            }
+
+            connectors.Add(Describe(ConnectorIds.SimpleFin, "SimpleFIN Bridge", "Aggregator (personal)", traits));
         }
 
         if (mxEnabled)

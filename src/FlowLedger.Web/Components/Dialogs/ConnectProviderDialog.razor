@@ -28,6 +28,7 @@
     private static string Describe(FlowLedger.Web.ApiClient.LinkOptionDto option) => option.Flow switch
     {
         "embedded" => "Link a bank here in FlowLedger.",
+        "personal-bridge" => "Connect your own SimpleFIN Bridge with a setup token or access URL.",
         "bridge" => "Opens the SimpleFIN Bridge, where you link or re-authenticate institutions.",
         _ => "Opens the provider's secure connection widget.",
     };

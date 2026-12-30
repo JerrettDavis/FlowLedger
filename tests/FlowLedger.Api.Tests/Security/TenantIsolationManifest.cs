@@ -175,6 +175,7 @@ internal static class TenantIsolationManifest
         ["POST /api/imports"] = Written(),
         ["POST /api/imports/auto"] = Written(),
         ["POST /api/integrations"] = Written(),
+        ["POST /api/integrations/simplefin"] = Written(),
         ["POST /api/integrations/mx/connect-token"] = Written(),
         ["POST /api/integrations/mx/webhooks"] = Global("authenticated by provider signature, tenant derived from payload (see MxEndpointTests)"),
         ["POST /api/integrations/quiltt/session"] = Written(),
