@@ -88,7 +88,9 @@ if (!app.Environment.IsDevelopment())
 }
 
 // Security headers on every response; full CSP outside Development (hot reload injects scripts).
-app.UseFlowLedgerSecurityHeaders(enableCsp: !app.Environment.IsDevelopment());
+app.UseFlowLedgerSecurityHeaders(
+    enableCsp: !app.Environment.IsDevelopment(),
+    allowQuiltt: app.Configuration.GetValue<bool>("Quiltt:Enabled")); // the in-app Connect bank flow needs the Quiltt origins
 app.UseFlowLedgerDisplayCulture();
 
 app.UseStatusCodePagesWithReExecute("/status/{0}", createScopeForStatusCodePages: true);

@@ -27,25 +27,55 @@ public static class SecurityHeaders
     /// <summary>The account page being served embeds the Cloudflare Turnstile widget: its CSP also allows that one origin (script, frame, connect).</summary>
     internal static void AllowTurnstile(HttpContext http) => http.Items[TurnstileItem] = true;
 
+    // The Quiltt Connector (the in-app "Connect bank" flow) loads its script from the CDN, talks to Quiltt's API/auth hosts and
+    // renders inside a Quiltt-hosted frame. Without these origins the browser blocks it and "Connect bank" fails with a generic error.
+    private const string QuilttScriptOrigin = "https://cdn.quiltt.io";
+    private const string QuilttConnectOrigins = "https://api.quiltt.io https://auth.quiltt.io";
+    private const string QuilttFrameOrigin = "https://*.quiltt.io";
+
     public static string BuildCsp(string nonce) => BuildCsp(nonce, turnstile: false);
 
-    internal static string BuildCsp(string nonce, bool turnstile)
+    internal static string BuildCsp(string nonce, bool turnstile, bool quiltt = false)
     {
-        var csp = string.Join("; ",
+        var script = new List<string> { "'self'", $"'nonce-{nonce}'" };
+        var connect = new List<string> { "'self'" };
+        var frame = new List<string>();
+        if (turnstile)
+        {
+            script.Add(TurnstileOrigin);
+            connect.Add(TurnstileOrigin);
+            frame.Add(TurnstileOrigin);
+        }
+
+        if (quiltt)
+        {
+            script.Add(QuilttScriptOrigin);
+            connect.Add(QuilttConnectOrigins);
+            frame.Add(QuilttFrameOrigin);
+        }
+
+        var directives = new List<string>
+        {
             "default-src 'self'",
-            turnstile ? $"script-src 'self' 'nonce-{nonce}' {TurnstileOrigin}" : $"script-src 'self' 'nonce-{nonce}'",
+            "script-src " + string.Join(' ', script),
             "style-src 'self' 'unsafe-inline'",
             "font-src 'self' data:",
             "img-src 'self' data: blob:",
-            turnstile ? $"connect-src 'self' {TurnstileOrigin}" : "connect-src 'self'",
+            "connect-src " + string.Join(' ', connect),
             "worker-src 'self' blob:",
             "object-src 'none'",
             "base-uri 'self'",
-            "frame-ancestors 'none'");
-        return turnstile ? $"{csp}; frame-src {TurnstileOrigin}" : csp;
+            "frame-ancestors 'none'",
+        };
+        if (frame.Count > 0)
+        {
+            directives.Add("frame-src " + string.Join(' ', frame));
+        }
+
+        return string.Join("; ", directives);
     }
 
-    public static IApplicationBuilder UseFlowLedgerSecurityHeaders(this IApplicationBuilder app, bool enableCsp) =>
+    public static IApplicationBuilder UseFlowLedgerSecurityHeaders(this IApplicationBuilder app, bool enableCsp, bool allowQuiltt = false) =>
         app.Use(async (http, next) =>
         {
             var nonce = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
@@ -59,7 +89,7 @@ public static class SecurityHeaders
                 h["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=()";
                 if (enableCsp)
                 {
-                    h.ContentSecurityPolicy = BuildCsp(nonce, http.Items.ContainsKey(TurnstileItem));
+                    h.ContentSecurityPolicy = BuildCsp(nonce, http.Items.ContainsKey(TurnstileItem), allowQuiltt);
                 }
                 else
                 {
