@@ -177,7 +177,7 @@ internal sealed class HomeAssistantService(
 
         var balances = accountList.Select(a => new HaAccountBalance(
             a.Id, a.Name, a.CurrentBalance.Amount,
-            a.AccountType is AccountType.Checking or AccountType.Savings or AccountType.Cash)).ToList();
+            a.AccountType is AccountType.Checking or AccountType.Savings or AccountType.Cash, a.CurrentBalance.Currency.Code)).ToList();
 
         decimal? lowest = null;
         try
@@ -244,7 +244,7 @@ internal sealed class HomeAssistantService(
         var transferIds = Transactions.TransferDetector.Detect(dtos, types);
         var balances = accountList.Select(a => new Alerts.BalanceInput(
             a.Id, a.Name, a.CurrentBalance.Amount,
-            a.AccountType is AccountType.Checking or AccountType.Savings or AccountType.Cash)).ToList();
+            a.AccountType is AccountType.Checking or AccountType.Savings or AccountType.Cash, a.CurrentBalance.Currency.Code)).ToList();
 
         // Goals (#70): a linked goal uses its account's balance and trend; the rest share the household's recent surplus.
         var paces = Alerts.GoalPaces.Resolve(today, await goals.ListAsync(tenant.TenantId, ct), balances, dtos);

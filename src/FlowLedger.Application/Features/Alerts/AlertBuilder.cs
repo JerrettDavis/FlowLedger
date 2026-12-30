@@ -1,4 +1,16 @@
+using System.Globalization;
+
 namespace FlowLedger.Application.Features.Alerts;
+
+/// <summary>Alert text is built on API and worker hosts whose invariant currency symbol is U+00A4.
+/// Use the source currency when known and FlowLedger's USD default for currency-free budgets and goals.</summary>
+internal static class AlertMoney
+{
+    public static string Format(decimal amount, string currency = "USD") =>
+        currency == "USD"
+            ? amount.ToString("C0", CultureInfo.GetCultureInfo("en-US"))
+            : string.Create(CultureInfo.InvariantCulture, $"{currency} {amount:N0}");
+}
 
 internal sealed record BudgetUsage(string Category, decimal Limit, decimal Spent);
 
@@ -22,19 +34,19 @@ internal static class AlertBuilder
             if (b.Spent > b.Limit)
             {
                 alerts.Add(new Alert("error", $"{b.Category} is over budget",
-                    $"Spent {b.Spent:C0} of {b.Limit:C0} this month ({b.Spent - b.Limit:C0} over)."));
+                    $"Spent {AlertMoney.Format(b.Spent)} of {AlertMoney.Format(b.Limit)} this month ({AlertMoney.Format(b.Spent - b.Limit)} over)."));
             }
             else if (pct >= WarnAtPercent)
             {
                 alerts.Add(new Alert("warning", $"{b.Category} budget is {pct:0}% used",
-                    $"{b.Limit - b.Spent:C0} left this month."));
+                    $"{AlertMoney.Format(b.Limit - b.Spent)} left this month."));
             }
         }
 
         foreach (var g in goals.Where(g => g.Saved < g.Target && g.TargetDate is { } d && d < today))
         {
             alerts.Add(new Alert("warning", $"Goal \"{g.Name}\" is past its target date",
-                $"{g.Target - g.Saved:C0} still to save."));
+                $"{AlertMoney.Format(g.Target - g.Saved)} still to save."));
         }
 
         return alerts
