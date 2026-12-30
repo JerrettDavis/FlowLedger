@@ -85,6 +85,9 @@ public sealed class SimpleFinOnboardingTests(SimpleFinApiFactory factory)
         }
 
         var client = connected ? source : joined;
+        using var forged = factory.CreateAuthenticatedClient(Guid.NewGuid());
+        forged.DefaultRequestHeaders.Add("X-Login-Id", sam.UserId.ToString());
+        (await forged.PostAsJsonAsync(path + "/preview", new { credential })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         using var result = await client.PostAsJsonAsync(path + "/preview", new { credential = connected ? "" : credential });
         var preview = await result.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         preview.ToString().Should().NotContain("https://");
