@@ -107,7 +107,7 @@ if (builder.Environment.IsDevelopment() || builder.Configuration.GetValue("Datab
 }
 
 builder.Services.AddDataEnvironmentGuard();
-builder.Services.AddHostedService<FlowLedger.Api.SimpleFinMigration>();
+builder.Services.AddHostedService<FlowLedger.Infrastructure.SimpleFin.SimpleFinMigration>();
 builder.Services.AddFlowLedgerErrorHandling();                                        // ProblemDetails + central exception handlers
 builder.Services.AddFlowLedgerAuthentication();
 builder.Services.AddFlowLedgerRateLimiting(builder.Configuration);

@@ -3,7 +3,7 @@ using System.Text;
 using FlowLedger.Application.Features.Users;
 using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.Infrastructure.Persistence.Entities;
-using FlowLedger.Infrastructure.Sync;
+using FlowLedger.Infrastructure.SimpleFin;
 using FlowLedger.Infrastructure.Tests.Helpers;
 using FlowLedger.Integrations.SimpleFin;
 using FlowLedger.TestSupport;
@@ -57,7 +57,8 @@ public sealed class SimpleFinBridgeStoreTests(IntegrationTestFixture fixture)
 
         var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["SimpleFin:AccessUrl"] = Legacy, ["SimpleFin:Enabled"] = "true",
+            ["SimpleFin:AccessUrl"] = Legacy,
+            ["SimpleFin:Enabled"] = "true",
             ["Secrets:EncryptionKey"] = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32)),
         }).Build();
         await using var db = fixture.CreateDbContext(home);
@@ -78,7 +79,7 @@ public sealed class SimpleFinBridgeStoreTests(IntegrationTestFixture fixture)
         (await guest.ConnectAsync(other.UserId, Third, default)).Should().BeTrue();
         using var clients = new Clients();
         TenantSimpleFinProvider Provider(SimpleFinBridgeStore links, TestTenantContext tenant) =>
-            new(links, tenant, clients, Options.Create(new SimpleFinOptions()), NullLogger<SimpleFinFinancialDataProvider>.Instance, TestClock.Provider);
+            new(links, tenant, clients, new OptionsFactory<SimpleFinOptions>([], []), NullLogger<SimpleFinFinancialDataProvider>.Instance, TestClock.Provider);
         var accounts = await Provider(store, home).GetAccountsAsync("simplefin");
         accounts.Select(a => a.ProviderId).Should().OnlyHaveUniqueItems().And.Contain("bank:a");
         clients.Logins.Should().BeEquivalentTo("first", "second");

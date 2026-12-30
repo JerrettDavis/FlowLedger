@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace FlowLedger.Infrastructure.Persistence.Migrations;
 /// <inheritdoc />
-public partial class TenantBridgeSecrets : Migration
+internal partial class TenantBridgeSecrets : Migration
 {
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)

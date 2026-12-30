@@ -64,7 +64,7 @@ public sealed class SecretReencryptor
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                rows.Add(("provider_connections", r.GetGuid(0), r.GetGuid(1), Sync.SimpleFinBridgeStore.Purpose, r.GetString(2)));
+                rows.Add(("provider_connections", r.GetGuid(0), r.GetGuid(1), SimpleFin.SimpleFinBridgeStore.Purpose, r.GetString(2)));
             }
         }
 

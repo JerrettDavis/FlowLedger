@@ -1,5 +1,5 @@
 using System.Text;
-using FlowLedger.Infrastructure.Sync;
+using FlowLedger.Infrastructure.SimpleFin;
 using FluentAssertions;
 
 namespace FlowLedger.Infrastructure.Tests.Sync;

@@ -22,7 +22,7 @@ internal static class SyncEndpoints
     {
         var group = app.MapGroup("/api").WithTags("Sync");
 
-        group.MapPost("/integrations/simplefin", async (SimpleFinInput body, SimpleFinBridgeStore bridges,
+        group.MapPost("/integrations/simplefin", async (SimpleFinInput body, FlowLedger.Infrastructure.SimpleFin.SimpleFinBridgeStore bridges,
             FlowLedger.Api.Tenancy.IActingLogin actor, ITenantContext tenant, CancellationToken ct) =>
         {
             var login = actor.LoginFor(tenant.TenantId);

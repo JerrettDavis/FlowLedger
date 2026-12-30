@@ -1,4 +1,4 @@
-using FlowLedger.Infrastructure.Sync;
+using FlowLedger.Infrastructure.SimpleFin;
 using FlowLedger.Integrations.Abstractions;
 using FlowLedger.Integrations.Mx;
 using FlowLedger.Integrations.Quiltt;

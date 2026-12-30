@@ -7,13 +7,13 @@ using FlowLedger.SharedKernel;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace FlowLedger.Infrastructure.Sync;
+namespace FlowLedger.Infrastructure.SimpleFin;
 
 /// <summary>One scoped Bridge client and response cache per distinct credential, including during worker fan-out.</summary>
 internal sealed class TenantSimpleFinProvider(
     SimpleFinBridgeStore store, ITenantContext tenant, IHttpClientFactory clients,
-    IOptions<SimpleFinOptions> options, ILogger<SimpleFinFinancialDataProvider> logger, TimeProvider clock)
-    : IFinancialDataProvider
+    IOptionsFactory<SimpleFinOptions> options, ILogger<SimpleFinFinancialDataProvider> logger, TimeProvider clock)
+    : IFinancialDataProvider, Sync.IProviderPreparation
 {
     internal const ConnectorTraits DeclaredTraits = ConnectorTraits.PerTenantAccess |
         ConnectorTraits.UserInitiatedLinking | ConnectorTraits.ReportsHoldingsSign;
@@ -27,7 +27,7 @@ internal sealed class TenantSimpleFinProvider(
     private List<(SimpleFinFinancialDataProvider Client, string Prefix)>? _connections;
     private ConnectionHealth _health = ConnectionHealth.Healthy;
 
-    internal async Task<bool> PrepareAsync(CancellationToken ct)
+    public async Task<bool> PrepareAsync(CancellationToken ct)
     {
         if (_connections is null)
         {
@@ -45,12 +45,9 @@ internal sealed class TenantSimpleFinProvider(
         http.BaseAddress = new Uri(new UriBuilder(uri) { UserName = "", Password = "" }.Uri.AbsoluteUri.TrimEnd('/') + "/");
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes(Uri.UnescapeDataString(uri.UserInfo))));
-        var settings = options.Value;
-        return new SimpleFinFinancialDataProvider(http, Options.Create(new SimpleFinOptions
-        {
-            AccessUrl = url, HistoryDays = settings.HistoryDays, OverlapDays = settings.OverlapDays,
-            BackfillDays = settings.BackfillDays,
-        }), logger, clock);
+        var settings = options.Create(Options.DefaultName);
+        settings.AccessUrl = url;
+        return new SimpleFinFinancialDataProvider(http, Options.Create(settings), logger, clock);
     }
 
     public async Task<ProviderMemberRef> BeginConnectionAsync(TenantId tenantId, CancellationToken cancellationToken = default)
@@ -121,7 +118,8 @@ internal sealed class TenantSimpleFinProvider(
         {
             Items = page.Items.Select(t => t with
             {
-                ProviderAccountId = providerAccountId, ProviderId = t.ProviderId is null ? null : prefix + t.ProviderId,
+                ProviderAccountId = providerAccountId,
+                ProviderId = t.ProviderId is null ? null : prefix + t.ProviderId,
             }).ToList(),
         };
     }

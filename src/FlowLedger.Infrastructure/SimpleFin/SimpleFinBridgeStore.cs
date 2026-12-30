@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
-namespace FlowLedger.Infrastructure.Sync;
+namespace FlowLedger.Infrastructure.SimpleFin;
 
 internal sealed partial class SimpleFinBridgeStore(
     FlowLedgerDbContext db, HostDb host, ITenantContext tenant, IConfiguration configuration,

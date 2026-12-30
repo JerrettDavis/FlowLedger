@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace FlowLedger.Infrastructure.Sync;
+namespace FlowLedger.Infrastructure.SimpleFin;
 
 internal static class SimpleFinCredentials
 {

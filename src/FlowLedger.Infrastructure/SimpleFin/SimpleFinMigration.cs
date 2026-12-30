@@ -1,6 +1,8 @@
-using FlowLedger.Infrastructure.Sync;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 
-namespace FlowLedger.Api;
+namespace FlowLedger.Infrastructure.SimpleFin;
 
 /// <summary>After schema migration and the data environment guard, adopt the household URL without calling the Bridge.</summary>
 internal sealed class SimpleFinMigration(IServiceScopeFactory scopes, IConfiguration configuration) : IHostedService

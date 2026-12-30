@@ -11,6 +11,11 @@ using Microsoft.Extensions.Logging;
 
 namespace FlowLedger.Infrastructure.Sync;
 
+internal interface IProviderPreparation
+{
+    Task<bool> PrepareAsync(CancellationToken ct);
+}
+
 /// <summary>
 /// Infrastructure implementation of <see cref="IFinancialSyncService"/>.
 ///
@@ -148,7 +153,7 @@ internal sealed partial class FinancialSyncService : IFinancialSyncService
     /// </summary>
     public async Task<SyncResult> SyncAsync(CancellationToken ct = default)
     {
-        if (_provider is TenantSimpleFinProvider bridge && !await bridge.PrepareAsync(ct))
+        if (_provider is IProviderPreparation preparation && !await preparation.PrepareAsync(ct))
         {
             return new SyncResult(0, 0, 0, 0);
         }
