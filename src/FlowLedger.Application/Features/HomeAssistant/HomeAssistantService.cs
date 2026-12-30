@@ -177,7 +177,7 @@ internal sealed class HomeAssistantService(
 
         var balances = accountList.Select(a => new HaAccountBalance(
             a.Id, a.Name, a.CurrentBalance.Amount,
-            a.AccountType is AccountType.Checking or AccountType.Savings or AccountType.Cash, a.CurrentBalance.Currency.Code)).ToList();
+            a.AccountType is AccountType.Checking or AccountType.Savings or AccountType.Cash)).ToList();
 
         decimal? lowest = null;
         try
