@@ -22,6 +22,7 @@ class FlowLedger.Web.Components.Dialogs.SimpleFinDialog
 class FlowLedger.Web.Components.Dialogs.SplitDialog
 class FlowLedger.Web.Components.Dialogs.TransactionDetailsDialog
 class FlowLedger.Web.Components.Layout.AppBar
+class FlowLedger.Web.Components.Layout.BankSetupPrompt
 class FlowLedger.Web.Components.Layout.MainLayout
 class FlowLedger.Web.Components.Layout.NavMenu
 class FlowLedger.Web.Components.Layout.ReconnectModal
