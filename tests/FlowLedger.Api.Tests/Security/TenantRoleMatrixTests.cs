@@ -83,6 +83,7 @@ public sealed class TenantRoleMatrixTests(BillingEnabledApiFactory factory)
     [InlineData("CreateLinkCode", "Admin")]
     [InlineData("CreateTransaction", "Member")]
     [InlineData("ListTransactions", "Viewer")]
+    [InlineData("GetLinkOptions", "Viewer")]
     [InlineData("BillingStatus", "Viewer")]
     [InlineData("GetAccountDeletion", "Viewer")]
     [InlineData("RedeemLinkCode", "Viewer")]

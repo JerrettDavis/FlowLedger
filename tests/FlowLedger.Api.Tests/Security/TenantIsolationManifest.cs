@@ -116,6 +116,7 @@ internal static class TenantIsolationManifest
         ["GET /api/integrations"] = List(),
         ["GET /api/integrations/connectors"] = Global("connector catalogue"),
         ["GET /api/integrations/connectors/{connectorId}/available-accounts"] = Written(),
+        ["GET /api/integrations/link-options"] = Global("connector catalogue filtered by the verified tenant; no tenant rows (LinkOptionsEndpointTests)"),
         ["GET /api/integrations/provider"] = Global("provider kind, no rows"),
         ["GET /api/integrations/quiltt/config"] = Global("public connector config"),
         ["GET /api/integrations/{id:guid}/deliveries"] = Written(),

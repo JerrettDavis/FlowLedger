@@ -84,13 +84,14 @@ MX is an aggregator you contract directly. Setup, credentials and the webhook fl
 
 ## What "Connect bank" does
 
-The button checks, in order:
+The button asks the server which connectors you can link with (`GET /api/integrations/link-options`): Quiltt for any user, SimpleFIN and MX for the household tenant only, never the simulated one.
 
-1. Quiltt enabled: open the in-app Quiltt Connector.
-2. SimpleFIN is the primary connector: open the Bridge site.
-3. Otherwise (MX): confirm the billable call, then open the provider widget.
+- **One connector:** it starts straight away (Quiltt opens the in-app Connector, SimpleFIN opens the Bridge site, MX confirms the billable call and opens its widget).
+- **Several connectors:** a chooser lists them, so you can pick SimpleFIN even when Quiltt is also configured.
+- **One fails to start** (for example the Quiltt Connector is blocked by the browser or misconfigured): you get a warning naming it and are offered the remaining connectors instead of a dead end. The failure is logged.
+- **No usable options, or the endpoint is unreachable:** it falls back to the older single-provider behaviour (Quiltt if enabled, otherwise the Bridge or the provider widget).
 
-If you run SimpleFIN only, make sure `Quiltt__Enabled=false`, otherwise step 1 wins.
+If you only use SimpleFIN, set `Quiltt__Enabled=false` so Quiltt is not offered.
 
 ## Health, retries and budgets (all connectors)
 
