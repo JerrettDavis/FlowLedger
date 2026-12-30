@@ -6,7 +6,7 @@ namespace FlowLedger.Web.ApiClient;
 
 // ── Forecast (flattened API surface) ──────────────────────────────────────────
 
-public sealed record SyncStatusDto(DateTimeOffset? LastSyncedAt, int MinIntervalMinutes, string Provider, bool Paused = false, string? PausedReason = null);
+public sealed record SyncStatusDto(DateTimeOffset? LastSyncedAt, int MinIntervalMinutes, string Provider, bool Paused = false, string? PausedReason = null, bool NeedsBankSetup = false);
 
 public sealed class ForecastResultDto
 {

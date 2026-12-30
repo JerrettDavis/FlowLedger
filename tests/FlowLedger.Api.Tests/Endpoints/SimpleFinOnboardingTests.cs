@@ -128,6 +128,7 @@ public sealed class SimpleFinOnboardingTests(SimpleFinApiFactory factory)
         user.TenantId.Should().NotBe(FlowLedgerApiFactory.DemoTenantId);
         using var client = factory.CreateAuthenticatedClient(user.TenantId);
         (await client.GetStringAsync("/api/integrations/link-options")).Should().Contain("personal-bridge");
+        (await client.GetStringAsync("/api/sync/status")).Should().Contain("\"needsBankSetup\":true");
         const string connect = "/api/integrations/simplefin";
         var payload = new { credential = "https://new:p@bridge.simplefin.org/simplefin" };
         using var denied = await client.PostAsJsonAsync(connect, payload);
@@ -139,6 +140,7 @@ public sealed class SimpleFinOnboardingTests(SimpleFinApiFactory factory)
         client.DefaultRequestHeaders.Add("X-Login-Id", user.UserId.ToString());
         using var saved = await client.PostAsJsonAsync(connect, payload);
         saved.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.GetStringAsync("/api/sync/status")).Should().Contain("\"needsBankSetup\":false");
         using var sync = await client.PostAsync("/api/sync", null);
         sync.StatusCode.Should().Be(HttpStatusCode.OK, await sync.Content.ReadAsStringAsync());
         factory.Requests.Should().Equal("new");

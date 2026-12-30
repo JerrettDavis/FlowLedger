@@ -35,16 +35,24 @@ public sealed partial class SyncCoordinator(
     /// <summary>When the server last completed a sync for this household (null = never or not yet known); shown in the app bar.</summary>
     public DateTimeOffset? LastSyncedAt { get; private set; }
 
+    public bool NeedsBankSetup { get; private set; }
+
+    private void ApplyStatus(SyncStatusDto status)
+    {
+        LastSyncedAt = status.LastSyncedAt ?? LastSyncedAt;
+        NeedsBankSetup = status.NeedsBankSetup;
+        Changed?.Invoke();
+    }
+
     /// <summary>Reads the last-sync time from the server; a failure leaves the previous value in place.</summary>
     public async Task RefreshLastSyncedAsync()
     {
         try
         {
             var status = await api.GetSyncStatusAsync();
-            if (status?.LastSyncedAt is { } at)
+            if (status is not null)
             {
-                LastSyncedAt = at;
-                Changed?.Invoke();
+                ApplyStatus(status);
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -78,7 +86,12 @@ public sealed partial class SyncCoordinator(
     }
 
     public Task SyncNowAsync() => RunSyncAsync(auto: false);
-    internal Task<bool> SyncBridgeAsync() => RunSyncAsync(auto: false);
+    internal Task<bool> SyncBridgeAsync()
+    {
+        // The selection has been saved, so even a failed first fetch can be retried.
+        NeedsBankSetup = false;
+        return RunSyncAsync(auto: false);
+    }
 
     internal async Task OpenSimpleFinAsync()
     {
@@ -289,6 +302,7 @@ public sealed partial class SyncCoordinator(
             if (result.Status == "success")
             {
                 snackbar.Add("Bank linked. Syncing your accounts…", Severity.Success);
+                NeedsBankSetup = false;
                 await SyncNowAsync();
             }
             else if (result.Status == "error")
@@ -364,8 +378,8 @@ public sealed partial class SyncCoordinator(
                 return;
             }
 
-            LastSyncedAt = status.LastSyncedAt ?? LastSyncedAt;
-            if (status.Paused)
+            ApplyStatus(status);
+            if (NeedsBankSetup || status.Paused)
             {
                 return; // ADR 0024 B3: connectivity subscription inactive; the server would only skip it
             }

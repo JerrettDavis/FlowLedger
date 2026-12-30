@@ -18,10 +18,24 @@ public sealed class MainLayoutTests : BunitContext, IAsyncLifetime
     {
         private int _calls;
         public int Calls => _calls;
+        public int SyncPosts { get; private set; }
 
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Interlocked.Increment(ref _calls);
+            if (request.RequestUri!.AbsolutePath == "/api/sync" && request.Method == HttpMethod.Post)
+            {
+                SyncPosts++;
+            }
+
+            if (bridge && request.RequestUri.AbsolutePath == "/api/sync/status")
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"provider":"SimpleFIN","needsBankSetup":true}""", Encoding.UTF8, "application/json")
+                });
+            }
+
             if (request.RequestUri!.AbsolutePath == "/api/integrations/link-options")
             {
                 var options = bridge ? """[{"id":"SimpleFIN","name":"SimpleFIN Bridge","flow":"personal-bridge"}]""" : "[]";
@@ -137,14 +151,19 @@ public sealed class MainLayoutTests : BunitContext, IAsyncLifetime
     [Fact]
     public void New_tenant_can_open_the_personal_bridge_guide()
     {
-        Arrange(new CountingHandler("production", bridge: true));
+        JSInterop.Setup<bool>("FlowLedgerPage.isVisible").SetResult(true);
+        var handler = Arrange(new CountingHandler("production", bridge: true));
         Services.AddSingleton(Oidc);
         var auth = this.AddAuthorization();
         auth.SetAuthorized("member");
         auth.SetClaims(new System.Security.Claims.Claim("fl_tenant", Guid.NewGuid().ToString()));
 
         var cut = RenderLayout();
-        cut.WaitForAssertion(() => cut.Find("button[aria-label='Connect bank']").Should().NotBeNull());
+        cut.WaitForAssertion(() => cut.Markup.Should().Contain("Bring in your bank accounts"));
+        cut.FindAll("button[aria-label='Sync now']").Should().BeEmpty();
+        handler.SyncPosts.Should().Be(0);
+        cut.FindAll("button").Single(x => x.TextContent.Contains("Maybe later")).Click();
+        cut.Markup.Should().NotContain("Bring in your bank accounts");
         cut.Find("button[aria-label='Connect bank']").Click();
         cut.WaitForAssertion(() => cut.Markup.Should().Contain("Link your bank"));
     }
