@@ -24,7 +24,7 @@ internal sealed class GetAlertsHandler(
         var accountList = accounts is null ? [] : await accounts.ListAsync(ct);
         var balances = accountList.Select(a => new BalanceInput(
             a.Id, a.Name, a.CurrentBalance.Amount,
-            a.AccountType is Domain.Aggregates.AccountType.Checking or Domain.Aggregates.AccountType.Savings or Domain.Aggregates.AccountType.Cash)).ToList();
+            a.AccountType is Domain.Aggregates.AccountType.Checking or Domain.Aggregates.AccountType.Savings or Domain.Aggregates.AccountType.Cash, a.CurrentBalance.Currency.Code)).ToList();
         var history = await HistoryAsync(accountList, today, ct);
         var paces = GoalPaces.Resolve(today, await goals.ListAsync(tenant.TenantId, ct), balances, history ?? []);
 

@@ -18,7 +18,7 @@ public static class ActivityAlertKinds
 public sealed record ActivityAlert(string Kind, string Severity, string Title, string Detail, string DedupeKey, string? Subject, DateOnly Date, decimal? Amount);
 
 /// <summary>An account balance as the low-balance rule sees it.</summary>
-internal sealed record BalanceInput(Guid Id, string Name, decimal Balance, bool IsLiquid);
+internal sealed record BalanceInput(Guid Id, string Name, decimal Balance, bool IsLiquid, string Currency = "USD");
 
 /// <summary>
 /// Pure rules that turn recent transactions and balances into large-charge, price-increase, new-subscription and low-balance alerts.
@@ -59,7 +59,7 @@ internal static class ActivityAlertRules
         {
             var name = NameOf(t);
             alerts.Add(new ActivityAlert(ActivityAlertKinds.LargeCharge, "warning", "Large charge",
-                $"{name} charged {t.Amount:C0} on {Day(t):MMM d}.", $"{ActivityAlertKinds.LargeCharge}:{t.Id}", name, Day(t), t.Amount));
+                $"{name} charged {AlertMoney.Format(t.Amount, t.Currency)} on {Day(t):MMM d}.", $"{ActivityAlertKinds.LargeCharge}:{t.Id}", name, Day(t), t.Amount));
         }
 
         // Price increase: the anomaly detector's steady-charge rule, on recent charges only.
@@ -90,7 +90,7 @@ internal static class ActivityAlertRules
             {
                 var name = NameOf(latest);
                 alerts.Add(new ActivityAlert(ActivityAlertKinds.NewSubscription, "info", "New subscription",
-                    $"{name} now charges about {latest.Amount:C0} every month.", $"{ActivityAlertKinds.NewSubscription}:{group.Key}", name, Day(latest), latest.Amount));
+                    $"{name} now charges about {AlertMoney.Format(latest.Amount, latest.Currency)} every month.", $"{ActivityAlertKinds.NewSubscription}:{group.Key}", name, Day(latest), latest.Amount));
             }
         }
 
@@ -110,8 +110,8 @@ internal static class ActivityAlertRules
             }
 
             var detail = goalNames is null
-                ? $"{a.Name} is down to {a.Balance:C0}."
-                : $"{a.Name} is down to {a.Balance:C0}. It is the account behind your {(goalNames.Count == 1 ? "goal" : "goals")} {string.Join(", ", goalNames.Select(n => $"\"{n}\""))}.";
+                ? $"{a.Name} is down to {AlertMoney.Format(a.Balance, a.Currency)}."
+                : $"{a.Name} is down to {AlertMoney.Format(a.Balance, a.Currency)}. It is the account behind your {(goalNames.Count == 1 ? "goal" : "goals")} {string.Join(", ", goalNames.Select(n => $"\"{n}\""))}.";
             alerts.Add(new ActivityAlert(ActivityAlertKinds.LowBalance, "warning", "Low balance",
                 detail, $"{ActivityAlertKinds.LowBalance}:{a.Id}:{today:yyyy-MM-dd}", a.Name, today, a.Balance));
         }

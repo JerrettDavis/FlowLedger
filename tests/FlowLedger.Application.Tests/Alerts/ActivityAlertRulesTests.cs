@@ -1,3 +1,4 @@
+using System.Globalization;
 using FlowLedger.Application.Features.Alerts;
 using FlowLedger.TestSupport.Builders;
 using FluentAssertions;
@@ -34,6 +35,32 @@ public sealed class ActivityAlertRulesTests
 
         alerts.Should().ContainSingle().Which.Subject.Should().Be("Big Appliance Store");
         alerts[0].DedupeKey.Should().Be($"large_charge:{big.Id}");
+    }
+
+    [Fact]
+    public void Activity_details_use_the_recorded_currency_even_on_an_invariant_server()
+    {
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            var history = Everyday();
+            history.Add(Debit(6000m, "Appliance Store", 1));
+            history.Add(Debit(13m, "Music Plan", 31));
+            history.Add(Debit(13m, "Music Plan", 1));
+
+            var alerts = Build(history);
+            alerts.Should().Contain(a => a.Detail == "Appliance Store charged $6,000 on Nov 19.");
+            alerts.Should().Contain(a => a.Detail == "Music Plan now charges about $13 every month.");
+            alerts.Should().NotContain(a => a.Detail.Contains('\u00a4'));
+
+            history.Add(Debit(5000m, "Travel", 1) with { Currency = "CAD" });
+            Build(history).Should().Contain(a => a.Detail.Contains("CAD 5,000"));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     [Fact]

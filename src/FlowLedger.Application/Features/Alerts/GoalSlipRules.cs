@@ -109,12 +109,12 @@ internal static class GoalSlipRules
                 continue;
             }
 
-            var basis = ownTrend is null ? "the current pace" : $"{g.Linked!.AccountName}'s 90-day trend ({rate:C0} a month)";
+            var basis = ownTrend is null ? "the current pace" : $"{g.Linked!.AccountName}'s 90-day trend ({AlertMoney.Format(rate)} a month)";
             var detail = projected is { } late
                 ? $"At {basis} this goal finishes around {late:MMM yyyy}, after its {target:MMM d, yyyy} target."
                 : $"At {basis} this goal will not finish by its {target:MMM d, yyyy} target.";
             alerts.Add(new ActivityAlert(ActivityAlertKinds.GoalSlipping, "warning", "Goal behind schedule",
-                $"\"{g.Name}\": {detail} {remaining:C0} still to save.", $"{ActivityAlertKinds.GoalSlipping}:{g.Id}:{target:yyyy-MM-dd}",
+                $"\"{g.Name}\": {detail} {AlertMoney.Format(remaining)} still to save.", $"{ActivityAlertKinds.GoalSlipping}:{g.Id}:{target:yyyy-MM-dd}",
                 g.Name, target, remaining));
         }
 
