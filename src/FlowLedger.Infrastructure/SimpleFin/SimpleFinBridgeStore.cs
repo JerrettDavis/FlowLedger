@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FlowLedger.Application.Features.Users;
 using FlowLedger.Infrastructure.DataSafety;
 using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.Infrastructure.Persistence.Entities;
@@ -11,7 +12,7 @@ using Microsoft.Extensions.Logging;
 namespace FlowLedger.Infrastructure.SimpleFin;
 
 internal sealed partial class SimpleFinBridgeStore(
-    FlowLedgerDbContext db, HostDb host, ITenantContext tenant, IConfiguration configuration,
+    FlowLedgerDbContext db, IUserDirectory directory, ITenantContext tenant, IConfiguration configuration,
     TimeProvider clock, ILogger<SimpleFinBridgeStore> logger)
 {
     internal const string Purpose = "simplefin-bridges";
@@ -28,9 +29,8 @@ internal sealed partial class SimpleFinBridgeStore(
 
     private async Task<List<Guid>> OwnersAsync(CancellationToken ct)
     {
-        await using var directory = host.Create();
-        return await directory.AppUsers.Where(u => u.HomeTenantId == tenant.TenantId)
-            .OrderBy(u => u.CreatedUtc).Select(u => u.Id).ToListAsync(ct);
+        var users = await directory.ListIdentitiesAsync(tenant.TenantId, ct);
+        return users.Select(u => u.UserId).ToList();
     }
 
     private async Task<(ProviderConnectionRecord Row, Dictionary<Guid, Bridge> Links)> LoadAsync(CancellationToken ct)

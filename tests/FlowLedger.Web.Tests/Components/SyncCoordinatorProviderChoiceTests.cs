@@ -28,6 +28,8 @@ public sealed class SyncCoordinatorProviderChoiceTests : BunitContext, IAsyncLif
             var path = request.RequestUri!.AbsolutePath;
             return Task.FromResult(path switch
             {
+                "/api/integrations/simplefin" => Json(HttpStatusCode.NoContent, "{}"),
+                "/api/sync" => Json(HttpStatusCode.OK, """{"transactionsAdded":3}"""),
                 "/api/integrations/link-options" => Json(HttpStatusCode.OK, linkOptions),
                 "/api/integrations/quiltt/session" => Json(HttpStatusCode.OK, """{"scriptUrl":"https://cdn.example/c.js","connectorId":"c","token":"t"}"""),
                 _ => Json(HttpStatusCode.NotFound, "{}"),
@@ -89,6 +91,20 @@ public sealed class SyncCoordinatorProviderChoiceTests : BunitContext, IAsyncLif
         var snackbar = Services.GetRequiredService<ISnackbar>();
         snackbar.ShownSnackbars.Should().Contain(s => s.Message != null && s.Message.Contains("Quiltt could not be started"));
         JSInterop.Invocations.Should().Contain(i => i.Identifier == "open" && (string?)i.Arguments[0] == "https://bridge.example/simplefin/");
+    }
+
+    [Fact]
+    public async Task Personal_bridge_masks_credentials_and_starts_sync_after_saving()
+    {
+        var sync = Arrange("""[{"id":"SimpleFIN","name":"SimpleFIN Bridge","flow":"personal-bridge"}]""");
+        var provider = Render<MudDialogProvider>();
+        var connecting = sync.ConnectBankAsync();
+        await provider.WaitForAssertionAsync(() => provider.FindAll("input[type=password]").Should().ContainSingle());
+        provider.Find("input[type=password]").Input("fake-credential");
+        provider.FindAll("button").First(b => b.TextContent.Contains("Connect and sync")).Click();
+        await connecting.WaitAsync(TimeSpan.FromSeconds(5));
+        sync.Announcement.Should().Contain("3 new transactions");
+        provider.Markup.Should().NotContain("fake-credential");
     }
 
     Task IAsyncLifetime.DisposeAsync() => base.DisposeAsync().AsTask();

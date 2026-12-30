@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using FlowLedger.Application.Features.Users;
+using FlowLedger.Infrastructure.HostStores;
 using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.Infrastructure.Persistence.Entities;
 using FlowLedger.Infrastructure.SimpleFin;
@@ -64,7 +65,7 @@ public sealed class SimpleFinBridgeStoreTests(IntegrationTestFixture fixture)
         await using var db = fixture.CreateDbContext(home);
         await using var guestDb = fixture.CreateDbContext(other);
         SimpleFinBridgeStore Store(FlowLedgerDbContext context, TestTenantContext tenant) =>
-            new(context, host, tenant, cfg, TestClock.Provider, NullLogger<SimpleFinBridgeStore>.Instance);
+            new(context, new EfUserDirectory(host, TenancySettings.Legacy(cfg)), tenant, cfg, TestClock.Provider, NullLogger<SimpleFinBridgeStore>.Instance);
         var store = Store(db, home);
         var guest = Store(guestDb, other);
         (await guest.ReadAsync(default)).Should().BeEmpty();
