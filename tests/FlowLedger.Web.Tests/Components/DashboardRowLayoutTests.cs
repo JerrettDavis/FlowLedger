@@ -124,6 +124,7 @@ public sealed class DashboardRowLayoutTests : BunitContext, IAsyncLifetime
         var css = RepoFiles.Read("wwwroot/app.css");
 
         Block(css, ".fl-widget-row").Should().MatchRegex(@"display:\s*grid").And.MatchRegex(@"grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto");
+        Block(css, ".fl-widget-row").Should().MatchRegex(@"align-items:\s*start");
         Block(css, ".fl-widget-row__text").Should().Contain("min-width: 0", "otherwise a long unbroken name or chip widens the track and pushes the button");
         Block(css, ".fl-widget-row__end").Should().Contain("justify-content: flex-end");
         Block(css, ".fl-widget-row__action").Should().MatchRegex(@"min-width:\s*\d").And.Contain("flex: none");
