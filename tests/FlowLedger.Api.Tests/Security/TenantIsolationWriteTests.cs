@@ -189,6 +189,7 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         // Need an enabled connector, a stubbed Quiltt API and a fake model: see TenantIsolationConnectorProbeTests (own host).
         "GET /api/integrations/connectors/{connectorId}/available-accounts",
         "POST /api/integrations/quiltt/session",
+        "POST /api/integrations/simplefin", // SimpleFinOnboardingTests uses a real directory login and a stub Bridge.
         "POST /api/query/ask",
         "POST /api/tax/estimate",
     };

@@ -11,7 +11,7 @@ namespace FlowLedger.Api.Endpoints;
 
 internal sealed class SimpleFinInput
 {
-    public required string Credential { get; init; }
+    public string Credential { get; init; } = string.Empty;
 }
 
 internal static class SyncEndpoints

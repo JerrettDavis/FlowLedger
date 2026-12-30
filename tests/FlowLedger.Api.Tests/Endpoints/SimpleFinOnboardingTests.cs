@@ -60,6 +60,10 @@ public sealed class SimpleFinOnboardingTests(SimpleFinApiFactory factory)
         var payload = new { credential = "https://new:p@bridge.simplefin.org/simplefin" };
         using var denied = await client.PostAsJsonAsync(connect, payload);
         denied.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        using var unrelated = factory.CreateAuthenticatedClient(Guid.NewGuid());
+        unrelated.DefaultRequestHeaders.Add("X-Login-Id", user.UserId.ToString());
+        using var forged = await unrelated.PostAsJsonAsync(connect, payload);
+        forged.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         client.DefaultRequestHeaders.Add("X-Login-Id", user.UserId.ToString());
         using var saved = await client.PostAsJsonAsync(connect, payload);
         saved.StatusCode.Should().Be(HttpStatusCode.NoContent);
