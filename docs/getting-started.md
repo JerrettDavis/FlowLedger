@@ -4,7 +4,7 @@
 
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (10.0.109 or later; see `global.json`)
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/) (for integration tests and full-stack mode)
-- (Optional) MX API credentials from [dashboard.mx.com](https://dashboard.mx.com)
+- (Optional) credentials for a real bank connector: a [SimpleFIN Bridge](https://bridge.simplefin.org) setup token, [Quiltt](https://www.quiltt.dev) keys, or MX API credentials from [dashboard.mx.com](https://dashboard.mx.com)
 
 ## What to expect
 
@@ -59,6 +59,20 @@ A fully containerized stack for self-hosting and Playwright E2E tests. (Ensure D
 docker compose -f docker-compose.full.yml up
 ```
 
+## Real bank data
+
+FlowLedger can read real accounts through SimpleFIN Bridge, Quiltt or MX; all three are off by default and the demo data is used. Overview and settings for each: [docs/architecture/connectors.md](architecture/connectors.md).
+
+**SimpleFIN Bridge (simplest for one person).** Link your banks at <https://bridge.simplefin.org/simplefin/>, create a setup token, then run:
+
+```powershell
+./scripts/simplefin-claim.ps1
+```
+
+It stores the access URL in AppHost user-secrets, enables `SimpleFin:Enabled`, disables MX and switches to a fresh `flowledger_prod` database. Restart `aspire run` and press **Sync now**.
+
+**Quiltt:** set `Quiltt:Enabled`, `Quiltt:ApiKeySecret`, `Quiltt:ConnectorId`, `Quiltt:WebhookSecret` and `Quiltt:Environment` (`sandbox` or `production`) the same way.
+
 ## MX Integration
 
 By default, FlowLedger uses simulated (fake) bank data — no credentials needed.
@@ -96,5 +110,6 @@ See [docs/architecture/mx-integration.md](architecture/mx-integration.md) for th
 ## Next Steps
 
 - [Testing Guide](development/testing.md)
+- [Bank connectors (SimpleFIN, Quiltt, MX)](architecture/connectors.md)
 - [MX Integration](architecture/mx-integration.md)
 - [Architecture Overview](architecture/overview.md)

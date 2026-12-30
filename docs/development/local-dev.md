@@ -76,7 +76,11 @@ Compose also requires `API__KEY` in `.env` (any value works for `--profile infra
 key above only applies to `dotnet run`/Aspire in Development). The migrate/seed scripts read
 `POSTGRES_PASSWORD` / `API__KEY` from the environment, so export them (or source `.env`).
 
-## MX Integration Toggle
+## Bank connector toggles
+
+SimpleFIN Bridge, Quiltt and MX are each configured the same way, once in the **AppHost** project. For SimpleFIN run `./scripts/simplefin-claim.ps1` (it stores `SimpleFin:AccessUrl`, sets `SimpleFin:Enabled=true`, disables MX and uses a fresh `flowledger_prod` database). For Quiltt set `Quiltt:Enabled` plus `ApiKeySecret`, `ConnectorId`, `WebhookSecret` and `Environment`. Settings and behaviour of all three: [connectors](../architecture/connectors.md).
+
+### MX
 
 MX is configured once in the **AppHost** project. Aspire forwards the values to both API
 and Worker automatically — there is no need to set secrets in individual service projects.

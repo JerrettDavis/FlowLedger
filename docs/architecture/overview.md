@@ -51,8 +51,12 @@ Default demo tenant: `00000000-0000-0000-0000-000000000001`
 
 | Provider | Config | Notes |
 |----------|--------|-------|
-| Simulated | `Mx__Enabled=false` (default) | Deterministic demo household; no API key required |
-| MX | `Mx__Enabled=true` + credentials | Real open banking data; requires MX account |
+| Simulated | default when no real connector is on | Deterministic demo household; no API key required |
+| SimpleFIN Bridge | `SimpleFin__Enabled=true` + `SimpleFin__AccessUrl` | Personal aggregator; links happen on the Bridge site; household tenant only |
+| Quiltt | `Quiltt__Enabled=true` + keys | Embedded Connector; every tenant links its own banks |
+| MX | `Mx__Enabled=true` + credentials | Real open banking data; requires MX account; household tenant only |
+
+Several real connectors may be enabled together. Details: [connectors.md](connectors.md).
 
 ## Domain layers
 
@@ -61,7 +65,7 @@ FlowLedger.Domain               — Entities, value objects, domain events
 FlowLedger.SharedKernel         — Cross-cutting interfaces (ITenantContext, etc.)
 FlowLedger.Application          — Command/query handlers, validators (MediatR-style)
 FlowLedger.Infrastructure       — EF Core DbContext, repositories, sync service
-FlowLedger.Integrations.*       — Provider adapters (Simulated, MX)
+FlowLedger.Integrations.*       — Provider adapters (Simulated, SimpleFIN, Quiltt, MX)
 FlowLedger.ServiceDefaults      — Aspire: OpenTelemetry, health checks, service discovery
 ```
 
