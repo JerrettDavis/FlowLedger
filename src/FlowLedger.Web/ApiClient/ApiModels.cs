@@ -175,6 +175,9 @@ public sealed record AutoAddResultDto(int Added, List<string> Names);
 
 public sealed record ProviderInfoDto(string Provider, bool UsesWidget, string? ManageUrl);
 
+/// <summary>A way the signed-in user can link a bank. <c>Flow</c> is <c>embedded</c> (Quiltt Connector), <c>bridge</c> (open <c>Url</c>, SimpleFIN) or <c>widget</c> (provider widget, MX).</summary>
+public sealed record LinkOptionDto(string Id, string Name, string Flow, string? Url = null);
+
 /// <summary>Whether the in-app Quiltt Connector is available on this instance.</summary>
 public sealed record QuilttConfigDto(bool Enabled, string? ConnectorId = null, string? ScriptUrl = null);
 

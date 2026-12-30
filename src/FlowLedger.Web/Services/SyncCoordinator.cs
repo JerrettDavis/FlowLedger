@@ -104,7 +104,93 @@ public sealed partial class SyncCoordinator(
         }
     }
 
+    /// <summary>
+    /// "Connect bank": asks the server which connectors this user may link with. One option starts straight away; several let the user
+    /// pick; and when the chosen one cannot be started (for example the Quiltt Connector is blocked or misconfigured) the user is
+    /// offered the others instead of being left with a generic error. Without usable options it falls back to the single-provider flow.
+    /// </summary>
     public async Task ConnectBankAsync()
+    {
+        IReadOnlyList<LinkOptionDto>? options = null;
+        try
+        {
+            options = await api.GetLinkOptionsAsync();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            LogLinkOptionsFailed(ex);
+        }
+
+        if (options is { Count: > 0 })
+        {
+            await ConnectWithChoiceAsync(options);
+            return;
+        }
+
+        await ConnectSingleProviderAsync();
+    }
+
+    private async Task ConnectWithChoiceAsync(IReadOnlyList<LinkOptionDto> options)
+    {
+        var remaining = options.ToList();
+        while (remaining.Count > 0)
+        {
+            var choice = remaining.Count == 1 ? remaining[0] : await ChooseProviderAsync(remaining);
+            if (choice is null)
+            {
+                return; // the user closed the chooser
+            }
+
+            var failure = await TryStartLinkAsync(choice);
+            if (failure is null)
+            {
+                return;
+            }
+
+            LogConnectBankFailed(failure);
+            remaining.Remove(choice);
+            if (remaining.Count == 0)
+            {
+                ReportConnectFailure(failure);
+                return;
+            }
+
+            snackbar.Add($"{choice.Name} could not be started. Choose another way to connect.", Severity.Warning);
+        }
+    }
+
+    private async Task<LinkOptionDto?> ChooseProviderAsync(IReadOnlyList<LinkOptionDto> options)
+    {
+        var dialog = await dialogs.ShowAsync<Components.Dialogs.ConnectProviderDialog>(
+            "Connect a bank", new DialogParameters { ["Options"] = options });
+        var result = await dialog.Result;
+        return result is { Canceled: false, Data: string id } ? options.FirstOrDefault(o => o.Id == id) : null;
+    }
+
+    /// <summary>Starts one connector's linking flow. Null when it started (or the user cancelled); the exception when it could not.</summary>
+    private async Task<Exception?> TryStartLinkAsync(LinkOptionDto option)
+    {
+        try
+        {
+            switch (option.Flow)
+            {
+                case "embedded":
+                    return await TryStartQuilttAsync();
+                case "bridge" when !string.IsNullOrWhiteSpace(option.Url):
+                    await js.InvokeVoidAsync("open", option.Url, "_blank");
+                    snackbar.Add($"{option.Name}: link or re-authenticate institutions on the Bridge page, then press Sync now.", Severity.Info);
+                    return null;
+                default:
+                    return await TryStartWidgetAsync();
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ex;
+        }
+    }
+
+    private async Task ConnectSingleProviderAsync()
     {
         // In-app flow first: when Quiltt is enabled the user links a bank in the Connector without leaving FlowLedger.
         var quiltt = await api.GetQuilttConfigAsync();
@@ -123,13 +209,23 @@ public sealed partial class SyncCoordinator(
             return;
         }
 
+        var failure = await TryStartWidgetAsync();
+        if (failure is not null)
+        {
+            LogConnectBankFailed(failure);
+            ReportConnectFailure(failure);
+        }
+    }
+
+    private async Task<Exception?> TryStartWidgetAsync()
+    {
         var ok = await dialogs.ShowMessageBoxAsync(
             "Connect a bank",
             "This opens your provider's secure connection widget. Creating the connection is a billable provider call, and it is only made once. Continue?",
             yesText: "Continue", cancelText: "Cancel");
         if (ok != true)
         {
-            return;
+            return null;
         }
 
         try
@@ -138,20 +234,30 @@ public sealed partial class SyncCoordinator(
             if (string.IsNullOrWhiteSpace(url))
             {
                 snackbar.Add("The provider did not return a connection link.", Severity.Warning);
-                return;
+                return null;
             }
 
             await js.InvokeVoidAsync("open", url, "_blank");
             snackbar.Add("Finish linking in the new tab, then press Sync now.", Severity.Info);
+            return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            LogConnectBankFailed(ex);
-            ReportConnectFailure(ex);
+            return ex;
         }
     }
 
     private async Task ConnectViaQuilttAsync()
+    {
+        var failure = await TryStartQuilttAsync();
+        if (failure is not null)
+        {
+            LogQuilttConnectFailed(failure);
+            ReportConnectFailure(failure);
+        }
+    }
+
+    private async Task<Exception?> TryStartQuilttAsync()
     {
         try
         {
@@ -159,7 +265,7 @@ public sealed partial class SyncCoordinator(
             if (session is null)
             {
                 snackbar.Add("Could not start the bank connection.", Severity.Warning);
-                return;
+                return null;
             }
 
             var result = await js.InvokeAsync<QuilttConnectResult>(
@@ -173,11 +279,12 @@ public sealed partial class SyncCoordinator(
             {
                 snackbar.Add("The bank connection did not complete. Please try again.", Severity.Warning);
             }
+
+            return null;
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            LogQuilttConnectFailed(ex);
-            ReportConnectFailure(ex);
+            return ex;
         }
     }
 
@@ -324,6 +431,9 @@ public sealed partial class SyncCoordinator(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Connect & Sync failed")]
     private partial void LogConnectAndSyncFailed(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not read the available bank connectors; using the single-provider flow")]
+    private partial void LogLinkOptionsFailed(Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Connect bank failed")]
     private partial void LogConnectBankFailed(Exception exception);

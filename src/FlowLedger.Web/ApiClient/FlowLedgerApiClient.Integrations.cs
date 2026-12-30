@@ -136,6 +136,16 @@ public sealed partial class FlowLedgerApiClient
     }
 
     /// <summary>Begins (or resumes) the real bank connection and returns the provider widget URL. Billable on first use.</summary>
+    /// <summary>The connectors the signed-in user can link a bank with (several when more than one is configured).</summary>
+    public async Task<IReadOnlyList<LinkOptionDto>?> GetLinkOptionsAsync(CancellationToken ct = default) =>
+        await ExecuteAsync("read bank connection options", async () =>
+        {
+            var response = await _http.GetAsync("/api/integrations/link-options", ct);
+            return response.IsSuccessStatusCode
+                ? await response.Content.ReadFromJsonAsync<List<LinkOptionDto>>(JsonOptions, ct)
+                : null;
+        });
+
     /// <summary>Provider-specific connect info: SimpleFIN has no widget, so this returns the Bridge page to link institutions at.</summary>
     public async Task<ProviderInfoDto?> GetProviderInfoAsync(CancellationToken ct = default) =>
         await ExecuteAsync("read provider info", async () =>

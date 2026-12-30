@@ -6,6 +6,7 @@ class FlowLedger.Web.Components.Dialogs.AssetDetailDialog
 class FlowLedger.Web.Components.Dialogs.AssetFormDialog
 class FlowLedger.Web.Components.Dialogs.CategoryPickerDialog
 class FlowLedger.Web.Components.Dialogs.ConfirmDialog
+class FlowLedger.Web.Components.Dialogs.ConnectProviderDialog
 class FlowLedger.Web.Components.Dialogs.DismissFlagDialog
 class FlowLedger.Web.Components.Dialogs.ImportTransactionsDialog
 class FlowLedger.Web.Components.Dialogs.IntegrationFormDialog
@@ -187,6 +188,7 @@ sealed class FlowLedger.Web.ApiClient.ItemizedCandidatesDto
 sealed class FlowLedger.Web.ApiClient.LadderPlanDto
 sealed class FlowLedger.Web.ApiClient.LadderRungDto
 sealed class FlowLedger.Web.ApiClient.LedgerTaxFactsDto
+sealed class FlowLedger.Web.ApiClient.LinkOptionDto
 sealed class FlowLedger.Web.ApiClient.LocalAiDownloadDto
 sealed class FlowLedger.Web.ApiClient.LocalAiModelDto
 sealed class FlowLedger.Web.ApiClient.LocalAiStatusDto

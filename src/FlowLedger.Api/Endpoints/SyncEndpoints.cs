@@ -1,6 +1,7 @@
 using System.Globalization;
 using FlowLedger.Application.Abstractions;
 using FlowLedger.Application.Features.Billing;
+using FlowLedger.Infrastructure;
 using FlowLedger.Infrastructure.DataSafety;
 using FlowLedger.Infrastructure.Sync;
 using FlowLedger.Integrations.Abstractions;
@@ -10,6 +11,8 @@ namespace FlowLedger.Api.Endpoints;
 
 internal static class SyncEndpoints
 {
+    private const string SimpleFinBridgeUrl = "https://bridge.simplefin.org/simplefin/";
+
     internal static IEndpointRouteBuilder MapSyncEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api").WithTags("Sync");
@@ -40,11 +43,30 @@ internal static class SyncEndpoints
                 {
                     provider = name,
                     usesWidget = !simplefin,
-                    manageUrl = simplefin ? "https://bridge.simplefin.org/simplefin/" : null,
+                    manageUrl = simplefin ? SimpleFinBridgeUrl : null,
                 });
             })
             .WithName("GetProviderInfo")
             .WithSummary("Active data provider and where institutions are linked");
+
+        // Every connector this user can link a bank with (never the simulated one), primary first. With several configured the UI
+        // lets the user pick; operator-held connectors (SimpleFIN, MX) are offered to the household tenant only.
+        group.MapGet("/integrations/link-options", (IConnectorRegistry registry, ITenantContext tenant, IConfiguration cfg) =>
+            {
+                var household = TenancySettings.Legacy(cfg).LegacyTenantId;
+                var options = MultiConnectorSyncService.UsableFor(registry, tenant.TenantId, household)
+                    .Where(c => c.Id.Value != ConnectorIds.Simulated)
+                    .Select(c => new
+                    {
+                        id = c.Id.Value,
+                        name = c.DisplayName,
+                        flow = c.Id.Value == ConnectorIds.Quiltt ? "embedded" : c.Id.Value == ConnectorIds.SimpleFin ? "bridge" : "widget",
+                        url = c.Id.Value == ConnectorIds.SimpleFin ? SimpleFinBridgeUrl : null,
+                    });
+                return Results.Ok(options);
+            })
+            .WithName("GetLinkOptions")
+            .WithSummary("Connectors the current user can link a bank with");
 
         // Lets the browser decide whether an auto-sync is due without calling the provider.
         group.MapGet("/sync/status", async (
