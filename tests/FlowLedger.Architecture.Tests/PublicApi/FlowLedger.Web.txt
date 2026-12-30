@@ -18,6 +18,7 @@ class FlowLedger.Web.Components.Dialogs.SaveReportDialog
 class FlowLedger.Web.Components.Dialogs.SecretRevealDialog
 class FlowLedger.Web.Components.Dialogs.SheetBillDialog
 class FlowLedger.Web.Components.Dialogs.SheetImportDialog
+class FlowLedger.Web.Components.Dialogs.SimpleFinDialog
 class FlowLedger.Web.Components.Dialogs.SplitDialog
 class FlowLedger.Web.Components.Dialogs.TransactionDetailsDialog
 class FlowLedger.Web.Components.Layout.AppBar

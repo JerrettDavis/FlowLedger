@@ -3,7 +3,11 @@ namespace FlowLedger.Web.ApiClient;
 public sealed partial class FlowLedgerApiClient
 {
 
-    // ── Integrations ──────────────────────────────────────────────────────────
+    internal async Task<bool> ConnectSimpleFinAsync(string credential, CancellationToken ct = default)
+    {
+        using var response = await _http.PostAsJsonAsync("/api/integrations/simplefin", new { credential }, JsonOptions, ct);
+        return response.IsSuccessStatusCode;
+    }
 
     public async Task<IntegrationsStateDto?> GetIntegrationsAsync(CancellationToken ct = default)
     {

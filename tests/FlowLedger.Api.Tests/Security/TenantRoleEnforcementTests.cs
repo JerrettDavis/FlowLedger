@@ -89,6 +89,7 @@ public sealed class TenantRoleEnforcementTests(RolesApiFactory factory, FlowLedg
         (await Status(HttpMethod.Get, "/api/accounts", viewer)).Should().Be(HttpStatusCode.OK);
         (await Status(HttpMethod.Get, "/api/status", viewer)).Should().Be(HttpStatusCode.OK, "every page loads this");
         (await Status(HttpMethod.Get, "/api/integrations/link-options", viewer)).Should().Be(HttpStatusCode.OK);
+        (await Status(HttpMethod.Post, "/api/integrations/simplefin", viewer, new { credential = "invalid" })).Should().Be(HttpStatusCode.Forbidden);
         (await Status(HttpMethod.Post, "/api/strategies/simulate/fire", viewer, new { })).Should().NotBe(HttpStatusCode.Forbidden, "simulations only compute");
         (await Status(HttpMethod.Post, "/api/accounts", viewer, new { name = "x", accountType = "Checking", startingBalance = 0, currency = "USD" })).Should().Be(HttpStatusCode.Forbidden);
         (await Status(HttpMethod.Get, "/api/account/export", viewer)).Should().Be(HttpStatusCode.Forbidden);
