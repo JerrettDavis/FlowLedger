@@ -1,0 +1,37 @@
+<MudDialog aria-labelledby="connect-provider-title">
+    <TitleContent>
+        <MudText Typo="Typo.h6" id="connect-provider-title">Connect a bank</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Class="mb-3">More than one way to connect is set up. Choose one:</MudText>
+        <MudStack Spacing="2">
+            @foreach (var option in Options)
+            {
+                <MudButton Variant="Variant.Outlined" FullWidth="true" OnClick="() => Choose(option)"
+                           aria-label="@($"Connect with {option.Name}")">
+                    @option.Name
+                </MudButton>
+                <MudText Typo="Typo.caption" Class="mb-2">@Describe(option)</MudText>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel" aria-label="Cancel">Cancel</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public IReadOnlyList<FlowLedger.Web.ApiClient.LinkOptionDto> Options { get; set; } = [];
+
+    private static string Describe(FlowLedger.Web.ApiClient.LinkOptionDto option) => option.Flow switch
+    {
+        "embedded" => "Link a bank here in FlowLedger.",
+        "bridge" => "Opens the SimpleFIN Bridge, where you link or re-authenticate institutions.",
+        _ => "Opens the provider's secure connection widget.",
+    };
+
+    private void Choose(FlowLedger.Web.ApiClient.LinkOptionDto option) => MudDialog.Close(DialogResult.Ok(option.Id));
+    private void Cancel() => MudDialog.Cancel();
+}

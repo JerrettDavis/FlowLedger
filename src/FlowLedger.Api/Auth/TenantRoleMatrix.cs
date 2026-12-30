@@ -22,7 +22,7 @@ internal static class TenantRoleMatrix
             "GetAccount", "ListAccounts", "ListAccountConnectors", "ListAlerts", "GetAsset", "ListAssets", "ListAssetCategories", "GetAssetSummary",
             "BillingStatus", "ListBudgets", "GetCategory", "ListCategories", "ListCategoryRules", "GetDashboardActivity", "GetDashboardInsights",
             "ScanDuplicates", "DuplicateMergeLog", "GetEnvironment", "GetForecast", "ListGoals", "ListImportFormats", "ListMatchSuggestions",
-            "GetSpendingBreakdown", "MyConnections", "ListConnectors", "GetProviderInfo", "GetInvestmentPerformance", "LocalAiMerchantGroups",
+            "GetSpendingBreakdown", "MyConnections", "ListConnectors", "GetProviderInfo", "GetLinkOptions", "GetInvestmentPerformance", "LocalAiMerchantGroups",
             "LocalAiSimilarTransactions", "LocalAiStatus", "ListMerchantAliases", "GetQuerySchema", "GetRecurringFlow", "ListRecurringFlows",
             "ListRecurringSuggestions", "RunReport", "GetReport", "ListReports", "GetBillSheet", "GetStatus", "GetStrategies", "ListAccountRates",
             "GetMarketRates", "ListSubscriptions", "GetSyncEstimate", "GetSyncStatus", "GetTaxProfile", "CountSameMerchantTransactions",
