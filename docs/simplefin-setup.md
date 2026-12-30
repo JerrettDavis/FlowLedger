@@ -13,6 +13,15 @@ The illustrations show the actions to take. Labels on the Bridge website can cha
 
 </details>
 
+## Joining a household
+
+1. The household owner opens **Linked logins** at `/account/logins` and selects **Generate code**. If roles are enabled, request member access or higher. Share the single-use code privately. It expires in 15 minutes.
+2. Sign in with your own login and open **Linked logins**. Enter the household code.
+3. **Already connected?** Select **Choose my SimpleFIN accounts**, check what you want to share, set the start date, then select **Join and share selected accounts**. FlowLedger imports from your personal Bridge after signing you back in. A shared legacy credential cannot be moved.
+4. **Connecting later?** Select **Link without importing**, then follow the guide below in your household. You get the same account and date choices.
+
+Your previous ledger remains separate. The household receives selected bank data from Bridge. Manual edits, categories and notes stay behind. Changing the selection later does not erase data already shared.
+
 ## 1. Link your bank
 
 ![Checking and savings accounts become available in SimpleFIN Bridge](../src/FlowLedger.Web/wwwroot/simplefin/bank.svg)
@@ -34,11 +43,15 @@ The illustrations show the actions to take. Labels on the Bridge website can cha
 
 ## 3. Connect to FlowLedger
 
-![Paste the token into the masked field and select Connect and sync](../src/FlowLedger.Web/wwwroot/simplefin/connect.svg)
+![Paste the token into the masked field and select Choose accounts](../src/FlowLedger.Web/wwwroot/simplefin/connect.svg)
 
 Paste the token into **Setup token or access URL**. If you already claimed it and have the resulting access URL, paste that complete URL instead. The URL is also a secret. Never enter a bank username or password in FlowLedger.
 
-Choose **Connect and sync** once. FlowLedger exchanges a new token for read-only access and encrypts the access URL. Saving replaces the connection for your login. Other household members keep their own connections, and everyone in the household can see the imported financial data.
+Select **Choose accounts** to preview your accounts privately. Check each account to share and pick a start date (30 days ago by default, up to one year back). Then select **Connect and sync** within 15 minutes. New accounts are excluded until you select them. The date applies to posted transactions, including on later syncs. Current balances are visible for every selected account. Your bank determines how much history is available.
+
+![Select Checking, leave Savings private, and choose a start date before syncing](assets/simplefin-sharing.png)
+
+FlowLedger exchanges a new token for read-only access and encrypts the access URL. Saving replaces the connection for your login. Other household members keep their own connections, and everyone in the household can see the imported financial data.
 
 - [ ] FlowLedger saved the connection and opened **Verify your first sync**.
 

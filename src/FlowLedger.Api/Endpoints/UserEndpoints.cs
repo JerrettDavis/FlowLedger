@@ -68,7 +68,8 @@ internal static class UserEndpoints
             })
             .WithName("CreateLinkCode").WithSummary("Single-use, 15-minute code that links another login to this tenant (optional ?role=viewer|member|admin|owner, default member)");
 
-        group.MapPost("/link", async (RedeemLinkRequest req, FlowLedger.SharedKernel.ITenantContext tenant, IUserDirectory users, TenantRoleAccessor actor, CancellationToken ct) =>
+        group.MapPost("/link", async (RedeemLinkRequest req, IBridgeSharing sharing, Tenancy.IActingLogin login,
+            FlowLedger.SharedKernel.ITenantContext tenant, IUserDirectory users, TenantRoleAccessor actor, CancellationToken ct) =>
             {
                 // With roles on, a login can only redeem a code for itself (it is about to leave this tenant, so nobody else may trigger that).
                 if (actor.Enabled && actor.LoginId != req.UserId)
@@ -83,7 +84,9 @@ internal static class UserEndpoints
                     return Results.Problem(title: "login does not belong to this tenant", statusCode: StatusCodes.Status403Forbidden);
                 }
 
-                var outcome = await users.RedeemLinkCodeAsync(req.UserId, req.Code ?? string.Empty, ct);
+                var outcome = req.Sharing is null
+                    ? await users.RedeemLinkCodeAsync(req.UserId, req.Code ?? string.Empty, ct)
+                    : await sharing.ApplyAsync(login.LoginFor(tenant.TenantId), req.Sharing, req.UserId, req.Code, ct);
                 return outcome switch
                 {
                     LinkOutcome.Linked or LinkOutcome.AlreadyLinked => Results.Ok(new { outcome = outcome.ToString() }),
@@ -146,5 +149,5 @@ internal static class UserEndpoints
         return app;
     }
 
-    internal sealed record RedeemLinkRequest(Guid UserId, string? Code);
+    internal sealed record RedeemLinkRequest(Guid UserId, string? Code, BridgeSelection? Sharing = null);
 }

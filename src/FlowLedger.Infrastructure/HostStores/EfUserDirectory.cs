@@ -217,7 +217,11 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy, Ten
         return new LinkCode($"{code[..5]}-{code[5..]}", expires);
     }
 
-    public async Task<LinkOutcome> RedeemLinkCodeAsync(Guid userId, string code, CancellationToken ct = default)
+    public Task<LinkOutcome> RedeemLinkCodeAsync(Guid userId, string code, CancellationToken ct = default) =>
+        RedeemAsync(userId, code, null, null, ct);
+
+    internal async Task<LinkOutcome> RedeemAsync(Guid userId, string code, Guid? expectedSource,
+        Func<Guid, CancellationToken, Task<bool>>? share, CancellationToken ct)
     {
         await using var db = await OpenAsync(ct);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -240,6 +244,11 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy, Ten
 
         var current = user.HomeTenantId;
         var target = link.TargetTenantId;
+        if (expectedSource.HasValue && (current != expectedSource || target == current ||
+            (RolesEnabled && (link.Role < TenantRole.Member || user.Role < TenantRole.Member))))
+        {
+            return LinkOutcome.InvalidOrExpired;
+        }
 
         // #353: the only Owner of a tenant that still has other logins must not walk away from it (the code stays usable).
         if (target != current && user.Role == TenantRole.Owner && await IsOnlyOwnerAsync(db, current, ct)
@@ -268,6 +277,13 @@ internal sealed class EfUserDirectory(HostDb host, LegacyTenantClaim legacy, Ten
         await db.Database.ExecuteSqlInterpolatedAsync(
             $@"UPDATE tenants SET status = 'orphaned', orphaned_utc = now() WHERE id = {current} AND status = 'active' AND id <> {legacyTenant}
                AND NOT EXISTS (SELECT 1 FROM app_users WHERE tenant_id = {current})", ct);
+
+        // Stage the encrypted selection while holding the provisioning lock. Worker reads only
+        // credentials whose owner is already a committed member of the destination.
+        if (share is not null && !await share(target, ct))
+        {
+            return LinkOutcome.InvalidOrExpired;
+        }
 
         await tx.CommitAsync(ct);
         return LinkOutcome.Linked;

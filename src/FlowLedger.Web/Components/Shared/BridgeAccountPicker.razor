@@ -1,0 +1,40 @@
+<MudStack Spacing="1">
+    <MudText Typo="Typo.subtitle1" HtmlTag="h3">Choose what to share</MudText>
+    <MudText Typo="Typo.body2">Everyone in the household can see selected balances and transactions from the date below, including future activity. New accounts stay private. Previously imported data stays visible.</MudText>
+    @foreach (var account in Accounts)
+    {
+        <MudCheckBox T="bool" Value="_selected.Contains(account.Id)" ValueChanged="@(value => Toggle(account.Id, value))"
+                     Label="@account.Name" Disabled="Busy" Color="Color.Primary" />
+    }
+    <label>Share transactions starting
+        <input type="date" @bind="_from" min="@Iso(Today.AddYears(-1))" max="@Iso(Today)" disabled="@Busy" />
+    </label>
+    <MudText Typo="Typo.caption">Up to one year, depending on the history available from your bank. Confirm within 15 minutes.</MudText>
+    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(Busy || _selected.Count == 0 || _from < Today.AddYears(-1) || _from > Today)"
+               OnClick="Confirm">@ActionText</MudButton>
+</MudStack>
+
+@code {
+    [Parameter] public IReadOnlyList<(string Id, string Name)> Accounts { get; set; } = [];
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public string ActionText { get; set; } = "Connect and sync";
+    [Parameter] public EventCallback<(string[] Accounts, DateOnly From)> Selected { get; set; }
+    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static string Iso(DateOnly day) => day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private DateOnly _from = Today.AddDays(-30);
+    private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
+
+    private void Toggle(string id, bool value)
+    {
+        if (value)
+        {
+            _selected.Add(id);
+        }
+        else
+        {
+            _selected.Remove(id);
+        }
+    }
+
+    private Task Confirm() => Selected.InvokeAsync((_selected.ToArray(), _from));
+}

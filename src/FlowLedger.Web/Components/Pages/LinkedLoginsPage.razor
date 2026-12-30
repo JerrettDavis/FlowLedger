@@ -102,12 +102,23 @@ else
     <MudPaper Class="pa-4" Outlined="true">
         <MudText Typo="Typo.subtitle1" Class="mb-1">Use a code from another login</MudText>
         <MudText Typo="Typo.body2" Class="mb-2 fl-muted">
-            Signed in with a second login? Enter the code from your main account to connect to it. Anything saved under this login on its own stays stored but won't be shown here.
+            Enter the household code. Your old ledger stays separate. To import from a personal SimpleFIN Bridge, choose accounts before linking. You can also connect a new Bridge after joining.
         </MudText>
         <div class="d-flex align-center gap-3 flex-wrap">
             <MudTextField T="string" Immediate="true" @bind-Value="_enter" Label="Code" Margin="Margin.Dense" Style="max-width:220px" />
-            <MudButton Variant="Variant.Filled" OnClick="Redeem" Disabled="@(string.IsNullOrWhiteSpace(_enter))">Link this login</MudButton>
         </div>
+        @if (_preview is null)
+        {
+            <MudButton OnClick="PreviewAsync" Disabled="@_linkBusy">Choose my SimpleFIN accounts</MudButton>
+            <MudButton Variant="Variant.Filled" OnClick="Redeem" Disabled="@(_linkBusy || string.IsNullOrWhiteSpace(_enter))">Link without importing</MudButton>
+        }
+        else
+        {
+            <BridgeAccountPicker Accounts="@(_preview.Accounts.Select(a => (a.Id, a.Name)).ToList())" Busy="@(_linkBusy || string.IsNullOrWhiteSpace(_enter))"
+                                 ActionText="Join and share selected accounts" Selected="JoinAsync" />
+            <MudButton Disabled="_linkBusy" OnClick="@(() => _preview = null)">Cancel selection</MudButton>
+            <MudText Typo="Typo.caption">Sync starts after joining. If delayed, use Sync now later or wait for scheduled sync.</MudText>
+        }
     </MudPaper>
 
     @if (_isOwner)
@@ -320,6 +331,61 @@ else
             else { Snackbar.Add("Ownership was not transferred.", Severity.Warning); }
         }
         catch (Exception ex) { Snackbar.AddFailure(ex); }
+    }
+
+    private FlowLedger.Web.ApiClient.FlowLedgerApiClient.BridgePreview? _preview;
+    private bool _linkBusy;
+
+    private async Task PreviewAsync()
+    {
+        _linkBusy = true;
+        try
+        {
+            var result = await ApiClient.PreviewBridgeAsync("");
+            if (result is { Accounts.Length: > 0 })
+            {
+                _preview = result;
+            }
+            else
+            {
+                Snackbar.Add("No personal Bridge accounts available. Check your connection or connect after joining.", Severity.Warning);
+            }
+        }
+        catch (Exception) { Snackbar.Add("Could not load your Bridge accounts. Try again.", Severity.Warning); }
+        finally { _linkBusy = false; }
+    }
+
+    [SupplyParameterFromQuery(Name = "importBridge")]
+    private bool ImportBridge { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && ImportBridge && Services.GetService<FlowLedger.Web.Services.SyncCoordinator>() is { } sync)
+        {
+            Nav.NavigateTo("/account/logins", replace: true);
+            await sync.SyncBridgeAsync();
+        }
+    }
+
+    private async Task JoinAsync((string[] Accounts, DateOnly From) choice)
+    {
+        if (_linkBusy || _preview is null || string.IsNullOrWhiteSpace(_enter))
+        {
+            return;
+        }
+
+        _linkBusy = true;
+        try
+        {
+            if (await ApiClient.ApplyBridgeAsync(new(_preview.PreviewId, choice.Accounts, choice.From), _me, _enter))
+            {
+                Nav.NavigateTo("/auth/relogin?returnUrl=%2Faccount%2Flogins%3FimportBridge%3Dtrue", forceLoad: true);
+                return;
+            }
+            Snackbar.Add("Could not join. Check the code, member access and preview expiry.", Severity.Warning);
+        }
+        catch (Exception) { Snackbar.Add("Could not confirm the link. Check Linked logins before retrying.", Severity.Warning); }
+        finally { _linkBusy = false; }
     }
 
     private async Task Redeem()

@@ -1,6 +1,9 @@
 using System.Collections.Concurrent;
 using FlowLedger.Infrastructure.Persistence;
+using FlowLedger.SharedKernel;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace FlowLedger.Infrastructure.Sharding;
@@ -21,6 +24,18 @@ internal sealed class UnknownShardException(string shard)
 /// </summary>
 internal sealed class LedgerShards : IDisposable
 {
+    /// <summary>Open a second tenant scope, resolving its own shard when sharding is enabled.</summary>
+    internal async Task<FlowLedgerDbContext> ForTenantAsync(IServiceProvider services, ITenantContext tenant, CancellationToken ct)
+    {
+        if (Enabled)
+        {
+            return await services.GetRequiredService<ShardedContexts>().ForTenantAsync(tenant.TenantId, ct);
+        }
+
+        var options = services.GetRequiredService<DbContextOptions<FlowLedgerDbContext>>();
+        return new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), tenant);
+    }
+
     public const string Primary = ShardingSettings.PrimaryName;
 
     private readonly Dictionary<string, string> _connections = new(StringComparer.Ordinal);

@@ -37,7 +37,7 @@ internal static class TenantRoleMatrix
         ]),
         (TenantRole.Member,
         [
-            "ConnectSimpleFin",
+            "ConnectSimpleFin", "PreviewSimpleFin", "SelectSimpleFin",
             "CreateAccount", "UpdateAccount", "UpdateAccountSettings", "ChangeAccountType", "DeactivateAccount",
             "CreateAsset", "UpdateAsset", "DeactivateAsset", "RecordAssetValuation", "RefreshAssetValuation",
             "CreateCategory", "UpdateCategory", "DeleteCategory", "RestoreDefaultCategories", "MoveCategory", "RunCategorization", "ClearAutoCategories",

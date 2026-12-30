@@ -27,8 +27,12 @@ public sealed class SimpleFinApiFactory : FlowLedgerApiFactory
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             factory.Requests.Add(Encoding.UTF8.GetString(Convert.FromBase64String(request.Headers.Authorization!.Parameter!)).Split(':')[0]);
-            const string body = """
-                {"errors":[],"accounts":[{"org":{"id":"org"},"id":"a1","name":"Savings","currency":"USD","balance":"10","transactions":[]}]}
+            var now = factory.ServerNow;
+            var body = $$$"""
+                {"errors":[],"accounts":[{"org":{"id":"org"},"id":"a1","name":"Savings","currency":"USD","balance":"10","transactions":[
+                {"id":"t1","description":"SHAREDRECENT","amount":"-1","posted":{{{now.AddDays(-2).ToUnixTimeSeconds()}}}},
+                {"id":"t2","description":"PRIVATEOLD","amount":"-2","posted":{{{now.AddDays(-44).ToUnixTimeSeconds()}}}}]},
+                {"org":{"id":"org"},"id":"a2","name":"Private Checking","currency":"USD","balance":"20","transactions":[]}]}
                 """;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
         }
@@ -40,9 +44,72 @@ public sealed class SimpleFinOnboardingTests(SimpleFinApiFactory factory)
 {
     private sealed record Resolved(Guid UserId, Guid TenantId, bool Created);
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Joining_before_or_after_connecting_shares_only_chosen_accounts_and_dates(bool connected)
+    {
+        using var bootstrap = factory.CreateAuthenticatedClient();
+        async Task<Resolved> CreateLogin()
+        {
+            using var result = await bootstrap.PostAsJsonAsync("/api/users/resolve", new
+            {
+                issuer = "https://idp.test", subject = Guid.NewGuid().ToString(), emailVerified = true,
+            });
+            return (await result.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<Resolved>())!;
+        }
+
+        var owner = await CreateLogin();
+        var sam = await CreateLogin();
+        using var home = factory.CreateAuthenticatedClient(owner.TenantId);
+        home.DefaultRequestHeaders.Add("X-Login-Id", owner.UserId.ToString());
+        using var source = factory.CreateAuthenticatedClient(sam.TenantId);
+        source.DefaultRequestHeaders.Add("X-Login-Id", sam.UserId.ToString());
+        using var joined = factory.CreateAuthenticatedClient(owner.TenantId);
+        joined.DefaultRequestHeaders.Add("X-Login-Id", sam.UserId.ToString());
+        const string path = "/api/integrations/simplefin";
+        const string credential = "https://personal:p@bridge.simplefin.org/simplefin";
+        using var invite = await home.PostAsync("/api/users/link-code", null);
+        var code = (await invite.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<System.Text.Json.JsonElement>()).GetProperty("code").GetString();
+        if (connected)
+        {
+            (await source.PostAsJsonAsync(path, new { credential })).EnsureSuccessStatusCode();
+            (await source.PostAsync("/api/sync", null)).EnsureSuccessStatusCode();
+            (await source.GetStringAsync("/api/accounts")).Should().Contain("Private Checking");
+        }
+        else
+        {
+            (await source.PostAsJsonAsync("/api/users/link", new { userId = sam.UserId, code })).EnsureSuccessStatusCode();
+        }
+
+        var client = connected ? source : joined;
+        using var result = await client.PostAsJsonAsync(path + "/preview", new { credential = connected ? "" : credential });
+        var preview = await result.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        preview.ToString().Should().NotContain("https://");
+        var previewId = preview.GetProperty("previewId").GetGuid();
+        var id = preview.GetProperty("accounts")[0].GetProperty("id").GetString();
+        var from = DateOnly.FromDateTime(factory.ServerNow.UtcDateTime).AddDays(-30);
+        var sharing = new { previewId, accounts = new[] { id }, from };
+        (await home.PostAsJsonAsync(path + "/select", sharing)).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        if (connected)
+        {
+            (await source.PostAsJsonAsync("/api/users/link", new { userId = sam.UserId, code = "wrong", sharing })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await source.PostAsJsonAsync("/api/users/link", new { userId = sam.UserId, code, sharing })).EnsureSuccessStatusCode();
+        }
+        else
+        {
+            (await joined.PostAsJsonAsync(path + "/select", sharing)).EnsureSuccessStatusCode();
+        }
+
+        (await home.PostAsync("/api/sync", null)).EnsureSuccessStatusCode();
+        (await home.GetStringAsync("/api/accounts")).Should().Contain("Savings").And.NotContain("Private Checking");
+        (await home.GetStringAsync("/api/transactions")).Should().Contain("SHAREDRECENT").And.NotContain("PRIVATEOLD");
+    }
+
     [Fact]
     public async Task NewLoginCanChooseSaveAndSyncOnlyItsOwnBridge()
     {
+        factory.Requests.Clear();
         using var bootstrap = factory.CreateAuthenticatedClient();
         using var resolve = await bootstrap.PostAsJsonAsync("/api/users/resolve", new
         {
