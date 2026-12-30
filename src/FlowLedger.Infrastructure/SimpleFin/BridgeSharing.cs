@@ -1,9 +1,9 @@
-using Microsoft.Extensions.DependencyInjection;
 using FlowLedger.Application.Features.Users;
 using FlowLedger.Infrastructure.HostStores;
 using FlowLedger.Integrations.Abstractions;
 using FlowLedger.SharedKernel;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FlowLedger.Infrastructure.SimpleFin;
 

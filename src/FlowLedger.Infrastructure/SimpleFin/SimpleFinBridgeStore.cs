@@ -7,8 +7,8 @@ using FlowLedger.Integrations.Abstractions;
 using FlowLedger.SharedKernel;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace FlowLedger.Infrastructure.SimpleFin;
 
@@ -157,7 +157,10 @@ internal sealed partial class SimpleFinBridgeStore(
         var ns = links.TryGetValue(login, out var previous) && previous.Url == url ? previous.NamespaceId : Guid.NewGuid();
         links[login] = new Bridge
         {
-            NamespaceId = ns, Url = url, Accounts = accounts, From = from,
+            NamespaceId = ns,
+            Url = url,
+            Accounts = accounts,
+            From = from,
             HistoryDays = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).DayNumber - from.DayNumber + 1,
         };
         await SaveAsync(row, links, ct);

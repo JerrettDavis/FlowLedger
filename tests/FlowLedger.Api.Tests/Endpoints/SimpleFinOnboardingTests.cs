@@ -54,7 +54,9 @@ public sealed class SimpleFinOnboardingTests(SimpleFinApiFactory factory)
         {
             using var result = await bootstrap.PostAsJsonAsync("/api/users/resolve", new
             {
-                issuer = "https://idp.test", subject = Guid.NewGuid().ToString(), emailVerified = true,
+                issuer = "https://idp.test",
+                subject = Guid.NewGuid().ToString(),
+                emailVerified = true,
             });
             return (await result.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<Resolved>())!;
         }
