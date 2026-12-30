@@ -31,7 +31,8 @@ public static class SecurityHeaders
     // renders inside a Quiltt-hosted frame. Without these origins the browser blocks it and "Connect bank" fails with a generic error.
     private const string QuilttScriptOrigin = "https://cdn.quiltt.io";
     private const string QuilttConnectOrigins = "https://api.quiltt.io https://auth.quiltt.io";
-    private const string QuilttFrameOrigin = "https://*.quiltt.io";
+    // The hosted connector uses quiltt.app and connector-specific subdomains.
+    private const string QuilttFrameOrigins = "https://*.quiltt.io https://quiltt.app https://*.quiltt.app";
 
     public static string BuildCsp(string nonce) => BuildCsp(nonce, turnstile: false);
 
@@ -51,7 +52,7 @@ public static class SecurityHeaders
         {
             script.Add(QuilttScriptOrigin);
             connect.Add(QuilttConnectOrigins);
-            frame.Add(QuilttFrameOrigin);
+            frame.Add(QuilttFrameOrigins);
         }
 
         var directives = new List<string>
