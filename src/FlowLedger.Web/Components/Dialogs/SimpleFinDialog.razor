@@ -1,42 +1,127 @@
 @inject FlowLedger.Web.ApiClient.FlowLedgerApiClient Api
+@inject SyncCoordinator Sync
 
 <MudDialog>
     <DialogContent>
-        <MudStack Spacing="3">
-            <MudText>Link your institutions in <MudLink Href="https://bridge.simplefin.org/simplefin/" Target="_blank">SimpleFIN Bridge</MudLink> and create a setup token for FlowLedger.</MudText>
-            <MudTextField T="string" Label="Setup token or access URL" @bind-Value="_input" InputType="InputType.Password"
-                          Immediate="true" Disabled="_busy" autocomplete="off" />
-            <MudText Typo="Typo.body2">Saving replaces your own Bridge connection. Everyone in this household can see the imported accounts and transactions.</MudText>
-            @if (_error)
+        <MudStack Spacing="2">
+            <div role="status" aria-live="polite">
+                <MudText Typo="Typo.body2">Step @(_step + 1) of 4 · @(_reviewed ? 4 : _step) complete</MudText>
+                <MudText Typo="Typo.h6" HtmlTag="h2">@Titles[_step]</MudText>
+            </div>
+            <MudProgressLinear Value="@(_reviewed ? 100 : _step * 25)" Color="Color.Primary" aria-label="Setup progress" />
+            <img class="bridge-illustration" src="@($"simplefin/{Images[_step]}.svg")" alt="@Descriptions[_step]" />
+            @switch (_step)
             {
-                <MudAlert Severity="Severity.Error">Couldn’t save the connection. Check your login and try a fresh setup token or a Bridge access URL.</MudAlert>
+                case 0:
+                    <MudText>Open SimpleFIN Bridge in a new tab. Sign in or create an account and choose a plan. SimpleFIN charges separately for its service.</MudText>
+                    <MudText>Add your bank, complete its security prompts and check that the accounts you want appear in Bridge. Keep this tab open.</MudText>
+                    <MudLink Href="https://bridge.simplefin.org/simplefin/" Target="_blank" rel="noopener noreferrer" Underline="Underline.Always">Open SimpleFIN Bridge in a new tab</MudLink>
+                    <MudCheckBox T="bool" @bind-Value="_linked" Label="I see my accounts in Bridge" Color="Color.Primary" />
+                    <MudButton OnClick="Skip" Variant="Variant.Text">I already have a token or access URL</MudButton>
+                    break;
+                case 1:
+                    <MudText>In Bridge, open the apps section. Create a new connection for FlowLedger and copy the entire setup token. Switch back to this tab.</MudText>
+                    <MudText Typo="Typo.body2">The token works once. Keep it private and use a separate token for each app.</MudText>
+                    <MudCheckBox T="bool" @bind-Value="_copied" Label="I copied my setup token" Color="Color.Primary" />
+                    break;
+                case 2:
+                    <MudText>Paste your token below. If you already claimed it, paste the full SimpleFIN access URL instead. Never enter your bank password here.</MudText>
+                    <MudTextField T="string" Label="Setup token or access URL" @bind-Value="_input" InputType="InputType.Password"
+                                  Immediate="true" Disabled="_busy" autocomplete="off" Variant="Variant.Outlined" />
+                    <MudText Typo="Typo.body2">FlowLedger encrypts your access URL. Saving replaces your own Bridge connection. Everyone in this household can see the imported accounts and transactions.</MudText>
+                    @if (_error)
+                    {
+                        <MudAlert Severity="Severity.Error" role="alert">Couldn’t confirm the connection. Check your login and paste the full access URL or create a fresh token in Bridge. A used token won’t work again.</MudAlert>
+                    }
+                    break;
+                case 3:
+                    @if (_busy)
+                    {
+                        <MudText role="status">Connection saved. Syncing your accounts…</MudText>
+                    }
+                    else
+                    {
+                        <MudAlert Severity="@(_synced ? Severity.Success : Severity.Info)" role="status">
+                            @(_synced ? "Sync finished. Check that your SimpleFIN accounts appear." : "Your connection was saved, but sync hasn’t finished. Check the sync message, then retry when available. You don’t need another token.")
+                        </MudAlert>
+                        <MudText>Open <MudLink Href="accounts" Target="_blank" rel="noopener">Accounts</MudLink> in a new tab and compare balances with Bridge. Check <MudLink Href="transactions" Target="_blank" rel="noopener">Transactions</MudLink> for recent activity.</MudText>
+                        <MudText Typo="Typo.body2">Missing a bank? Check its status in <MudLink Href="https://bridge.simplefin.org/simplefin/" Target="_blank" rel="noopener noreferrer">Bridge</MudLink>, reconnect it there and use Sync now. Future syncs run automatically on your server’s schedule.</MudText>
+                        <MudCheckBox T="bool" @bind-Value="_reviewed" Label="I verified my imported accounts" Color="Color.Primary" />
+                    }
+                    break;
             }
         </MudStack>
     </DialogContent>
     <DialogActions>
-        <MudButton Disabled="_busy" OnClick="Cancel">Cancel</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))" OnClick="SaveAsync">Connect and sync</MudButton>
+        <MudButton Disabled="_busy" OnClick="Cancel">@(_step == 3 ? "Close" : "Cancel")</MudButton>
+        @if (_step is 1 or 2)
+        {
+            <MudButton Disabled="_busy" OnClick="Back">Back</MudButton>
+        }
+        @if (_step < 2)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_step == 0 ? !_linked : !_copied)" OnClick="Next">Next</MudButton>
+        }
+        else if (_step == 2)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_busy || string.IsNullOrWhiteSpace(_input))" OnClick="SaveAsync">@(_busy ? "Connecting…" : "Connect and sync")</MudButton>
+        }
+        else if (!_busy)
+        {
+            @if (!_synced && !_reviewed)
+            {
+                <MudButton OnClick="SyncAsync" Disabled="Sync.Syncing">Retry sync</MudButton>
+            }
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(!_reviewed)" OnClick="Finish">Finish</MudButton>
+        }
     </DialogActions>
 </MudDialog>
 
 @code {
     [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private static readonly string[] Titles = ["Link your bank", "Create a setup token", "Connect to FlowLedger", "Verify your first sync"];
+    private static readonly string[] Images = ["bank", "token", "connect", "review"];
+    private static readonly string[] Descriptions =
+    [
+        "Checking and savings accounts appear in SimpleFIN Bridge.",
+        "Create a FlowLedger app connection in Bridge and copy the masked token.",
+        "Paste the single-use token in FlowLedger and choose Connect and sync.",
+        "Example checking balance and recent transactions to compare with your bank.",
+    ];
+
+    private int _step;
+    private bool _linked;
+    private bool _copied;
+    private bool _reviewed;
+    private bool _synced;
     private string _input = "";
     private bool _busy;
     private bool _error;
 
     private void Cancel() => MudDialog.Cancel();
+    private void Finish() => MudDialog.Close(DialogResult.Ok(true));
+    private void Next() => _step++;
+    private void Skip() => _step = 2;
+
+    private void Back()
+    {
+        _input = "";
+        _error = false;
+        _step--;
+    }
 
     private async Task SaveAsync()
     {
+        if (_busy || string.IsNullOrWhiteSpace(_input))
+        {
+            return;
+        }
+
         _busy = true;
         try
         {
             _error = !await Api.ConnectSimpleFinAsync(_input);
-            if (!_error)
-            {
-                MudDialog.Close(DialogResult.Ok(true));
-            }
         }
         catch (Exception)
         {
@@ -44,8 +129,27 @@
         }
         finally
         {
-            _busy = false;
             _input = "";
+            _busy = false;
+        }
+
+        if (!_error)
+        {
+            _step = 3;
+            await SyncAsync();
+        }
+    }
+
+    private async Task SyncAsync()
+    {
+        _busy = true;
+        try
+        {
+            _synced = await Sync.SyncBridgeAsync();
+        }
+        finally
+        {
+            _busy = false;
         }
     }
 }

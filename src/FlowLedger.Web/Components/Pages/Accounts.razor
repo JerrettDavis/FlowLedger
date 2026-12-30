@@ -33,6 +33,10 @@
                 Title="No accounts yet"
                 Description="@($"Add an account manually. {OnboardingCopy.LoadData(Status?.Environment)}")">
         <Action>
+            @if (BridgeSetup is not null)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="BridgeSetup.Invoke" Class="ma-1">Set up SimpleFIN</MudButton>
+            }
             <MudButton StartIcon="@Icons.Material.Filled.Add"
                        Color="Color.Primary"
                        Variant="Variant.Filled"
@@ -142,6 +146,7 @@
     }
 
     /// <summary>Environment from the layout; drives which empty-state instruction is shown.</summary>
+    [CascadingParameter(Name = "BridgeSetup")] private Func<Task>? BridgeSetup { get; set; }
     [CascadingParameter] private FlowLedger.Web.Services.LayoutStatus? Status { get; set; }
 
     private bool _loading = true;

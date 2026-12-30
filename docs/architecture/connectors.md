@@ -15,6 +15,8 @@ Turning on a real connector marks the database as PRODUCTION (or Sandbox for `Qu
 
 ## SimpleFIN Bridge
 
+For individual users, see [Connect your bank with SimpleFIN](../simplefin-setup.md). The same illustrated checklist is available in **Connect bank**.
+
 For multiple users, set `SimpleFin__Enabled=true` and the same persistent `Secrets__EncryptionKey` (32 random bytes in base64) on the API and worker. Existing integration and Home Assistant keys remain supported as fallbacks. Back up the key separately. Each signed-in member can choose **Connect bank → SimpleFIN Bridge**, paste a single-use setup token or Bridge access URL, and select **Connect and sync**. Repeating this replaces only that login’s connection. Imported financial data is shared within the household.
 
 The API adopts the configured legacy URL on startup, encrypting it in the household provider row and warning if multiple existing logins share it. Identical credentials sync once. Other tenants never inherit the URL. Verify the migration before removing the environment URL. Without a key, only the original household flow is available. The daily call cap applies across all connections on the instance.

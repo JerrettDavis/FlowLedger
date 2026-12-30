@@ -20,6 +20,15 @@
     </div>
 </PageHeader>
 
+@if (!_loading && _error is null && _accounts.Count == 0 && BridgeSetup is not null)
+{
+    <MudPaper Outlined="true" Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6" HtmlTag="h2">Bring in your bank accounts</MudText>
+        <MudText Class="mb-3">Follow four steps to link your bank and check your first sync.</MudText>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="BridgeSetup.Invoke">Set up SimpleFIN</MudButton>
+    </MudPaper>
+}
+
 <AlertsPanel />
 <SetupChecklistCard />
 
@@ -498,6 +507,7 @@ else
 
 @code {
     /// <summary>Environment from the layout; drives which empty-state instruction is shown.</summary>
+    [CascadingParameter(Name = "BridgeSetup")] private Func<Task>? BridgeSetup { get; set; }
     [CascadingParameter] private FlowLedger.Web.Services.LayoutStatus? Status { get; set; }
 
     private static string FlagName(FlowLedger.Contracts.FlaggedTransactionDto f) =>
