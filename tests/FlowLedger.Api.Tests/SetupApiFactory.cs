@@ -31,6 +31,7 @@ public sealed class SetupApiFactory : FlowLedgerApiFactory
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
+        builder.UseSetting("SAAS_MODE", "true");
         builder.UseSetting("Secrets:EncryptionKey", Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 3)).ToArray()));
         // The wizard tests model a host without the ADR 0023 directory store and its key ("deliberately off"): the suite-wide flags-on switches (#317) put the
         // directory, its key and the column groups into the process environment, so this host overrides them last. Column encryption has no bearing on the wizard.

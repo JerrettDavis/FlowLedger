@@ -66,7 +66,7 @@ public sealed class AccountSubscriptionPageTests : BunitContext, IAsyncLifetime
 
         var cut = Render<AccountSubscriptionPage>();
 
-        cut.Find("[data-testid=subscription-disabled]").TextContent.Should().Contain("not turned on");
+        cut.Markup.Should().Contain("Page not found").And.NotContain("Subscription");
         cut.FindAll("h1").Should().ContainSingle();
         handler.Requests.Should().BeEmpty();
     }

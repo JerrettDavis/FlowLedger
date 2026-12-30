@@ -3,6 +3,7 @@
 @inject ISnackbar Snackbar
 @inject FlowLedger.Web.ApiClient.FlowLedgerApiClient Api
 @inject NavigationManager Nav
+@inject IConfiguration Config
 
 @* Renders any connection's state from its connector-neutral issue (ADR 0018). No connector names or native statuses here. *@
 @if (_view.Category == ConnectionIssueCategory.Healthy)
@@ -79,7 +80,7 @@ else
                     }
                     catch (Exception syncEx)
                     {
-                        Snackbar.AddProblem(syncEx, "Sync", onSubscribe: OpenSubscription);
+                        Snackbar.AddProblem(syncEx, "Sync", onSubscribe: BillingUi.IsEnabled(Config) ? OpenSubscription : null);
                     }
 
                     await OnRepaired.InvokeAsync();
@@ -96,7 +97,7 @@ else
         }
         catch (Exception ex)
         {
-            Snackbar.AddProblem(ex, "Reconnect", onSubscribe: OpenSubscription);
+            Snackbar.AddProblem(ex, "Reconnect", onSubscribe: BillingUi.IsEnabled(Config) ? OpenSubscription : null);
         }
         finally
         {

@@ -13,7 +13,8 @@ internal sealed partial class RehearsalService(
     TimeProvider clock,
     ILogger<RehearsalService> logger,
     IEscrowRehearsal? escrow = null,
-    IDuplicateTenantRehearsal? duplicates = null)
+    IDuplicateTenantRehearsal? duplicates = null,
+    ISetupHost? host = null)
 {
     /// <summary>ADR 0014: the second household tenant mirrors this many rows of the first.</summary>
     public const int ExpectedMirrorRows = 735;
@@ -261,6 +262,12 @@ internal sealed partial class RehearsalService(
     private RehearsalOverview Build(Snapshot snapshot)
     {
         var stages = new List<RehearsalStageView> { BuildEscrow(snapshot), BuildDuplicates(snapshot), BuildStripe(snapshot), BuildSmtp(snapshot) };
+        if (host?.FossMode == true)
+        {
+            stages.RemoveAll(s => s.Id == RehearsalStages.Stripe);
+            stages[^1] = stages[^1] with { Order = stages.Count };
+        }
+
         var done = stages.Count(s => s.State is RehearsalState.Passed or RehearsalState.NotApplicable);
         return new RehearsalOverview(stages, done, stages.Count);
     }

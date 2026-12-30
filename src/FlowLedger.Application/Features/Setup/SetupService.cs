@@ -279,6 +279,11 @@ internal sealed partial class SetupService(
 
         if (billingMode is not null)
         {
+            if (host.FossMode)
+            {
+                return SetupResult<SetupModeOutcome>.Fail(404, "Unknown setting");
+            }
+
             var field = step.Fields.Single(f => f.Key == SetupRegistry.BillingModeKey);
             var rejected = ValidateMode(field, billingMode, snapshot, out var gateProblem);
             if (rejected is not null)
@@ -343,7 +348,7 @@ internal sealed partial class SetupService(
 
     private SetupOverview BuildOverview(Snapshot snapshot)
     {
-        var steps = SetupRegistry.Steps.Select(s => BuildStep(s, snapshot)).ToList();
+        var steps = SetupRegistry.Steps.Where(s => !host.FossMode || s.Id != SetupRegistry.Stripe).Select(s => BuildStep(s, snapshot)).ToList();
         var required = steps.Where(s => !s.Optional).ToList();
         var next = required.FirstOrDefault(s => s.Status != nameof(SetupStepStatus.Verified))?.Id;
         return new SetupOverview(
@@ -359,6 +364,25 @@ internal sealed partial class SetupService(
 
     private SetupStepView BuildStep(SetupStepDefinition step, Snapshot snapshot)
     {
+        if (host.FossMode)
+        {
+            step = step.Id switch
+            {
+                SetupRegistry.GoLive => step with
+                {
+                    Summary = "Choose who may sign up once the required steps are verified.",
+                    Help = ["Invite needs the public address, keys and email. Open also needs Turnstile. Closed is always available."],
+                    Fields = [.. step.Fields.Where(f => f.Key != SetupRegistry.BillingModeKey)],
+                },
+                SetupRegistry.Rehearsal => step with
+                {
+                    Summary = "Prove your key escrow, clear duplicate tenants and verify outgoing email.",
+                    Help = ["Prove key escrow before removing duplicate tenants.", step.Help[1], step.Help[^1]],
+                },
+                _ => step,
+            };
+        }
+
         var state = snapshot.States.GetValueOrDefault(step.Id);
         var fields = step.Fields.Select(f => BuildField(f, snapshot)).ToList();
         var restart = step.Fields.Any(f =>

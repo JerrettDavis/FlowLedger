@@ -76,6 +76,8 @@ x-app-hardening: &app-hardening
   logging: *default-logging
 
 x-app-common-env: &app-common-env
+  FOSS_MODE: "${FOSS_MODE:-false}"
+  SAAS_MODE: "${SAAS_MODE:-false}"
   ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
   ASPNETCORE_HTTP_PORTS: "8080"
   Mx__Enabled: "false"

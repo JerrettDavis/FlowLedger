@@ -43,6 +43,12 @@ public static class SnackbarProblemExtensions
     /// <summary>Shows <see cref="ProblemToast"/> for <paramref name="ex"/>; the Reconnect button invokes <paramref name="onReconnect"/>.</summary>
     public static void AddProblem(this ISnackbar snackbar, Exception ex, string action, Action? onReconnect = null, Action? onSubscribe = null)
     {
+        if (onSubscribe is null && BillingUi.IsSubscriptionRequired(ex))
+        {
+            snackbar.Add($"{action} failed. Check the connection with your bank provider.", Severity.Warning);
+            return;
+        }
+
         var toast = ProblemToast.From(ex, action, DateTimeOffset.UtcNow);
         snackbar.Add(toast.Message, toast.Severity, config =>
         {

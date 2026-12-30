@@ -167,6 +167,20 @@ By default, FlowLedger uses simulated (fake) bank data — no credentials needed
 | **Quiltt** | `Quiltt__Enabled=true` + keys ([ADR 0017](docs/adr/0017-quiltt-embedded-connector.md)) | Multi-user installs: every user links banks inside the app |
 | **MX** | `Mx__Enabled=true`, `Mx__ApiKey`, `Mx__ClientId`, `Mx__BaseUrl`, `Mx__WebhookSecret` ([MX guide](docs/architecture/mx-integration.md)) | A direct MX contract. Household tenant only |
 
+### Deployment and provider fees
+
+When you self-host with your own SimpleFIN Bridge, Quiltt or MX account, FlowLedger does not charge you. The provider sets its own prices and handles payments directly.
+
+Set the same flags on the API, web and worker hosts, then restart them. Both default to `false`. Setting both to `true` stops startup.
+
+| Setting | Behavior |
+| --- | --- |
+| `FOSS_MODE=true` | Disables app billing, subscription checks and payment setup even with saved Stripe settings. |
+| `SAAS_MODE=true` | Enables hosted wording and payment setup. SimpleFIN remains available for testing and licensed installations. Without a payment provider, checkout and paid gates stay off. |
+| Neither true | Defaults to FOSS without a provider. Existing configured deployments retain their `Billing__Mode` setting. |
+
+Paid features still require `Billing__Mode=Enabled`, the tenant directory and valid Stripe configuration. The open-signup Compose overlay derives a presence flag from the Stripe key for web and worker. When supplying credentials separately or through persisted API setup, set `Billing__ProviderConfigured=true` on web and worker and match the API billing mode. Keep Stripe secrets on the API only. Signup policy is independent of both flags.
+
 With SimpleFIN, a bank that needs re-authentication (the Bridge reports "needs attention") shows a **Reconnect** badge, and if Home Assistant sharing is on you get a `connection_attention` notification so you know to reconnect it at the Bridge.
 
 ## Self-hosting & production

@@ -6,7 +6,7 @@
 
 <PageTitle>Setup — FlowLedger</PageTitle>
 
-<PageHeader Title="Setup" Subtitle="Connect payments, email, sign-in providers and keys, step by step. Only the household owner sees this." />
+<PageHeader Title="Setup" Subtitle="Connect email, sign-in providers and keys, step by step. Only the household owner sees this." />
 
 @if (!_household)
 {
@@ -408,15 +408,18 @@ else
             <MudSelectItem T="string" Value="@("Invite")">Invite (allowlist)</MudSelectItem>
             <MudSelectItem T="string" Value="@("Open")">Open</MudSelectItem>
         </MudSelect>
-        <MudSelect T="string" Label="Billing mode" @bind-Value="_billingMode" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Disabled="@(step.Fields.First(f => f.Key == "billing-mode").Locked)"
-                   HelperText="@HelperFor(step.Fields.First(f => f.Key == "billing-mode"))">
-            <MudSelectItem T="string" Value="@("Disabled")">Disabled</MudSelectItem>
-            <MudSelectItem T="string" Value="@("Enabled")">Enabled</MudSelectItem>
-        </MudSelect>
+        @if (step.Fields.Any(f => f.Key == "billing-mode"))
+        {
+            <MudSelect T="string" Label="Billing mode" @bind-Value="_billingMode" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-2" Disabled="@(step.Fields.First(f => f.Key == "billing-mode").Locked)"
+                       HelperText="@HelperFor(step.Fields.First(f => f.Key == "billing-mode"))">
+                <MudSelectItem T="string" Value="@("Disabled")">Disabled</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Enabled")">Enabled</MudSelectItem>
+            </MudSelect>
+        }
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" Disabled="@_busy" OnClick="SaveModesAsync">Save modes</MudButton>
         @if (_modeLines.Count > 0)
         {
-            <MudAlert Severity="Severity.Warning" Class="mt-3">Billing applies when the API restarts. Sign-up mode is read by the web and API hosts from the environment; set it there:</MudAlert>
+            <MudAlert Severity="Severity.Warning" Class="mt-3">Sign-up mode is read by the web and API hosts from the environment; set it there:</MudAlert>
             <MudTextField T="string" Label="Environment variables" Value="@string.Join("\n", _modeLines)" ReadOnly="true" Lines="@Math.Max(2, _modeLines.Count)" Variant="Variant.Outlined" Margin="Margin.Dense"
                           Adornment="Adornment.End" AdornmentIcon="@Icons.Material.Filled.ContentCopy" OnAdornmentClick="@(() => CopyAsync(string.Join("\n", _modeLines)))"
                           AdornmentAriaLabel="Copy environment variables" Class="fl-mono mt-2" />
@@ -716,7 +719,7 @@ else
         _overview = outcome.Overview;
         _modeLines.Clear();
         _modeLines.AddRange(outcome.EnvironmentLines);
-        _result = new ResultNote("go-live", true, outcome.RestartRequired ? "Modes saved. Restart the API to apply billing." : "Modes saved.");
+        _result = new ResultNote("go-live", true, outcome.RestartRequired ? "Modes saved. Restart the API to apply changes." : "Modes saved.");
     });
 
     private async Task RunAsync(Func<Task> action)

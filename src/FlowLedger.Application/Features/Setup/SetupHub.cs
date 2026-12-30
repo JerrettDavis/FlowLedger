@@ -211,7 +211,7 @@ internal static class SetupHubBuilder
     private static string GoLiveDetail(IReadOnlyList<SetupGate> gates)
     {
         var parts = gates.Select(g => g.Ready ? $"{g.Label}: ready" : $"{g.Label}: not yet");
-        return "Choose who may sign up and whether billing is on. " + string.Join("; ", parts) + ".";
+        return "Choose who may sign up. " + string.Join("; ", parts) + ".";
     }
 
     /// <summary>
@@ -239,7 +239,7 @@ internal static class SetupHubBuilder
         {
             return goLive.Status == HubStatus.Blocked && goLive.BlockedBy.Count > 0
                 ? Next(items.First(i => i.Id == goLive.BlockedBy[0].Id), "It must be verified before you can go live.")
-                : Next(goLive, "The last step: choose who may sign up and whether billing is on.");
+                : Next(goLive, "The last step: choose who may sign up.");
         }
 
         // Everything required is done and every rehearsal that can run has run. Blocked rehearsals have a blocker that is itself unfinished only when an

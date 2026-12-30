@@ -1,5 +1,6 @@
 @inject FlowLedger.Web.ApiClient.FlowLedgerApiClient Api
 @inject SyncCoordinator Sync
+@inject IConfiguration Config
 
 <MudDialog>
     <DialogContent>
@@ -13,7 +14,10 @@
             @switch (_step)
             {
                 case 0:
-                    <MudText>Open SimpleFIN Bridge in a new tab. Sign in or create an account and choose a plan. SimpleFIN charges separately for its service.</MudText>
+                    <MudText>Sign in to SimpleFIN Bridge or create an account and choose a plan.</MudText>
+                    <MudText>@(Config.GetValue<bool>("SAAS_MODE")
+                        ? "SimpleFIN bills you directly. Its fees are separate from any app subscription."
+                        : "SimpleFIN sets and collects its own fees. FlowLedger has no control over those charges.")</MudText>
                     <MudText>Add your bank, complete its security prompts and check that the accounts you want appear in Bridge. Keep this tab open.</MudText>
                     <MudLink Href="https://bridge.simplefin.org/simplefin/" Target="_blank" rel="noopener noreferrer" Underline="Underline.Always">Open SimpleFIN Bridge in a new tab</MudLink>
                     <MudCheckBox T="bool" @bind-Value="_linked" Label="I see my accounts in Bridge" Color="Color.Primary" />

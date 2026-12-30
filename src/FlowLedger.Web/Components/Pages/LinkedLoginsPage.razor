@@ -13,7 +13,7 @@
     Every login listed here sees the same data. Another person (for example a spouse) signing in with their own login gets their own separate data.
     @if (RolesOn)
     {
-        <text> Each login has a role: <b>viewer</b> reads, <b>member</b> also edits your money data, <b>admin</b> also manages bank connections, integrations and rules, and <b>owner</b> also controls the account itself (export, deletion, billing, roles).</text>
+        <text> Each login has a role: <b>viewer</b> reads, <b>member</b> also edits your money data, <b>admin</b> also manages bank connections, integrations and rules, and <b>owner</b> also controls the account itself (export, deletion, roles).</text>
     }
 </MudText>
 
@@ -120,7 +120,7 @@ else
             {
                 <MudAlert Severity="Severity.Warning" Class="mb-2">
                     Your account is scheduled for deletion on @_deleted.PurgeAfterUtc?.ToString("yyyy-MM-dd"). Until then it is read-only: download your data at
-                    <a href="/account/data">Settings, Your data</a>, or restore the account below. Your subscription and bank links were cancelled. After that date everything is permanently erased.
+                    <a href="/account/data">Settings, Your data</a>, or restore the account below. Your bank links were cancelled. After that date everything is permanently erased.
                 </MudAlert>
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mb-2" OnClick="RestoreAccount">Restore my account</MudButton>
             }
@@ -309,7 +309,7 @@ else
 
     private async Task MakeOwner(FlowLedger.Web.ApiClient.FlowLedgerApiClient.LinkedLoginDto l)
     {
-        if (!await DialogService.ConfirmAsync("Transfer ownership", $"Make {l.DisplayName ?? l.Subject} an owner? You become an admin and can no longer export, delete or manage billing.", "Make owner"))
+        if (!await DialogService.ConfirmAsync("Transfer ownership", $"Make {l.DisplayName ?? l.Subject} an owner? You become an admin and can no longer export or delete the account.", "Make owner"))
         {
             return;
         }

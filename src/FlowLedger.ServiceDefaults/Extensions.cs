@@ -24,8 +24,37 @@ public static class Extensions
     private const string ReadinessEndpointPath = "/ready";
     private const string VersionEndpointPath = "/health/version";
 
+    // Resolve once, after persisted setup. The final provider also wins over later setup reloads.
+    private static void ConfigureDeployment(IConfigurationManager config)
+    {
+        static bool On(string? value) => bool.TryParse(value, out var enabled) && enabled;
+        var foss = On(config["FOSS_MODE"]);
+        var saas = On(config["SAAS_MODE"]);
+        if (foss && saas)
+        {
+            throw new InvalidOperationException("FOSS_MODE and SAAS_MODE cannot both be true.");
+        }
+
+        // Web and Worker receive a presence flag only. API validates the actual credentials.
+        var provider = !string.IsNullOrWhiteSpace(config["Billing:Stripe:SecretKey"])
+            || On(config["Billing:ProviderConfigured"]);
+        foss |= !saas && !provider;
+        var resolved = new Dictionary<string, string?>
+        {
+            ["FOSS_MODE"] = foss.ToString(),
+            ["SAAS_MODE"] = saas.ToString(),
+        };
+        if (foss || (!provider && string.Equals(config["Billing:Mode"], "Enabled", StringComparison.OrdinalIgnoreCase)))
+        {
+            resolved["Billing:Mode"] = "Disabled";
+        }
+
+        config.AddInMemoryCollection(resolved);
+    }
+
     public static TBuilder AddServiceDefaults<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
     {
+        ConfigureDeployment(builder.Configuration);
         builder.ConfigureOpenTelemetry();
         builder.ConfigureStructuredLogging();
 

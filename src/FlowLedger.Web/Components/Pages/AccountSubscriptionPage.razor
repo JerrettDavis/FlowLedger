@@ -5,15 +5,16 @@
 @inject IConfiguration Config
 @inject FlowLedger.Web.Auth.OidcOptions Oidc
 
-<PageTitle>Subscription — FlowLedger</PageTitle>
-
-<PageHeader Title="Subscription" Subtitle="Your plan, what it covers, and how to change it." />
+@if (BillingUi.IsEnabled(Config))
+{
+    <PageTitle>Subscription — FlowLedger</PageTitle>
+    <PageHeader Title="Subscription" Subtitle="Your plan, what it covers, and how to change it." />
+}
 
 @if (!BillingUi.IsEnabled(Config))
 {
-    <MudAlert Severity="Severity.Info" data-testid="subscription-disabled">
-        Subscriptions are not turned on for this installation, so every feature is available and there is nothing to manage here.
-    </MudAlert>
+    <PageTitle>Page not found — FlowLedger</PageTitle>
+    <PageHeader Title="Page not found" />
 }
 else if (_loading)
 {

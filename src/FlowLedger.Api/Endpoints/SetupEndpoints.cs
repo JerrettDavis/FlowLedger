@@ -187,7 +187,16 @@ internal static class SetupEndpoints
     /// <summary>Answers 404 for every setup route when <c>Setup:Enabled=false</c> (it runs after authorization, so a non-operator still sees 403).</summary>
     internal sealed class SetupEnabledFilter(ISetupHost host) : IEndpointFilter
     {
-        public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next) =>
-            host.Enabled ? await next(context) : Results.NotFound();
+        public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+        {
+            var request = context.HttpContext.Request;
+            if (!host.Enabled || (host.FossMode && (request.Path.StartsWithSegments("/api/setup/stripe", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.RouteValues["stepId"] as string, SetupRegistry.Stripe, StringComparison.OrdinalIgnoreCase))))
+            {
+                return Results.NotFound();
+            }
+
+            return await next(context);
+        }
     }
 }

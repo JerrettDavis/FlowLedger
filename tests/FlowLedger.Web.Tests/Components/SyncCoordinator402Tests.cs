@@ -4,6 +4,7 @@ using Bunit;
 using FlowLedger.Web.ApiClient;
 using FlowLedger.Web.Services;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor;
@@ -31,10 +32,13 @@ public sealed class SyncCoordinator402Tests : BunitContext, IAsyncLifetime
             new(code) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
     }
 
-    [Fact]
-    public async Task Linking_a_bank_without_a_subscription_shows_a_warning_with_a_button_to_the_subscription_page()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Linking_a_bank_only_suggests_subscribing_when_billing_is_enabled(bool enabled)
     {
         Services.AddMudServices();
+        Services.AddSingleton<IConfiguration>(new ConfigurationManager { ["Billing:Mode"] = enabled ? "Enabled" : "Disabled" });
         Services.AddSingleton(new FlowLedgerApiClient(
             new HttpClient(new Handler()) { BaseAddress = new Uri("http://localhost") }, NullLogger<FlowLedgerApiClient>.Instance));
         Services.AddScoped<SyncCoordinator>();
@@ -46,7 +50,7 @@ public sealed class SyncCoordinator402Tests : BunitContext, IAsyncLifetime
 
         var toast = snackbar.ShownSnackbars.Should().ContainSingle().Subject;
         toast.Severity.Should().Be(Severity.Warning);
-        toast.Message.Should().Contain("active subscription");
+        toast.Message.Should().Contain(enabled ? "active subscription" : "bank provider");
     }
 
     Task IAsyncLifetime.DisposeAsync() => base.DisposeAsync().AsTask();
