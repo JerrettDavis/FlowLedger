@@ -89,9 +89,13 @@ spending.
 
 ### Connecting accounts
 
-FlowLedger supports two data sources:
+FlowLedger supports these data sources:
 
 - **Simulated** (default) — deterministic demo data, no credentials needed.
+- **SimpleFIN Bridge** — real accounts for a personal install. Link banks on the Bridge site,
+  then enable with `SimpleFin:Enabled=true` and your access URL (see [connectors](architecture/connectors.md)).
+- **Quiltt** — real bank aggregation where each user links their own banks inside FlowLedger.
+  Enable with `Quiltt:Enabled=true` and your Quiltt keys.
 - **MX** — real bank aggregation via MX.com. Enable with `Mx:Enabled=true` and supply
   your API credentials (see [Getting Started](getting-started.md)).
 
@@ -128,8 +132,9 @@ Use the **Apply Filters** toolbar to filter by:
 - Amount range
 - Description text search
 
-Transactions are imported via the `/api/sync` endpoint or, for MX users, via webhook
-events that trigger an incremental sync automatically.
+Transactions are imported via the `/api/sync` endpoint, by the scheduled sync, or, for MX and
+Quiltt users, via webhook events that trigger an incremental sync automatically. SimpleFIN has
+no webhooks, so it relies on the scheduled sync and **Sync now**.
 
 ### Transaction categories
 
@@ -240,8 +245,8 @@ generates a deterministic demo household with clearly fictional data:
 No real account numbers, real names, real emails, real SSNs, or real financial data
 appear anywhere in the demo data or in these screenshots.
 
-To use FlowLedger with real data, enable the MX integration
-(see [Getting Started](getting-started.md#mx-integration)).
+To use FlowLedger with real data, enable a bank connector: SimpleFIN Bridge, Quiltt or MX
+(see [Getting Started](getting-started.md#real-bank-data) and [connectors](architecture/connectors.md)).
 
 ## Sheet (spreadsheet mode)
 

@@ -162,7 +162,11 @@ against a running compose database:
 ./eng/scripts/migrate.ps1        # Windows
 ```
 
-## MX integration (real financial data)
+## Real financial data: SimpleFIN, Quiltt or MX
+
+By default the stack uses the Simulated provider. For a personal install the simplest real option is SimpleFIN Bridge: claim a setup token (`./scripts/simplefin-claim.ps1`, or decode and POST it yourself), then set `SimpleFin__Enabled=true` and `SimpleFin__AccessUrl=...` in `.env` (on the server deploy, the provider env file). For Quiltt set `Quiltt__Enabled=true` and the keys (and set the same `Quiltt__Enabled` for the web container so its Content Security Policy allows the Connector). Keep `Quiltt__Enabled=false` if you only use SimpleFIN. All settings: [connectors](../architecture/connectors.md).
+
+### MX integration
 
 By default `Mx__Enabled=false` — the stack uses the Simulated provider (no API key needed).
 

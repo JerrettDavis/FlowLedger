@@ -1,5 +1,7 @@
 # MX Integration
 
+> MX is one of three real connectors. SimpleFIN Bridge and Quiltt are covered in [connectors.md](connectors.md).
+
 ## Overview
 
 FlowLedger integrates with [MX.com](https://www.mx.com/) for real bank data. The integration is behind a feature flag so development and CI work without credentials.

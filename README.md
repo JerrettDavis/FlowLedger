@@ -121,7 +121,10 @@ src/
   FlowLedger.Domain/           # Domain model, aggregates, value objects, events
   FlowLedger.Infrastructure/   # EF Core, Npgsql, Redis, object storage
   FlowLedger.SharedKernel/     # Shared interfaces (ITenantContext, IObjectStorage, etc.)
-  FlowLedger.Integrations.Mx/  # MX financial data aggregation boundary
+  FlowLedger.Integrations.SimpleFin/  # SimpleFIN Bridge connector
+  FlowLedger.Integrations.Quiltt/     # Quiltt embedded connector
+  FlowLedger.Integrations.Mx/         # MX financial data aggregation boundary
+  FlowLedger.Integrations.Simulated/  # Demo data provider
   FlowLedger.Plugins.Abstractions/  # Plugin surface interfaces
 
 tests/
@@ -151,20 +154,20 @@ Integrations -> Application abstractions + Domain contracts (never the reverse)
 | 4 — Forecasting | ✅ Complete | Deterministic forecast engine, goal affordability |
 | 5 — Imports & matching | ✅ Complete | RFC-4180 CSV, transaction matching |
 | 6 — Goals & reports | ✅ Complete | Savings goal tracking, low-water marks, overdraft warnings |
-| 7 — MX integration | ✅ Complete | Bank aggregation, feature-flagged, webhook sync |
+| 7 — Bank connectors | ✅ Complete | MX, SimpleFIN Bridge and Quiltt aggregation, feature-flagged |
 | 8 — Final release | ✅ Complete | Performance gates, security CI, docs, full green sweep |
 
-## MX Integration
+## Bank connectors
 
-By default, FlowLedger uses simulated (fake) bank data — no credentials needed.
+By default, FlowLedger uses simulated (fake) bank data — no credentials needed. Three real connectors are available, chosen by configuration (more than one can be on at once). Full guide: [docs/architecture/connectors.md](docs/architecture/connectors.md).
 
-To enable real MX.com data:
+| Connector | Enable with | Best for |
+|---|---|---|
+| **SimpleFIN Bridge** | `SimpleFin__Enabled=true`, `SimpleFin__AccessUrl` (claim with `scripts/simplefin-claim.ps1`) | Tracking your own accounts. Link institutions on the Bridge site; FlowLedger reads them. Household tenant only |
+| **Quiltt** | `Quiltt__Enabled=true` + keys ([ADR 0017](docs/adr/0017-quiltt-embedded-connector.md)) | Multi-user installs: every user links banks inside the app |
+| **MX** | `Mx__Enabled=true`, `Mx__ApiKey`, `Mx__ClientId`, `Mx__BaseUrl`, `Mx__WebhookSecret` ([MX guide](docs/architecture/mx-integration.md)) | A direct MX contract. Household tenant only |
 
-1. Set `Mx__Enabled=true` in your `.env` (or environment).
-2. Set `Mx__ApiKey`, `Mx__ClientId`, `Mx__BaseUrl`, and `Mx__WebhookSecret`.
-3. Restart the stack.
-
-Full step-by-step walkthrough: [docs/architecture/mx-integration.md — Swapping from the Simulated Provider to Real MX](docs/architecture/mx-integration.md#swapping-from-the-simulated-provider-to-real-mx).
+With SimpleFIN, a bank that needs re-authentication (the Bridge reports "needs attention") shows a **Reconnect** badge, and if Home Assistant sharing is on you get a `connection_attention` notification so you know to reconnect it at the Bridge.
 
 ## Self-hosting & production
 
