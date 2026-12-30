@@ -23,6 +23,8 @@ internal interface ISetupStore
 /// <summary>Port: facts about the running host that the wizard reports (Infrastructure reads <c>IConfiguration</c>).</summary>
 internal interface ISetupHost
 {
+    bool FossMode => bool.TryParse(ConfigValue("FOSS_MODE"), out var enabled) && enabled;
+
     /// <summary>
     /// The value from a configuration source that outranks persisted wizard values (environment variables, command line, user secrets, the local override
     /// file), or null. A non-null answer means the field is "locked by environment": the wizard cannot change what the host will use.

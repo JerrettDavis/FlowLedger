@@ -17,7 +17,7 @@ The illustrations show the actions to take. Labels on the Bridge website can cha
 
 ![Checking and savings accounts become available in SimpleFIN Bridge](../src/FlowLedger.Web/wwwroot/simplefin/bank.svg)
 
-1. Open [SimpleFIN Bridge](https://bridge.simplefin.org/simplefin/) in a second tab. Choose **Sign in** or **Get started**. New users need a separate paid SimpleFIN plan.
+1. Open [SimpleFIN Bridge](https://bridge.simplefin.org/simplefin/) in a second tab. Choose **Sign in** or **Get started**. SimpleFIN sets and collects its own fees. FlowLedger has no control over those charges. On a hosted service, these fees are separate from any app subscription.
 2. Add a financial institution. Search for your bank, sign in through the bank connection flow and complete any verification prompts.
 3. Check which accounts are available to share. Repeat for other banks if needed.
 

@@ -4,6 +4,7 @@ using Bunit;
 using FlowLedger.Web.ApiClient;
 using FlowLedger.Web.Services;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.JSInterop;
@@ -44,6 +45,7 @@ public sealed class SyncCoordinatorProviderChoiceTests : BunitContext, IAsyncLif
 
     private SyncCoordinator Arrange(string linkOptions, bool paused = false, bool reject = false)
     {
+        Services.AddSingleton<IConfiguration>(new ConfigurationManager());
         Services.AddMudServices();
         Services.AddSingleton(new FlowLedgerApiClient(
             new HttpClient(new Handler(linkOptions, paused, reject)) { BaseAddress = new Uri("http://localhost") }, NullLogger<FlowLedgerApiClient>.Instance));
@@ -95,13 +97,18 @@ public sealed class SyncCoordinatorProviderChoiceTests : BunitContext, IAsyncLif
         JSInterop.Invocations.Should().Contain(i => i.Identifier == "open" && (string?)i.Arguments[0] == "https://bridge.example/simplefin/");
     }
 
-    [Fact]
-    public async Task Personal_bridge_masks_credentials_and_starts_sync_after_saving()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Personal_bridge_masks_credentials_and_starts_sync_after_saving(bool saas)
     {
         var sync = Arrange("""[{"id":"SimpleFIN","name":"SimpleFIN Bridge","flow":"personal-bridge"}]""");
+        Services.GetRequiredService<IConfiguration>()["SAAS_MODE"] = saas.ToString();
         var provider = Render<MudDialogProvider>();
         var connecting = sync.ConnectBankAsync();
         await provider.WaitForAssertionAsync(() => provider.Markup.Should().Contain("Link your bank"));
+        provider.Markup.Should().Contain(saas ? "separate from any app subscription" : "SimpleFIN sets and collects its own fees");
+        provider.Markup.Contains("subscription", StringComparison.OrdinalIgnoreCase).Should().Be(saas);
         provider.Find("img").GetAttribute("src").Should().EndWith("bank.svg");
         provider.FindAll("button").Single(b => b.TextContent.Trim() == "Next").HasAttribute("disabled").Should().BeTrue();
         provider.Find("input[type=checkbox]").Change(true);

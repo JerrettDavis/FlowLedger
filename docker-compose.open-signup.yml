@@ -142,6 +142,7 @@ services:
   web:
     environment:
       <<: [*setup-env, *billing-mode, *signup-shared]
+      Billing__ProviderConfigured: "${Billing__Stripe__SecretKey:+true}"
       # Local accounts live in their own database and role; only the web UI connects to it.
       ConnectionStrings__identity: >-
         Host=postgres;Port=5432;Database=${FLOWLEDGER_IDENTITY_DB:-flowledger_identity};Username=flowledger_identity;Password=${FLOWLEDGER_IDENTITY_PASSWORD:?Set FLOWLEDGER_IDENTITY_PASSWORD in .env (openssl rand -hex 32)}
@@ -178,7 +179,8 @@ services:
 
   worker:
     environment:
-      <<: [*data-env, *setup-env]
+      <<: [*data-env, *setup-env, *billing-mode]
+      Billing__ProviderConfigured: "${Billing__Stripe__SecretKey:+true}"
     secrets: [directory_key, tenant_kek]
 
 networks:

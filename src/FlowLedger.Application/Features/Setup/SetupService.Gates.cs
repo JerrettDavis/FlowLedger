@@ -16,6 +16,11 @@ internal sealed partial class SetupService
 
         var invite = Build("signup-invite", "Sign-up: Invite", GateSteps["signup-invite"]);
         var open = Build("signup-open", "Sign-up: Open", GateSteps["signup-open"]);
+        if (host.FossMode)
+        {
+            return [invite, open];
+        }
+
         var billingMissing = new List<string>();
         if (!Verified(SetupRegistry.PublicBaseUrl))
         {

@@ -18,7 +18,8 @@ public sealed partial class SyncCoordinator(
     IJSRuntime js,
     IDialogService dialogs,
     NavigationManager nav,
-    ILogger<SyncCoordinator> logger) : IDisposable
+    ILogger<SyncCoordinator> logger,
+    IConfiguration? configuration = null) : IDisposable
 {
     private static readonly TimeSpan AutoSyncInterval = TimeSpan.FromHours(1);
     private static readonly TimeSpan AutoSyncTick = TimeSpan.FromMinutes(3);
@@ -308,7 +309,15 @@ public sealed partial class SyncCoordinator(
     {
         if (BillingUi.IsSubscriptionRequired(ex))
         {
-            snackbar.AddSubscriptionRequired(() => nav.NavigateTo(BillingUi.SubscriptionPath));
+            if (BillingUi.IsEnabled(configuration))
+            {
+                snackbar.AddSubscriptionRequired(() => nav.NavigateTo(BillingUi.SubscriptionPath));
+            }
+            else
+            {
+                snackbar.Add("Could not connect to the bank provider.", Severity.Warning);
+            }
+
             return;
         }
 

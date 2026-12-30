@@ -1,9 +1,14 @@
+@inject IConfiguration Config
+
 <MudDialog aria-labelledby="connect-provider-title">
     <TitleContent>
         <MudText Typo="Typo.h6" id="connect-provider-title">Connect a bank</MudText>
     </TitleContent>
     <DialogContent>
         <MudText Class="mb-3">More than one way to connect is set up. Choose one:</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3">@(Config.GetValue<bool>("SAAS_MODE")
+            ? "Any fees a provider charges you directly are separate from your app subscription."
+            : "External providers manage their own fees. FlowLedger does not collect or control them.")</MudText>
         <MudStack Spacing="2">
             @foreach (var option in Options)
             {

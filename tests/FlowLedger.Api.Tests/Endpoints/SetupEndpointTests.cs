@@ -268,6 +268,22 @@ public sealed class SetupEndpointTests(SetupApiFactory factory) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Foss_hides_payment_setup_and_refuses_direct_changes()
+    {
+        using var off = factory.WithWebHostBuilder(b => b.UseSetting("SAAS_MODE", "false").UseSetting("FOSS_MODE", "true"));
+        using var client = off.CreateClient();
+        client.DefaultRequestHeaders.Add("Authorization", $"Bearer {FlowLedgerApiFactory.DevApiKey}");
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", FlowLedgerApiFactory.DemoTenantId.ToString());
+
+        var overview = await Json(await client.GetAsync("/api/setup"));
+        overview.GetProperty("steps").EnumerateArray().Should().NotContain(s => s.GetProperty("id").GetString() == "stripe");
+        (await client.GetStringAsync("/api/setup/hub")).Should().NotContainEquivalentOf("stripe").And.NotContainEquivalentOf("billing");
+        (await client.GetAsync("/api/setup/steps/stripe")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PostAsJsonAsync("/api/setup/stripe/provision", new { dryRun = false })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await client.PutAsJsonAsync("/api/setup/mode", new { billingMode = "Enabled" })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task The_whole_wizard_answers_404_when_switched_off()
     {
         using var off = factory.WithWebHostBuilder(b => b.UseSetting("Setup:Enabled", "false"));

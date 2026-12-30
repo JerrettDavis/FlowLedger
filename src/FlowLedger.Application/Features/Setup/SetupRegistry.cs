@@ -94,7 +94,7 @@ internal static class SetupRegistry
         var steps = new List<SetupStepDefinition>
         {
             new(PublicBaseUrl, "Public address", "Foundation",
-                "The origin people reach FlowLedger at. Confirmation links, social-login redirect URIs and the Stripe webhook URL are all built from it.",
+                "The origin people reach FlowLedger at. Confirmation links and social-login redirect URIs are all built from it.",
                 ["Use the exact https origin of your reverse proxy, with no path and no trailing slash.", "Outside Development an http address is refused."],
                 [new SetupField("url", "Public base URL", SetupFieldKind.Text, "Signup:PublicBaseUrl", SetupApply.Environment, Placeholder: "https://flow.example.com")],
                 [],
