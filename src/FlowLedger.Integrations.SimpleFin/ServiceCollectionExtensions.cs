@@ -3,6 +3,7 @@ using System.Text;
 using FlowLedger.Integrations.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace FlowLedger.Integrations.SimpleFin;
@@ -40,6 +41,11 @@ public static class ServiceCollectionExtensions
         })
         // The factory pools handlers across households. Never persist Bridge cookies across clients.
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false })
+        // Auto-redirect stays off so credentials cannot follow a redirect to another host. This follows a few 307/308 replies to the SAME
+        // origin only. It sits just outside the call guard, so each followed request is counted against the budgets and the ledger.
+        .AddHttpMessageHandler(sp => new SameOriginRedirectHandler(
+            sp.GetRequiredService<ILoggerFactory>().CreateLogger<SameOriginRedirectHandler>(),
+            sp.GetService<TimeProvider>()))
         .AddConnectorCallGuard(
             ConnectorIds.SimpleFin,
             "SimpleFin:CallsPaused",
