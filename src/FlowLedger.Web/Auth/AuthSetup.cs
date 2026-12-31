@@ -186,6 +186,16 @@ public static class AuthSetup
                 o.TokenValidationParameters.NameClaimType = oidc.NameClaim;
                 o.Events = new OpenIdConnectEvents
                 {
+                    OnRedirectToIdentityProviderForSignOut = ctx =>
+                    {
+                        if (string.IsNullOrEmpty(ctx.ProtocolMessage.IssuerAddress))
+                        {
+                            ctx.Response.Redirect(SafeLocal(ctx.Properties.RedirectUri));
+                            ctx.HandleResponse();
+                        }
+
+                        return Task.CompletedTask;
+                    },
                     OnTokenValidated = async ctx =>
                     {
                         var principal = ctx.Principal!;
