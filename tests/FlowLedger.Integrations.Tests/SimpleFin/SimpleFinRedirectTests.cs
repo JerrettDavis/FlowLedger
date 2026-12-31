@@ -80,6 +80,21 @@ public sealed class SimpleFinRedirectTests
     }
 
     [Fact]
+    public async Task Relative_locations_resolve_against_the_previous_hop()
+    {
+        var primary = new ScriptedPrimary(
+            Redirect(HttpStatusCode.TemporaryRedirect, "/jobs/42?pending=1"),
+            Redirect(HttpStatusCode.PermanentRedirect, "?pending=0"),
+            Ok());
+        using var http = Client(primary);
+
+        using var resp = await http.GetAsync("accounts");
+
+        resp.StatusCode.Should().Be(HttpStatusCode.OK);
+        primary.Seen[2].Uri.Should().Be(new Uri("https://bridge.example/jobs/42?pending=0"));
+    }
+
+    [Fact]
     public async Task A_relative_same_host_307_is_followed_to_the_200_with_the_credentials()
     {
         var primary = new ScriptedPrimary(Redirect(HttpStatusCode.TemporaryRedirect, "/simplefin/accounts?start-date=1&pending=1"), Ok());

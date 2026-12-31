@@ -63,6 +63,7 @@ internal sealed partial class SameOriginRedirectHandler : DelegatingHandler
         }
 
         var origin = request.RequestUri!;
+        var currentUri = origin;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(_timeLimit);
         try
@@ -75,7 +76,7 @@ internal sealed partial class SameOriginRedirectHandler : DelegatingHandler
                     return current;
                 }
 
-                var target = SameOriginTarget(origin, current);
+                var target = SameOriginTarget(origin, currentUri, current);
                 if (target is null)
                 {
                     LogRedirectRefused((int)current.StatusCode);
@@ -101,6 +102,7 @@ internal sealed partial class SameOriginRedirectHandler : DelegatingHandler
 
                 current.Dispose();
                 current = next;
+                currentUri = target;
             }
 
             return current;
@@ -122,7 +124,7 @@ internal sealed partial class SameOriginRedirectHandler : DelegatingHandler
         && (request.Method == HttpMethod.Get || request.Method == HttpMethod.Head);
 
     /// <summary>The resolved <c>Location</c> when it has the same scheme, host and port as <paramref name="origin"/> and no user-info, else null.</summary>
-    private static Uri? SameOriginTarget(Uri origin, HttpResponseMessage response)
+    private static Uri? SameOriginTarget(Uri origin, Uri currentUri, HttpResponseMessage response)
     {
         var location = response.Headers.Location;
         if (location is null)
@@ -130,7 +132,7 @@ internal sealed partial class SameOriginRedirectHandler : DelegatingHandler
             return null;
         }
 
-        var target = location.IsAbsoluteUri ? location : new Uri(origin, location);
+        var target = location.IsAbsoluteUri ? location : new Uri(currentUri, location);
         var sameOrigin = string.Equals(target.Scheme, origin.Scheme, StringComparison.OrdinalIgnoreCase)
                          && string.Equals(target.Host, origin.Host, StringComparison.OrdinalIgnoreCase)
                          && target.Port == origin.Port
