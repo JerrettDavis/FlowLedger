@@ -295,9 +295,10 @@ internal sealed partial class TenantRekeyer
 
             var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var opened = 0;
-            foreach (var (row, stored) in rows)
+            foreach (var (row, stored, provider) in rows)
             {
-                var plain = SecretBox.Open(stored, secretsRing, SecretBox.Aad(from, purpose, row));
+                var binding = provider.StartsWith("QuickBooks-", StringComparison.Ordinal) ? QuickBooks.QuickBooksConnection.Purpose : purpose;
+                var plain = SecretBox.Open(stored, secretsRing, SecretBox.Aad(from, binding, row));
                 if (plain is null)
                 {
                     if (!allowUnreadable)
@@ -309,7 +310,7 @@ internal sealed partial class TenantRekeyer
                     continue;
                 }
 
-                var sealedValue = SecretBox.SealV2(plain, secretsRing, SecretBox.Aad(to, purpose, row));
+                var sealedValue = SecretBox.SealV2(plain, secretsRing, SecretBox.Aad(to, binding, row));
                 var sql = rowKey is null
                     ? $"UPDATE {ShardMover.Q(table)} SET {ShardMover.Q(column)} = @new WHERE tenant_id = @t AND {ShardMover.Q(column)} = @old"
                     : $"UPDATE {ShardMover.Q(table)} SET {ShardMover.Q(column)} = @new WHERE tenant_id = @t AND {ShardMover.Q(rowKey)} = @r AND {ShardMover.Q(column)} = @old";
@@ -346,9 +347,10 @@ internal sealed partial class TenantRekeyer
             var rows = await ReadSecretRowsAsync(conn, tx, table, column, rowKey, tenant, ct);
             var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             var opened = 0;
-            foreach (var (row, stored) in rows)
+            foreach (var (row, stored, provider) in rows)
             {
-                var plain = SecretBox.Open(stored, secretsRing, SecretBox.Aad(tenant, purpose, row));
+                var binding = provider.StartsWith("QuickBooks-", StringComparison.Ordinal) ? QuickBooks.QuickBooksConnection.Purpose : purpose;
+                var plain = SecretBox.Open(stored, secretsRing, SecretBox.Aad(tenant, binding, row));
                 if (plain is null)
                 {
                     continue; // unreadable before the change too (counted there)
@@ -364,17 +366,18 @@ internal sealed partial class TenantRekeyer
         return new Resealed(0, 0, digests);
     }
 
-    private static async Task<List<(Guid? Row, string Stored)>> ReadSecretRowsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string table, string column, string? rowKey, Guid tenant, CancellationToken ct)
+    private static async Task<List<(Guid? Row, string Stored, string Provider)>> ReadSecretRowsAsync(NpgsqlConnection conn, NpgsqlTransaction tx, string table, string column, string? rowKey, Guid tenant, CancellationToken ct)
     {
-        var rows = new List<(Guid?, string)>();
+        var rows = new List<(Guid?, string, string)>();
+        var provider = table == "provider_connections" ? "provider_name" : "NULL::text";
         var order = rowKey is null ? ShardMover.Q(column) : ShardMover.Q(rowKey);
         await using var cmd = new NpgsqlCommand(
-            $"SELECT {(rowKey is null ? "NULL::uuid" : ShardMover.Q(rowKey))}, {ShardMover.Q(column)} FROM {ShardMover.Q(table)} WHERE tenant_id = @t AND {ShardMover.Q(column)} IS NOT NULL ORDER BY {order}", conn, tx);
+            $"SELECT {(rowKey is null ? "NULL::uuid" : ShardMover.Q(rowKey))}, {ShardMover.Q(column)}, {provider} FROM {ShardMover.Q(table)} WHERE tenant_id = @t AND {ShardMover.Q(column)} IS NOT NULL ORDER BY {order}", conn, tx);
         cmd.Parameters.AddWithValue("t", tenant);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))
         {
-            rows.Add((r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1)));
+            rows.Add((r.IsDBNull(0) ? null : r.GetGuid(0), r.GetString(1), r.IsDBNull(2) ? string.Empty : r.GetString(2)));
         }
 
         return rows;

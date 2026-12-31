@@ -183,6 +183,10 @@ Paid features still require `Billing__Mode=Enabled`, the tenant directory and va
 
 With SimpleFIN, a bank that needs re-authentication (the Bridge reports "needs attention") shows a **Reconnect** badge, and if Home Assistant sharing is on you get a `connection_attention` notification so you know to reconnect it at the Bridge.
 
+## QuickBooks Online
+
+Self-hosters can open **Integrations → Set up QuickBooks** to register their own Intuit app, authorize a company, and review posted transactions for import or export. Follow the [QuickBooks Online setup guide](docs/quickbooks-online.md) for sandbox and production instructions.
+
 ## Self-hosting & production
 
 - Docker Compose setup: [docs/self-hosting/docker-compose.md](docs/self-hosting/docker-compose.md)

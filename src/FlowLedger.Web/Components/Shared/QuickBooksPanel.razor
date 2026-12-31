@@ -1,0 +1,429 @@
+@using FlowLedger.Web.ApiClient
+@inject FlowLedgerApiClient Api
+@inject NavigationManager Navigation
+
+@if (_status is { Enabled: true } or { CanConfigure: true } or { NeedsEncryption: true })
+{
+    <MudPaper Class="pa-4 mb-4" Outlined="true">
+        <MudText Typo="Typo.h6">QuickBooks Online @(_status.Sandbox ? "(sandbox)" : "")</MudText>
+        <details class="mb-2">
+            <summary>QuickBooks setup guide</summary>
+            <ol class="pl-5">
+                <li>Open FlowLedger at your usual HTTPS address. Ask your administrator to enable encrypted credential storage if prompted.</li>
+                <li>Use Set up QuickBooks to register your own Intuit app. If your administrator supplies the app, use Connect QuickBooks.</li>
+                <li>Authorize the intended company and verify its ID. Sandbox uses development keys. Production exports write to real books.</li>
+                <li>Pair accounts of the same type and currency. Preview one posted transaction, check the amount, then apply only that row.</li>
+            </ol>
+            <p>If Intuit rejects the redirect, check the exact scheme, hostname, port and callback path. If authorization expires, connect again.</p>
+            <p>Disconnect revokes access and removes your saved personal keys. Previously exchanged entries remain in both ledgers.</p>
+        </details>
+        @if (_status.NeedsEncryption)
+        {
+            <MudAlert Severity="Severity.Info">Set a persistent <code>Secrets__EncryptionKey</code> on the API before connecting. Use a base64-encoded 32-byte key and restart the API. Keep any existing key.</MudAlert>
+        }
+        else if (_setupStep > 0)
+        {
+            <MudStack Spacing="2" Class="mt-3">
+                <div role="status" aria-live="polite">
+                    <MudText Typo="Typo.caption">Step @_setupStep of 4</MudText>
+                    <MudText Typo="Typo.h6" HtmlTag="h3">@SetupTitles[_setupStep - 1]</MudText>
+                </div>
+                <MudProgressLinear Value="@(_setupStep * 25)" aria-label="QuickBooks setup progress" />
+                @switch (_setupStep)
+                {
+                    case 1:
+                        <MudText>Sign in to Intuit Developer, create an app for QuickBooks Online and select the Accounting scope. Keep FlowLedger open in this tab.</MudText>
+                        <MudLink Href="https://developer.intuit.com/app/developer/dashboard" Target="_blank" rel="noopener noreferrer">Open Intuit Developer in a new tab</MudLink>
+                        <label>Company environment
+                            <select @bind="_environment" aria-label="Company environment">
+                                <option value="sandbox">Sandbox · test company</option>
+                                <option value="production">Production · real company</option>
+                            </select>
+                        </label>
+                        @if (!Sandbox)
+                        {
+                            <MudAlert Severity="Severity.Warning">Complete Intuit’s production requirements first. Exports will create real entries in your company books.</MudAlert>
+                        }
+                        break;
+                    case 2:
+                        <MudText>Open your app’s @(Sandbox ? "development" : "production") redirect settings. Add this exact redirect URI and save it. Use the same address when opening FlowLedger.</MudText>
+                        <label>Redirect URI
+                            <input readonly class="books-uri" value="@Callback" aria-label="Redirect URI" />
+                        </label>
+                        @if (!ValidOrigin)
+                        {
+                            <MudAlert Severity="Severity.Warning">Open FlowLedger over HTTPS before continuing. Only localhost sandbox setups may use HTTP.</MudAlert>
+                        }
+                        else
+                        {
+                            <label><input type="checkbox" @bind="_registered" /> I saved this redirect URI in Intuit.</label>
+                        }
+                        break;
+                    case 3:
+                        <MudText>Under Keys and credentials, copy the @(Sandbox ? "development" : "production") keys from the same app. FlowLedger stores them encrypted for your login.</MudText>
+                        <label>Client ID
+                            <input aria-label="Client ID" autocomplete="off" spellcheck="false" @bind="_clientId" @bind:event="oninput" maxlength="256" />
+                        </label>
+                        <label>Client secret
+                            <input aria-label="Client secret" type="password" autocomplete="new-password" @bind="_clientSecret" @bind:event="oninput" maxlength="512" />
+                        </label>
+                        break;
+                    case 4:
+                        <MudText>Choose your @(Sandbox ? "sandbox" : "production") company in Intuit and approve accounting access. After returning, check the company ID and select Import or export to review transactions. Connecting alone moves no transactions.</MudText>
+                        break;
+                }
+                <div>
+                    @if (_setupStep is 2 or 3)
+                    {
+                        <MudButton Disabled="_busy" OnClick="BackStep">Back</MudButton>
+                    }
+                    @if (_setupStep == 4)
+                    {
+                        <MudButton Disabled="_busy" Variant="Variant.Filled" Color="Color.Primary" OnClick="ConnectAsync">Authorize in Intuit</MudButton>
+                    }
+                    else
+                    {
+                        <MudButton Disabled="@(_busy || !CanAdvance)" Variant="Variant.Filled" Color="Color.Primary" OnClick="NextStepAsync">@(_setupStep == 3 ? "Save keys" : "Continue")</MudButton>
+                    }
+                    <MudButton Disabled="_busy" OnClick="CloseSetup">@(_setupStep == 4 ? "Finish later" : "Cancel")</MudButton>
+                </div>
+            </MudStack>
+        }
+        else if (_status.Company is { } company)
+        {
+            <MudText>Connected to company @company</MudText>
+            <MudButton Color="Color.Primary" Disabled="_busy" OnClick="AccountsAsync">Import or export</MudButton>
+            <MudButton Disabled="_busy" OnClick="ConnectAsync">Reconnect</MudButton>
+            <MudButton Disabled="_busy" OnClick="DisconnectAsync">Disconnect</MudButton>
+            @if (_accounts is not null)
+            {
+                <fieldset class="books-mapping pa-3 mt-3" disabled="@_busy">
+                    <legend>Account mapping</legend>
+                    <div class="d-flex flex-wrap gap-4">
+                        <label>Direction
+                            <select @bind="_direction">
+                                <option value="import">Import into FlowLedger</option>
+                                <option value="export">Export to QuickBooks</option>
+                            </select>
+                        </label>
+                        <label>FlowLedger
+                            <select @bind="_local">
+                                <option value="">Select account</option>
+                                @foreach (var a in _accounts.Local)
+                                {
+                                    <option value="@a.Id">@a.Name · @a.Currency</option>
+                                }
+                            </select>
+                        </label>
+                        <label>QuickBooks
+                            <select @bind="_remote">
+                                <option value="">Select bank or card</option>
+                                @foreach (var a in _accounts.Remote.Where(a => a.Type is "Bank" or "Credit Card"))
+                                {
+                                    <option value="@a.Id">@a.Name · @a.Currency</option>
+                                }
+                            </select>
+                        </label>
+                        @if (_direction == "export")
+                        {
+                            <label>Expenses and card refunds
+                                <select @bind="_expense">
+                                    <option value="">Select expense account</option>
+                                    @foreach (var a in _accounts.Remote.Where(a => a.Type is "Expense" or "Other Expense" or "Cost of Goods Sold"))
+                                    {
+                                        <option value="@a.Id">@a.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            <label>Bank deposits
+                                <select @bind="_income">
+                                    <option value="">Select income account</option>
+                                    @foreach (var a in _accounts.Remote.Where(a => a.Type is "Income" or "Other Income"))
+                                    {
+                                        <option value="@a.Id">@a.Name</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        @if (_local.Length > 0)
+                        {
+                            <details class="w-100">
+                                <summary>Category overrides for individual transactions and splits</summary>
+                                <p>@(_direction == "export" ? "Unmapped lines use the expense or income account above. Split notes are sent as line descriptions." : "Map each split account to one category. Unmapped lines import without a category.")</p>
+                                @foreach (var category in _accounts.Categories.OrderBy(c => c.Value))
+                                {
+                                    <label class="d-block mt-2">@category.Value
+                                        <select value="@_categories.GetValueOrDefault(category.Key)" @onchange="e => Map(_categories, category.Key, e)">
+                                            <option value="">Use default</option>
+                                            @foreach (var a in _accounts.Remote.Where(a => a.Type is "Income" or "Other Income" or "Expense" or "Other Expense" or "Cost of Goods Sold"))
+                                            {
+                                                <option value="@a.Id">@a.Name · @a.Type</option>
+                                            }
+                                        </select>
+                                    </label>
+                                }
+                            </details>
+                            <details class="w-100" hidden="@(_direction != "export")">
+                                <summary>Transfer destinations</summary>
+                                <p>Export a linked transfer from its outgoing account. The posting covers both accounts.</p>
+                                @foreach (var local in _accounts.Local.Where(a => a.Id != _local))
+                                {
+                                    var id = Guid.Parse(local.Id);
+                                    <label class="d-block mt-2">@local.Name
+                                        <select value="@_transfers.GetValueOrDefault(id)" @onchange="e => Map(_transfers, id, e)">
+                                            <option value="">Select destination</option>
+                                            @foreach (var a in _accounts.Remote.Where(a => a.Id != _remote && a.Type is "Bank" or "Credit Card"))
+                                            {
+                                                <option value="@a.Id">@a.Name · @a.Currency</option>
+                                            }
+                                        </select>
+                                    </label>
+                                }
+                            </details>
+                        }
+                        <label>From <input type="date" @bind="_from" /></label>
+                        <label>Through <input type="date" @bind="_through" /></label>
+                    </div>
+                    <MudButton Color="Color.Primary" Disabled="@(_busy || Selection is null)" OnClick="PreviewAsync">Preview transactions</MudButton>
+                </fieldset>
+                @if (_result is not null)
+                {
+                    <MudAlert Severity="Severity.Info">Completed @_result.Completed. Skipped @_result.Skipped changed or previously processed entries.</MudAlert>
+                    @if (_result.Unconfirmed > 0)
+                    {
+                        <MudAlert Severity="Severity.Warning">
+                            Export stopped with @_result.Unconfirmed entries unconfirmed. The last request may have posted.
+                            Check QuickBooks and preview again with the same accounts before retrying.
+                        </MudAlert>
+                    }
+                }
+                @if (_review is not null && _review == Selection)
+                {
+                    <MudText>@_rows.Length unlinked transactions. Select up to 500. Review possible duplicates before including them.</MudText>
+                    <MudButton Disabled="_busy" OnClick="SelectClear">Select unflagged</MudButton>
+                    <MudButton Disabled="_busy" OnClick="@(() => _keys.Clear())">Clear selection</MudButton>
+                    <div class="books-review" tabindex="0" role="region" aria-label="Review QuickBooks transactions">
+                        <table class="mud-table-root">
+                            <thead><tr><th scope="col">Include</th><th scope="col">Date</th><th scope="col">Description</th><th scope="col">Amount</th><th scope="col">Review</th></tr></thead>
+                            <tbody>
+                            @foreach (var row in _rows)
+                            {
+                                <tr @key="row.Key">
+                                    <td><input type="checkbox" aria-label="@($"Include {row.Description}")" checked="@_keys.Contains(row.Key)"
+                                        disabled="@(_busy || !row.Allowed || (_keys.Count >= 500 && !_keys.Contains(row.Key)))"
+                                        @onchange="e => Toggle(row.Key, e.Value is true)" /></td>
+                                    <td>@row.Date</td><td>@row.Description</td><td>@Format.Money(row.Amount, _currency)</td><td>
+                                        @row.Warning
+                                        @if (row.Allowed && row.Matches is { Count: > 0 })
+                                        {
+                                            @foreach (var match in row.Matches)
+                                            {
+                                                <MudButton Disabled="@(_busy || _keys.Count != 0)" OnClick="@(() => MatchAsync(row.Key, match.Key))">
+                                                    Link existing · @match.Value (@match.Key.ToString("N")[..8])
+                                                </MudButton>
+                                            }
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                            </tbody>
+                        </table>
+                    </div>
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || _keys.Count == 0)" OnClick="ApplyAsync">
+                        @(_review.Export ? "Export to QuickBooks" : "Import into FlowLedger") (@_keys.Count)
+                    </MudButton>
+                }
+            }
+            @if (_busy)
+            {
+                <MudProgressLinear Indeterminate="true" />
+            }
+        }
+        else
+        {
+            @if (_status.Enabled)
+            {
+                <MudButton Color="Color.Primary" Disabled="_busy" OnClick="ConnectAsync">Connect QuickBooks</MudButton>
+            }
+            @if (_status.CanConfigure)
+            {
+                <MudText>Connect your own Intuit app to review and exchange posted transactions.</MudText>
+                <MudButton Color="Color.Primary" Disabled="_busy" OnClick="StartSetup">@(_status.Personal ? "Replace app keys" : "Set up QuickBooks")</MudButton>
+            }
+            @if (_status.Personal)
+            {
+                <MudButton Disabled="_busy" OnClick="DisconnectAsync">Remove saved keys</MudButton>
+            }
+        }
+    </MudPaper>
+}
+@if (_failed || Result == "failed")
+{
+    <MudAlert Severity="Severity.Warning">@(_problem ?? "QuickBooks could not complete the request. Check the connection and retry.")</MudAlert>
+}
+
+@code {
+    private static readonly string[] SetupTitles = ["Create an Intuit app", "Register the redirect URI", "Save your app keys", "Authorize a company"];
+    private int _setupStep;
+    private string _environment = "sandbox";
+    private string _clientId = "";
+    private string _clientSecret = "";
+    private bool _registered;
+    private bool Sandbox => _environment == "sandbox";
+    private string Callback => new Uri(new Uri(Navigation.BaseUri), "/quickbooks/callback").AbsoluteUri;
+    private bool ValidOrigin => new Uri(Callback) is { Scheme: "https" } || (Sandbox && new Uri(Callback).IsLoopback);
+    private bool CanAdvance => _setupStep switch
+    {
+        2 => ValidOrigin && _registered,
+        3 => !string.IsNullOrWhiteSpace(_clientId) && !string.IsNullOrWhiteSpace(_clientSecret),
+        _ => true
+    };
+
+    private void StartSetup()
+    {
+        _environment = _status?.Sandbox == false ? "production" : "sandbox";
+        _registered = false;
+        _setupStep = 1;
+    }
+
+    private void BackStep()
+    {
+        _clientSecret = "";
+        _registered = false;
+        _setupStep--;
+    }
+
+    private void CloseSetup()
+    {
+        _clientId = _clientSecret = "";
+        _setupStep = 0;
+        _failed = false;
+    }
+
+    private Task NextStepAsync() => RunAsync(async () =>
+    {
+        if (_setupStep == 3)
+        {
+            try
+            {
+                await Api.ConfigureBooksAsync(_clientId.Trim(), _clientSecret.Trim(), Callback, Sandbox);
+                _status = await Api.BooksStatusAsync();
+            }
+            finally
+            {
+                _clientId = _clientSecret = "";
+            }
+        }
+        _setupStep++;
+    });
+
+    private FlowLedgerApiClient.BooksStatus? _status;
+    [SupplyParameterFromQuery(Name = "quickbooks")] private string? Result { get; set; }
+    private FlowLedgerApiClient.BooksAccounts? _accounts;
+    private FlowLedgerApiClient.BooksSelection? _review;
+    private FlowLedgerApiClient.BooksResult? _result;
+    private FlowLedgerApiClient.BooksRow[] _rows = [];
+    private readonly HashSet<string> _keys = new(StringComparer.Ordinal);
+    private string _local = "", _remote = "", _expense = "", _income = "", _direction = "import";
+    private DateOnly _through = DateOnly.FromDateTime(DateTime.Today);
+    private DateOnly _from = DateOnly.FromDateTime(DateTime.Today).AddDays(-30);
+
+    private FlowLedgerApiClient.BooksSelection? Selection =>
+        Guid.TryParse(_local, out var id) && _remote.Length > 0 && _from <= _through && _through.DayNumber - _from.DayNumber <= 366
+        && _status?.Company is { } company
+            ? new(id, _remote, _from, _through, _direction == "export", _expense, _income, (_status.Sandbox ? "sandbox:" : "production:") + company, _categories, _transfers)
+            : null;
+
+    private Task AccountsAsync() => RunAsync(async () =>
+    {
+        _review = null;
+        _accounts = await Api.BooksAccountsAsync();
+    });
+
+    private Task PreviewAsync() => RunAsync(async () =>
+    {
+        _review = null;
+        _result = null;
+        _keys.Clear();
+        var selection = Selection!;
+        _currency = _accounts?.Remote.FirstOrDefault(a => a.Id == selection.Remote)?.Currency;
+        _rows = await Api.PreviewBooksAsync(selection);
+        _review = selection;
+    });
+
+    private readonly Dictionary<Guid, string> _categories = [];
+    private readonly Dictionary<Guid, string> _transfers = [];
+
+    private void Map(Dictionary<Guid, string> mappings, Guid id, ChangeEventArgs change)
+    {
+        _review = null;
+        _keys.Clear();
+        mappings[id] = change.Value?.ToString() ?? "";
+    }
+
+    private void Toggle(string key, bool add)
+    {
+        if (add)
+        {
+            _keys.Add(key);
+        }
+        else
+        {
+            _keys.Remove(key);
+        }
+    }
+
+    private void SelectClear()
+    {
+        _keys.Clear();
+        _keys.UnionWith(_rows.Where(x => x.Allowed && x.Warning is null).Take(500).Select(x => x.Key));
+    }
+
+    private Task MatchAsync(string key, Guid match) => RunAsync(async () =>
+    {
+        var selection = _review!;
+        _review = null;
+        _result = await Api.ApplyBooksAsync(selection, [key], match);
+    });
+
+    private Task ApplyAsync() => RunAsync(async () =>
+    {
+        var selection = _review!;
+        _review = null;
+        _result = await Api.ApplyBooksAsync(selection, _keys.ToArray());
+        _keys.Clear();
+    });
+
+    private string? _currency;
+    private string? _problem;
+    private bool _failed;
+    private bool _busy;
+
+    protected override Task OnInitializedAsync() => RunAsync(async () => _status = await Api.BooksStatusAsync());
+    private Task ConnectAsync() => RunAsync(async () => Navigation.NavigateTo((await Api.BeginBooksAsync()).AbsoluteUri, forceLoad: true));
+    private Task DisconnectAsync() => RunAsync(async () =>
+    {
+        await Api.DisconnectBooksAsync();
+        _status = await Api.BooksStatusAsync();
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _problem = null;
+        _failed = false;
+        _busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _problem = (ex as FlowLedgerApiClient.BooksProblem)?.Message;
+            _failed = true;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

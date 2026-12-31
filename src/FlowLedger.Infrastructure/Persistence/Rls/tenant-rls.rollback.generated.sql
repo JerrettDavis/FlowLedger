@@ -74,6 +74,10 @@ DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."provider_connecti
 ALTER TABLE "public"."provider_connections" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE "public"."provider_connections" DISABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."quickbooks_links";
+ALTER TABLE "public"."quickbooks_links" NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE "public"."quickbooks_links" DISABLE ROW LEVEL SECURITY;
+
 DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."recurring_dismissals";
 ALTER TABLE "public"."recurring_dismissals" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE "public"."recurring_dismissals" DISABLE ROW LEVEL SECURITY;

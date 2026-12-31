@@ -92,6 +92,46 @@ public sealed class TenantRekeyTests(ShardMoveFixture fx) : IClassFixture<ShardM
     }
 
     [DockerFact]
+    public async Task QuickBooks_links_and_credentials_follow_the_rekeyed_tenant()
+    {
+        var legacy = await SeedAsync("two", "books");
+        var tenantRef = RefOf(legacy);
+        var derived = Deriver.Derive(tenantRef);
+        const string purpose = QuickBooks.QuickBooksConnection.Purpose;
+        var row = ProviderConnectionRecord.Create(legacy, $"QuickBooks-{Guid.NewGuid():N}", "quickbooks",
+            "QuickBooks Online", "Connected", TestClock.Provider.GetUtcNow());
+        await using (var scope = fx.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<SwitchableTenant>().TenantId = legacy;
+            var db = scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>();
+            db.ProviderConnections.Add(row);
+            db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
+                SecretBox.SealV2("books-credential", Ring, SecretBox.Aad(legacy, purpose, row.Id));
+            db.Add(new QuickBooksLink
+            {
+                TenantId = legacy,
+                AccountId = Guid.NewGuid(),
+                TransactionId = Guid.NewGuid(),
+                RemoteAccount = "12",
+                Company = "sandbox:123",
+                Entity = "Deposit",
+                RemoteId = "42"
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var result = await Rekeyer().RunAsync(tenantRef, RekeyDirection.Forward, Options(), null, CancellationToken.None);
+        result.Outcome.Should().Be(RekeyOutcome.Done, result.Detail);
+        result.SecretsResealed.Should().Be(2);
+        await using var target = fx.Services.CreateAsyncScope();
+        target.ServiceProvider.GetRequiredService<SwitchableTenant>().TenantId = derived;
+        var context = target.ServiceProvider.GetRequiredService<FlowLedgerDbContext>();
+        (await context.Set<QuickBooksLink>().SingleAsync()).RemoteId.Should().Be("42");
+        var stored = await context.ProviderConnections.Where(x => x.Id == row.Id).Select(x => EF.Property<string>(x, "BridgeSecrets")).SingleAsync();
+        SecretBox.Open(stored, Ring, SecretBox.Aad(derived, purpose, row.Id)).Should().Be("books-credential");
+        SecretBox.Open(stored, Ring, SecretBox.Aad(legacy, purpose, row.Id)).Should().BeNull();
+    }
+    [DockerFact]
     public async Task A_dry_run_reports_what_would_change_and_changes_nothing()
     {
         var legacy = await SeedAsync("two", "dry");

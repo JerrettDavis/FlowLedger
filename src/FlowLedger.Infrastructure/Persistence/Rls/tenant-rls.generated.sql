@@ -92,6 +92,11 @@ ALTER TABLE "public"."provider_connections" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."provider_connections";
 CREATE POLICY flowledger_tenant_isolation ON "public"."provider_connections" AS PERMISSIVE FOR ALL USING ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on') WITH CHECK ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on');
 
+ALTER TABLE "public"."quickbooks_links" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."quickbooks_links" FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."quickbooks_links";
+CREATE POLICY flowledger_tenant_isolation ON "public"."quickbooks_links" AS PERMISSIVE FOR ALL USING ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on') WITH CHECK ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on');
+
 ALTER TABLE "public"."recurring_dismissals" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."recurring_dismissals" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."recurring_dismissals";
