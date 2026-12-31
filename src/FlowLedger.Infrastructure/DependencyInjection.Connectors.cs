@@ -38,6 +38,8 @@ public static partial class DependencyInjection
         services.AddScoped<SimpleFinBridgeStore>();
         services.AddHttpClient(QuickBooks.QuickBooksConnection.Purpose)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddSingleton<Application.Features.Integrations.Plugins.IIntegrationPlugin, QuickBooks.QuickBooksPlugin>();
+        services.AddSingleton<Application.Features.Integrations.Plugins.IPluginRegistry, Application.Features.Integrations.Plugins.PluginRegistry>();
         services.AddScoped<QuickBooks.QuickBooksConnection>();
         services.AddScoped<Application.Features.Integrations.IQuickBooksExchange, QuickBooks.QuickBooksExchange>();
         services.AddScoped<Application.Features.Integrations.IQuickBooksConnection>(sp => sp.GetRequiredService<QuickBooks.QuickBooksConnection>());

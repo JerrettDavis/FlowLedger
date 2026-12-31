@@ -45,9 +45,17 @@ public sealed class TenantRekeyTests(ShardMoveFixture fx) : IClassFixture<ShardM
 
     private LedgerIdentityCache Identities => fx.Services.GetRequiredService<LedgerIdentityCache>();
 
+    private sealed class InvoiceNinjaStub : FlowLedger.Application.Features.Integrations.Plugins.IIntegrationPlugin
+    {
+        public FlowLedger.Application.Features.Integrations.Plugins.PluginDescriptor Descriptor { get; } = new("invoice-ninja", "Invoice Ninja",
+            FlowLedger.Application.Features.Integrations.Plugins.PluginAuthKind.ApiToken, FlowLedger.Application.Features.Integrations.Plugins.PluginCapabilities.None,
+            "InvoiceNinja-", "invoice-ninja", [], true);
+    }
+
     private TenantRekeyer Rekeyer(LedgerShards? shards = null, Guid? household = null) => new(
         shards ?? fx.Shards, fx.Resolver, Directory, Deriver, Identities, fx.Services.GetRequiredService<TenantKeyManager>(), fx.Services.GetRequiredService<IEnvelopeCipher>(),
-        Ring, new RefusingErasure(household ?? Guid.NewGuid()), fx.Services.GetService<IAuditLog>(), TestClock.Provider, TimeSpan.Zero);
+        Ring, new RefusingErasure(household ?? Guid.NewGuid()), fx.Services.GetService<IAuditLog>(), TestClock.Provider, TimeSpan.Zero,
+        new FlowLedger.Application.Features.Integrations.Plugins.PluginRegistry([new QuickBooks.QuickBooksPlugin(), new InvoiceNinjaStub()]));
 
     private static RekeyOptions Options(string? artifacts = null, bool dry = false, bool snapshot = false, string? snapshotRoot = null) =>
         new(dry, Offline: false, artifacts ?? TempDir(), snapshotRoot, SkipSnapshot: !snapshot, FenceWait: TimeSpan.Zero);
@@ -131,6 +139,34 @@ public sealed class TenantRekeyTests(ShardMoveFixture fx) : IClassFixture<ShardM
         SecretBox.Open(stored, Ring, SecretBox.Aad(derived, purpose, row.Id)).Should().Be("books-credential");
         SecretBox.Open(stored, Ring, SecretBox.Aad(legacy, purpose, row.Id)).Should().BeNull();
     }
+    [DockerFact]
+    public async Task Rekey_round_trips_invoice_ninja_connection_secret()
+    {
+        var legacy = await SeedAsync("two", "ninja");
+        var tenantRef = RefOf(legacy);
+        var derived = Deriver.Derive(tenantRef);
+        const string purpose = "invoice-ninja";
+        var row = ProviderConnectionRecord.Create(legacy, $"InvoiceNinja-{Guid.NewGuid():N}", "invoice-ninja",
+            "Invoice Ninja", "Connected", TestClock.Provider.GetUtcNow());
+        await using (var scope = fx.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<SwitchableTenant>().TenantId = legacy;
+            var db = scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>();
+            db.ProviderConnections.Add(row);
+            db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
+                SecretBox.SealV2("ninja-token", Ring, SecretBox.Aad(legacy, purpose, row.Id));
+            await db.SaveChangesAsync();
+        }
+
+        var result = await Rekeyer().RunAsync(tenantRef, RekeyDirection.Forward, Options(), null, CancellationToken.None);
+        result.Outcome.Should().Be(RekeyOutcome.Done, result.Detail);
+        await using var target = fx.Services.CreateAsyncScope();
+        target.ServiceProvider.GetRequiredService<SwitchableTenant>().TenantId = derived;
+        var context = target.ServiceProvider.GetRequiredService<FlowLedgerDbContext>();
+        var stored = await context.ProviderConnections.Where(x => x.Id == row.Id).Select(x => EF.Property<string>(x, "BridgeSecrets")).SingleAsync();
+        SecretBox.Open(stored, Ring, SecretBox.Aad(derived, purpose, row.Id)).Should().Be("ninja-token");
+    }
+
     [DockerFact]
     public async Task A_dry_run_reports_what_would_change_and_changes_nothing()
     {

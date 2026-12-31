@@ -202,7 +202,8 @@ internal static class TenantDirectoryRegistration
             sp.GetRequiredService<ILedgerTenantIdDeriver>(), sp.GetRequiredService<LedgerIdentityCache>(), sp.GetService<FlowLedger.Infrastructure.Encryption.TenantKeyManager>(),
             sp.GetService<FlowLedger.SharedKernel.Encryption.IEnvelopeCipher>(), DependencyInjection.SecretsKeyRing(configuration, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey"),
             sp.GetRequiredService<FlowLedger.Application.Features.Users.ITenantErasure>(), sp.GetService<FlowLedger.Infrastructure.HostStores.IAuditLog>(), sp.GetRequiredService<TimeProvider>(),
-            TimeSpan.FromSeconds(Math.Max(configuration.GetValue("TenantProtection:ShardCacheSeconds", 30), (int)LedgerIdentityCache.Ttl.TotalSeconds) + 2)));
+            TimeSpan.FromSeconds(Math.Max(configuration.GetValue("TenantProtection:ShardCacheSeconds", 30), (int)LedgerIdentityCache.Ttl.TotalSeconds) + 2),
+            sp.GetService<FlowLedger.Application.Features.Integrations.Plugins.IPluginRegistry>()));
         FlowLedger.Infrastructure.Billing.BillingInfrastructureRegistration.AddBillingInfrastructure(services, configuration);   // ADR 0024 B2; no-op unless Billing:Mode is Enabled
         return services;
     }

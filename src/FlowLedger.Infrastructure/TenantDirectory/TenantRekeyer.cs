@@ -2,7 +2,9 @@ using System.Text.Json;
 using FlowLedger.Application.Features.Users;
 using FlowLedger.Infrastructure.DataSafety;
 using FlowLedger.Infrastructure.Encryption;
+using FlowLedger.Application.Features.Integrations.Plugins;
 using FlowLedger.Infrastructure.HostStores;
+using FlowLedger.Infrastructure.Integrations;
 using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.Infrastructure.Sharding;
 using FlowLedger.SharedKernel.Encryption;
@@ -68,8 +70,10 @@ internal sealed record RekeyOptions(bool DryRun, bool Offline, string ArtifactDi
 /// </summary>
 internal sealed partial class TenantRekeyer(
     LedgerShards shards, ITenantShardResolver resolver, DirectoryDb directory, ILedgerTenantIdDeriver deriver, LedgerIdentityCache identities,
-    TenantKeyManager? keys, IEnvelopeCipher? cipher, SecretKeyRing secretsRing, ITenantErasure erasure, IAuditLog? audit, TimeProvider clock, TimeSpan defaultFenceWait)
+    TenantKeyManager? keys, IEnvelopeCipher? cipher, SecretKeyRing secretsRing, ITenantErasure erasure, IAuditLog? audit, TimeProvider clock, TimeSpan defaultFenceWait,
+    IPluginRegistry? pluginRegistry = null)
 {
+    private readonly IPluginRegistry plugins = pluginRegistry ?? PluginSecretPurpose.Default;
     private const string OperatorActor = "operator-cli";
     private static readonly JsonSerializerOptions ArtifactJson = new() { WriteIndented = true };
 
