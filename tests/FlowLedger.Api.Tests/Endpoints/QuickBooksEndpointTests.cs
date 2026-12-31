@@ -60,7 +60,7 @@ public sealed class QuickBooksApiFactory : FlowLedgerApiFactory
 }
 
 [Collection("ApiIntegration")]
-public sealed class QuickBooksEndpointTests(QuickBooksApiFactory factory) : IClassFixture<QuickBooksApiFactory>
+public sealed class QuickBooksEndpointTests(QuickBooksApiFactory factory)
 {
     [Fact]
     public async Task AuthenticatedTenantCanImportAndExportWithoutEchoingOrDuplicatingEntries()
