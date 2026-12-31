@@ -1,10 +1,13 @@
+using Microsoft.Extensions.DependencyInjection;
+
 namespace FlowLedger.Application.Features.Integrations.Plugins;
 
 internal interface IPluginRegistry
 {
     IReadOnlyList<PluginDescriptor> All { get; }
     PluginDescriptor? Find(string id);
-    IPluginConnection? Connection(string id);
+    /// <summary>The scoped connection for a known plugin, or null for an unknown id or a descriptor-only plugin.</summary>
+    IPluginConnection? Connection(string id, IServiceProvider scoped);
     PluginDescriptor? ByProvider(string providerName);
 }
 
@@ -38,8 +41,8 @@ internal sealed class PluginRegistry : IPluginRegistry
     public PluginDescriptor? Find(string id) =>
         _byId.TryGetValue(id, out var p) ? p.Descriptor : null;
 
-    public IPluginConnection? Connection(string id) =>
-        _byId.TryGetValue(id, out var p) ? p as IPluginConnection : null;
+    public IPluginConnection? Connection(string id, IServiceProvider scoped) =>
+        _byId.TryGetValue(id, out var p) ? scoped.GetKeyedService<IPluginConnection>(p.Descriptor.Id) : null;
 
     public PluginDescriptor? ByProvider(string providerName) =>
         _all.FirstOrDefault(d => providerName.StartsWith(d.ProviderPrefix, StringComparison.OrdinalIgnoreCase));

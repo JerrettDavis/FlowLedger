@@ -175,6 +175,7 @@ internal static class TenantIsolationManifest
         ["POST /api/imports"] = Written(),
         ["POST /api/imports/auto"] = Written(),
         ["POST /api/integrations"] = Written(),
+        // Provisional: the plugin connection is scoped and tenant-bound, but no real plugin exists yet; Task 8 reclassifies these.
         ["GET /api/integrations/plugins"] = Global("delegates to the plugin connection; per-tenant state is the plugin implementation's responsibility, proven in its own tests"),
         ["GET /api/integrations/plugins/{pluginId}/status"] = Global("delegates to the plugin connection; per-tenant state is the plugin implementation's responsibility, proven in its own tests"),
         ["POST /api/integrations/plugins/{pluginId}/setup"] = Global("delegates to the plugin connection; per-tenant state is the plugin implementation's responsibility, proven in its own tests"),

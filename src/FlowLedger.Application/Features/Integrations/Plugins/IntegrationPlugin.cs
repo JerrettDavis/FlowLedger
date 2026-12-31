@@ -33,7 +33,11 @@ internal interface IIntegrationPlugin
     PluginDescriptor Descriptor { get; }
 }
 
-internal interface IPluginConnection : IIntegrationPlugin
+/// <summary>
+/// The per-request, per-tenant side of a plugin. Registered scoped as a keyed service (key = <see cref="PluginDescriptor.Id"/>), never
+/// as a singleton: it may hold scoped services such as the tenant context. The descriptor stays on the singleton <see cref="IIntegrationPlugin"/>.
+/// </summary>
+internal interface IPluginConnection
 {
     Task<PluginStatus> StatusAsync(CancellationToken ct);
     Task ConfigureAsync(PluginSetup setup, CancellationToken ct);

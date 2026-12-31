@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FlowLedger.Application.Features.Integrations.Plugins;
+using System.Collections.Concurrent;
+using FlowLedger.SharedKernel;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,19 +15,30 @@ public sealed class PluginApiFactory : FlowLedgerApiFactory
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
-        builder.ConfigureServices(services => services.AddSingleton<IIntegrationPlugin, FakePlugin>());
+        builder.ConfigureServices(services =>
+        {
+            services.AddSingleton<IIntegrationPlugin, FakePlugin>();
+            services.AddKeyedScoped<IPluginConnection, FakeConnection>("fake");
+        });
     }
 
-    internal sealed class FakePlugin : IPluginConnection
+    /// <summary>Singleton descriptor only: the connection below is scoped and tenant-bound.</summary>
+    internal sealed class FakePlugin : IIntegrationPlugin
     {
-        private bool _connected;
-
         public PluginDescriptor Descriptor { get; } = new(
             "fake", "Fake Books", PluginAuthKind.ApiToken, PluginCapabilities.ImportTransactions,
             "Fake-", "fake-books", ["books.example"], false);
+    }
 
-        public Task<PluginStatus> StatusAsync(CancellationToken ct) =>
-            Task.FromResult(new PluginStatus("fake", true, _connected, _connected ? "Acme" : null, null, _connected ? "Connected" : "NotConnected", null));
+    internal sealed class FakeConnection(ITenantContext tenant) : IPluginConnection
+    {
+        private static readonly ConcurrentDictionary<Guid, bool> Connected = new();
+
+        public Task<PluginStatus> StatusAsync(CancellationToken ct)
+        {
+            var on = Connected.GetValueOrDefault(tenant.TenantId);
+            return Task.FromResult(new PluginStatus("fake", true, on, on ? "Acme" : null, null, on ? "Connected" : "NotConnected", null));
+        }
 
         public Task ConfigureAsync(PluginSetup setup, CancellationToken ct)
         {
@@ -34,15 +47,16 @@ public sealed class PluginApiFactory : FlowLedgerApiFactory
                 throw new PluginValidationException("token", "Token is required.");
             }
 
-            _connected = true;
+            Connected[tenant.TenantId] = true;
             return Task.CompletedTask;
         }
 
-        public Task<PluginTestResult> TestAsync(CancellationToken ct) => Task.FromResult(new PluginTestResult(_connected, "Acme", null));
+        public Task<PluginTestResult> TestAsync(CancellationToken ct) =>
+            Task.FromResult(new PluginTestResult(Connected.GetValueOrDefault(tenant.TenantId), "Acme", null));
 
         public Task DisconnectAsync(CancellationToken ct)
         {
-            _connected = false;
+            Connected[tenant.TenantId] = false;
             return Task.CompletedTask;
         }
     }
@@ -103,5 +117,35 @@ public sealed class PluginEndpointTests(PluginApiFactory factory)
 
         response.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
         (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").GetProperty("token")[0].GetString().Should().Be("Token is required.");
+    }
+
+    [Fact]
+    public async Task Plugin_state_is_isolated_between_tenants()
+    {
+        using var a = factory.CreateAuthenticatedClient(Guid.NewGuid());
+        using var b = factory.CreateAuthenticatedClient(Guid.NewGuid());
+
+        (await a.PostAsJsonAsync(Base + "/fake/setup", new PluginSetup("https://books.example", "t"))).EnsureSuccessStatusCode();
+
+        (await a.GetFromJsonAsync<JsonElement>(Base + "/fake/status")).GetProperty("state").GetString().Should().Be("Connected");
+        (await b.GetFromJsonAsync<JsonElement>(Base + "/fake/status")).GetProperty("state").GetString().Should().Be("NotConnected");
+    }
+
+    [Fact]
+    public async Task Responses_never_contain_the_posted_token()
+    {
+        const string token = "super-secret-token-123";
+        using var client = factory.CreateAuthenticatedClient(Guid.NewGuid());
+
+        var bodies = new List<string>();
+        var setup = await client.PostAsJsonAsync(Base + "/fake/setup", new PluginSetup("https://books.example", token));
+        bodies.Add(await setup.Content.ReadAsStringAsync());
+        bodies.Add(await client.GetStringAsync(Base + "/fake/status"));
+        bodies.Add(await (await client.PostAsync(Base + "/fake/test", null)).Content.ReadAsStringAsync());
+        bodies.Add(await client.GetStringAsync(Base + "/"));
+        var invalid = await client.PostAsJsonAsync(Base + "/fake/setup", new PluginSetup("https://books.example", ""));
+        bodies.Add(await invalid.Content.ReadAsStringAsync());
+
+        bodies.Should().OnlyContain(x => !x.Contains(token));
     }
 }

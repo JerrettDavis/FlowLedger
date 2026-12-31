@@ -1,5 +1,6 @@
 using FlowLedger.Application.Features.Integrations.Plugins;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FlowLedger.Application.Tests.Integrations;
 
@@ -16,7 +17,7 @@ public sealed class PluginRegistryTests
 
     private sealed class ConnectedPlugin(PluginDescriptor descriptor) : IPluginConnection
     {
-        public PluginDescriptor Descriptor { get; } = descriptor;
+        private PluginDescriptor Descriptor { get; } = descriptor;
         public Task<PluginStatus> StatusAsync(CancellationToken ct) =>
             Task.FromResult(new PluginStatus(Descriptor.Id, true, true, null, null, "Connected", null));
         public Task ConfigureAsync(PluginSetup setup, CancellationToken ct) => Task.CompletedTask;
@@ -66,14 +67,29 @@ public sealed class PluginRegistryTests
         registry.ByProvider("SimpleFIN-x").Should().BeNull();
     }
 
+    private sealed class KeyedScope(Dictionary<string, IPluginConnection> connections) : IKeyedServiceProvider
+    {
+        public object? GetService(Type serviceType) => null;
+        public object? GetKeyedService(Type serviceType, object? serviceKey) =>
+            serviceType == typeof(IPluginConnection) && serviceKey is string k && connections.TryGetValue(k, out var c) ? c : null;
+        public object GetRequiredKeyedService(Type serviceType, object? serviceKey) =>
+            GetKeyedService(serviceType, serviceKey) ?? throw new InvalidOperationException();
+    }
+
     [Fact]
-    public void Connection_returns_null_for_plugin_without_IPluginConnection()
+    public void Connection_resolves_the_keyed_connection_of_the_given_scope_and_is_null_otherwise()
     {
         var plain = Descriptor("plain", "Plain");
-        var conn = new ConnectedPlugin(Descriptor("conn", "Conn"));
-        var registry = new PluginRegistry([new BasicPlugin(plain), conn]);
+        var conn = Descriptor("conn", "Conn");
+        var registry = new PluginRegistry([new BasicPlugin(plain), new BasicPlugin(conn)]);
+        var inA = new ConnectedPlugin(conn);
+        var inB = new ConnectedPlugin(conn);
+        var a = new KeyedScope(new() { ["conn"] = inA });
+        var b = new KeyedScope(new() { ["conn"] = inB });
 
-        registry.Connection("plain").Should().BeNull();
-        registry.Connection("CONN").Should().BeSameAs(conn);
+        registry.Connection("plain", a).Should().BeNull();
+        registry.Connection("missing", a).Should().BeNull();
+        registry.Connection("CONN", a).Should().BeSameAs(inA);
+        registry.Connection("conn", b).Should().BeSameAs(inB, "the connection comes from the caller's scope, not the registry");
     }
 }
