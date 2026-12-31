@@ -11,6 +11,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers</IncludeAssets>
     </PackageReference>
     <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
     <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
@@ -35,6 +36,7 @@
     <ProjectReference Include="..\..\src\FlowLedger.Integrations.Quiltt\FlowLedger.Integrations.Quiltt.csproj" />
     <ProjectReference Include="..\..\src\FlowLedger.Integrations.SimpleFin\FlowLedger.Integrations.SimpleFin.csproj" />
     <ProjectReference Include="..\..\src\FlowLedger.Integrations.Simulated\FlowLedger.Integrations.Simulated.csproj" />
+    <ProjectReference Include="..\..\src\FlowLedger.ServiceDefaults\FlowLedger.ServiceDefaults.csproj" />
     <ProjectReference Include="..\FlowLedger.TestSupport\FlowLedger.TestSupport.csproj" />
   </ItemGroup>
 

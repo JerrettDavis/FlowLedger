@@ -8,13 +8,24 @@ namespace FlowLedger.Integrations.Abstractions;
 public static class ConnectorHttpClientExtensions
 {
     /// <summary>
-    /// Registers a typed connector HttpClient with the standard resilience handler. Unsafe methods (POST, PUT, ...) are never
+    /// Registers a typed connector HttpClient with exactly ONE standard resilience handler. Unsafe methods (POST, PUT, ...) are never
     /// auto-retried: provisioning calls can create billable members or profiles. Returns the builder so a connector can chain
     /// its own handlers (for example <see cref="AddConnectorCallGuard"/>) behind the resilience pipeline.
+    /// <para>
+    /// A host that calls <c>AddServiceDefaults</c> (Api, Worker, Web) also adds a standard resilience handler to EVERY HttpClient through
+    /// <c>ConfigureHttpClientDefaults</c>. Left in place it wrapped this one, and because the outer handler retries the inner
+    /// handler's timeouts, one failed connector request made up to 12 provider calls (4 outer attempts x 3 inner), each counted
+    /// against the connector's daily budget. The inherited handlers are therefore removed first, so the connector's own policy is the
+    /// only one (so a plain request that keeps failing makes at most 4 calls: the first try and 3 retries).
+    /// </para>
     /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configure">Per-client setup (base address, credentials).</param>
+    /// <param name="resilience">Optional tuning of the single resilience handler (timeouts, retries), applied before the unsafe-method guard.</param>
     public static IHttpClientBuilder AddConnectorHttpClient<TClient>(
         this IServiceCollection services,
-        Action<IServiceProvider, HttpClient>? configure = null)
+        Action<IServiceProvider, HttpClient>? configure = null,
+        Action<HttpStandardResilienceOptions>? resilience = null)
         where TClient : class
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -22,7 +33,14 @@ public static class ConnectorHttpClientExtensions
         var builder = configure is null
             ? services.AddHttpClient<TClient>()
             : services.AddHttpClient<TClient>(configure);
-        builder.AddStandardResilienceHandler(o => o.Retry.DisableForUnsafeHttpMethods());
+#pragma warning disable EXTEXP0001 // Experimental, but it is the documented way for one client to opt out of the host-wide default handler; a library change breaks the build, and SimpleFinTimeoutBudgetTests.A_connector_on_the_shared_default_policy_has_one_retry_layer_not_two would catch silent stacking.
+        builder.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
+        builder.AddStandardResilienceHandler(o =>
+        {
+            resilience?.Invoke(o);
+            o.Retry.DisableForUnsafeHttpMethods();
+        });
         return builder;
     }
 
