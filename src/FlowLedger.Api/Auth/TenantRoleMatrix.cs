@@ -56,6 +56,9 @@ internal static class TenantRoleMatrix
             // Bank connectors and provider sessions.
             "Connect", "SetAccountConnector", "ClearAccountConnector", "MxConnectToken", "QuilttSession", "QuilttConfig", "ListAvailableProviderAccounts",
 
+            // QuickBooks setup, company access and accounting writes.
+            "QuickBooksStatus", "SetupQuickBooks", "ConnectQuickBooks", "CompleteQuickBooks", "DisconnectQuickBooks",
+            "QuickBooksAccounts", "PreviewQuickBooks", "ApplyQuickBooks",
             // Outbound integrations and Home Assistant.
             "ListIntegrations", "ListIntegrationDeliveries", "CreateIntegration", "UpdateIntegration", "DeleteIntegration", "RotateIntegrationSecret",
             "TestIntegrationWebhook", "CallRestIntegration", "InvokeSoapOperation", "ListSoapOperations",

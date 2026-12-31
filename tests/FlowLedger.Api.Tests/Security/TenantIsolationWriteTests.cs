@@ -189,6 +189,15 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         // Need an enabled connector, a stubbed Quiltt API and a fake model: see TenantIsolationConnectorProbeTests (own host).
         "GET /api/integrations/connectors/{connectorId}/available-accounts",
         "POST /api/integrations/quiltt/session",
+        // QuickBooksEndpointTests exercises both tenants with the Intuit sandbox HTTP stub.
+        "GET /api/integrations/quickbooks/status",
+        "GET /api/integrations/quickbooks/accounts",
+        "POST /api/integrations/quickbooks/setup",
+        "POST /api/integrations/quickbooks/connect",
+        "POST /api/integrations/quickbooks/callback",
+        "POST /api/integrations/quickbooks/disconnect",
+        "POST /api/integrations/quickbooks/preview",
+        "POST /api/integrations/quickbooks/apply",
         "POST /api/integrations/simplefin", // SimpleFinOnboardingTests uses a real directory login and a stub Bridge.
         "POST /api/integrations/simplefin/preview",
         "POST /api/integrations/simplefin/select",

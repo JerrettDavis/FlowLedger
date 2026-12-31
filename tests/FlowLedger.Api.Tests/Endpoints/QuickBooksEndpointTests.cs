@@ -101,6 +101,19 @@ public sealed class QuickBooksEndpointTests(QuickBooksApiFactory factory) : ICla
         using var preview = await client.PostAsJsonAsync(path + "preview", selection);
         var row = (await preview.EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray().Single();
         var keys = new[] { row.GetProperty("key").GetString() };
+        var isolated = await other.GetFromJsonAsync<JsonElement>(path + "status");
+        isolated.GetProperty("enabled").GetBoolean().Should().BeFalse();
+        using var otherSetup = await other.PostAsJsonAsync(path + "setup", app with { clientId = "another-app" });
+        otherSetup.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        using var otherAccounts = await other.GetAsync(path + "accounts");
+        otherAccounts.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var otherPreview = await other.PostAsJsonAsync(path + "preview", selection);
+        otherPreview.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var otherApply = await other.PostAsJsonAsync(path + "apply", new { selection, keys });
+        otherApply.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        using var otherDisconnect = await other.PostAsync(path + "disconnect", null);
+        otherDisconnect.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.GetStringAsync(path + "status")).Should().Contain("101");
         foreach (var count in new[] { 1, 0 })
         {
             using var apply = await client.PostAsJsonAsync(path + "apply", new { selection, keys });
