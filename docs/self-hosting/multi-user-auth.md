@@ -8,6 +8,8 @@ authentik: *Applications → Create with Provider → OAuth2/OpenID*, slug `flow
 redirect URI `https://<flowledger-host>/signin-oidc`, post-logout `https://<flowledger-host>/signout-callback-oidc`,
 scopes `openid profile email`. The issuer is `https://<authentik>/application/o/flowledger/`.
 Other IdPs: use their issuer URL; same redirect URIs.
+If the provider does not publish an end-session endpoint (for example, Google), sign-out ends only the
+FlowLedger session; the provider session remains active.
 
 ## 2. Configure the Web app
 ```
