@@ -153,6 +153,7 @@ public sealed class TenantScopeGuardTests
     /// <summary>Specific literal fragments or statements with tenant-derived selection: (file, text in the literal, reason).</summary>
     private static readonly (string File, string Contains, string Why)[] FragmentAllowlist =
     [
+        ("QuickBooksClient.cs", "SELECT * FROM {entity}{filter} STARTPOSITION {start} MAXRESULTS {limit}", "Intuit query sent over HTTPS to the authenticated company realm, never executed against the ledger database"),
         ("EfUserDirectory.cs", "INSERT INTO tenants", "registers a tenant in the registry (#169), which is keyed by id"),
         ("TenantRekeyer.Checks.cs", "FROM ({plan.Select(table, list)}) q", "ADR 0023 P7: the shard plan selects the tenant, including owned rows through their parent"),
         ("TenantRekeyer.Data.cs", "SELECT count(*) FROM {c.FromSql} WHERE {c.TenantSql} = @t", "ADR 0023 P7: the column catalog supplies the owning tenant column"),
