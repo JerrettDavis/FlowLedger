@@ -3,9 +3,9 @@ name: Security
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ main ]
   schedule:
     - cron: '0 3 * * 1'  # Weekly Monday 3am UTC
 

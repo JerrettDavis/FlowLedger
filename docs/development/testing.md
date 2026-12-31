@@ -84,7 +84,7 @@ credentials as the compose stack. The compose stack is configured separately via
 
 #### CI flow (`.github/workflows/e2e.yml`)
 
-The E2E workflow runs on every push and pull request to `main`/`master`:
+The E2E workflow runs on every push and pull request to `main`:
 
 1. Checks out the repo and sets up .NET 10.
 2. Builds the solution in Release mode.
