@@ -275,7 +275,7 @@ public sealed class IntegrationHostStoreTests(IntegrationTestFixture fixture) : 
         await using var h = await NewAsync();
         var store = h.For(TestTenantContext.New());
 
-        foreach (var bad in new[] { "http://billing.example.com", "https://127.0.0.1", "https://invoicing.co@evil.com", "https://nas.local" })
+        foreach (var bad in new[] { "http://billing.example.com", "https://127.0.0.1", "https://invoicing.co@evil.com", "https://nas.local", "https://invoi\u200Dcing.co", "https://evil.com\uFF20invoicing.co" })
         {
             var act = () => store.RequestAsync(Plugin, bad, CancellationToken.None);
             (await act.Should().ThrowAsync<PluginValidationException>()).Which.Field.Should().Be("baseUrl");

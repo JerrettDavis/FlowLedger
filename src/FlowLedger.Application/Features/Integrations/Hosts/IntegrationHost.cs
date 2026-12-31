@@ -28,7 +28,18 @@ internal static class IntegrationHost
     public static bool TryNormalize(string? raw, bool allowNonDefaultPorts, out string? host, out string? error)
     {
         host = null;
-        error = Check(raw, allowNonDefaultPorts, out var normalized);
+        string? normalized;
+        try
+        {
+            error = Check(raw, allowNonDefaultPorts, out normalized);
+        }
+        catch (Exception ex) when (ex is UriFormatException or ArgumentException)
+        {
+            // Tenant-controlled text: any parser refusal is a field error, never an exception out of a Try method.
+            error = "The server name is not a valid domain name.";
+            return false;
+        }
+
         if (error is not null)
         {
             return false;
@@ -80,7 +91,7 @@ internal static class IntegrationHost
             return "Enter a valid https address.";
         }
 
-        var name = AsciiHost(uri.IdnHost);
+        var name = AsciiHost(uri);
         if (name is null)
         {
             return "The server name is not a valid domain name.";
@@ -113,22 +124,27 @@ internal static class IntegrationHost
         return end < 0 ? rest : rest[..end];
     }
 
-    /// <summary>Lowercase punycode with one trailing dot removed, or null when a label is empty, too long or not a valid host label.</summary>
-    private static string? AsciiHost(string idnHost)
+    /// <summary>
+    /// Lowercase punycode with one trailing dot removed, or null when a label is empty, too long or not a valid host label. <see cref="Uri.IdnHost"/>
+    /// throws for hosts that <see cref="Uri.TryCreate(string?, UriKind, out Uri?)"/> accepted but IDNA rejects (a zero-width joiner, a fullwidth
+    /// <c>?</c>, <c>:</c>, <c>/</c> or <c>@</c>); that is a refusal, never an exception out of a Try method.
+    /// </summary>
+    private static string? AsciiHost(Uri uri)
     {
-        var name = idnHost.EndsWith('.') ? idnHost[..^1] : idnHost;
-        if (name.Length == 0 || name.Length > 253)
-        {
-            return null;
-        }
-
         try
         {
+            var idnHost = uri.IdnHost;
+            var name = idnHost.EndsWith('.') ? idnHost[..^1] : idnHost;
+            if (name.Length == 0 || name.Length > 253)
+            {
+                return null;
+            }
+
             // Round-trip through Unicode so an uppercase or otherwise non-canonical punycode spelling collapses to one form.
             var ascii = Idn.GetAscii(Idn.GetUnicode(name.ToLowerInvariant())).ToLowerInvariant();
             return ascii.Split('.').Any(l => l.Length == 0) ? null : ascii;
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is UriFormatException or ArgumentException)
         {
             return null;
         }

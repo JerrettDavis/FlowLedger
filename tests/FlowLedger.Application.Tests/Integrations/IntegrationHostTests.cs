@@ -52,12 +52,39 @@ public sealed class IntegrationHostTests
         AssertNeverOfficial("https://evil.com%2F@invoicing.co");
         AssertNeverOfficial("https://%69nvoicing.co");
 
-        // A homoglyph (Cyrillic 'о') is a different host, never the official one.
-        var (homoOk, homoHost, _) = Normalize("https://invoicing.cо");
-        if (homoOk)
-        {
-            homoHost.Should().NotBe(Official).And.StartWith("https://invoicing.xn--");
-        }
+        // A homoglyph (Cyrillic small o, U+043E) is a different host, never the official one.
+        var (homoOk, homoHost, homoError) = Normalize("https://invoicing.c\u043E");
+        homoOk.Should().BeTrue(homoError);
+        homoHost.Should().NotBe(Official).And.StartWith("https://invoicing.xn--");
+    }
+
+    [Theory]
+    [InlineData("https://invoicing\u3002co")]
+    [InlineData("https://invoicing\uFF0Eco")]
+    [InlineData("https://invoicing\uFF61co")]
+    [InlineData("https://INVOICING\u3002CO\u3002")]
+    public void Unicode_full_stops_fold_to_the_host_the_client_connects_to(string raw)
+    {
+        var (ok, host, error) = Normalize(raw);
+
+        ok.Should().BeTrue(error);
+        host.Should().Be(Official);
+        new Uri(raw).IdnHost.TrimEnd('.').Should().Be("invoicing.co");
+    }
+
+    [Theory]
+    [InlineData("https://invoi\u200Dcing.co")]
+    [InlineData("https://evil.com\uFF1F.invoicing.co")]
+    [InlineData("https://invoicing.co\uFF1A8443")]
+    [InlineData("https://invoicing.co\uFF0F")]
+    [InlineData("https://evil.com\uFF20invoicing.co")]
+    public void Unicode_that_IDN_rejects_is_refused_not_thrown(string raw)
+    {
+        var (ok, host, error) = Normalize(raw);
+
+        ok.Should().BeFalse($"'{raw}' must be refused");
+        host.Should().BeNull();
+        error.Should().NotBeNullOrWhiteSpace();
     }
 
     private static void AssertNeverOfficial(string raw)
@@ -128,11 +155,11 @@ public sealed class IntegrationHostTests
     }
 
     [Theory]
-    [InlineData("https://bücher.example", "https://xn--bcher-kva.example")]
-    [InlineData("https://BÜCHER.example.", "https://xn--bcher-kva.example")]
+    [InlineData("https://b\u00FCcher.example", "https://xn--bcher-kva.example")]
+    [InlineData("https://B\u00DCCHER.example.", "https://xn--bcher-kva.example")]
     [InlineData("https://xn--bcher-kva.example", "https://xn--bcher-kva.example")]
     [InlineData("https://XN--BCHER-KVA.EXAMPLE", "https://xn--bcher-kva.example")]
-    [InlineData("https://münchen.de/rechnung", "https://xn--mnchen-3ya.de")]
+    [InlineData("https://m\u00FCnchen.de/rechnung", "https://xn--mnchen-3ya.de")]
     public void Punycode_is_normalised(string raw, string expected)
     {
         var (ok, host, error) = Normalize(raw);
@@ -144,6 +171,6 @@ public sealed class IntegrationHostTests
     [Fact]
     public void Punycode_and_unicode_spellings_are_the_same_host()
     {
-        Normalize("https://bücher.example").Host.Should().Be(Normalize("https://xn--bcher-kva.example").Host);
+        Normalize("https://b\u00FCcher.example").Host.Should().Be(Normalize("https://xn--bcher-kva.example").Host);
     }
 }
