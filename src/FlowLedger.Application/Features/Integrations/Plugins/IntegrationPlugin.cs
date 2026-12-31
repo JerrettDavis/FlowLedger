@@ -1,0 +1,56 @@
+namespace FlowLedger.Application.Features.Integrations.Plugins;
+
+internal enum PluginAuthKind
+{
+    ApiToken,
+    OAuth2
+}
+
+[Flags]
+internal enum PluginCapabilities
+{
+    None = 0,
+    ImportTransactions = 1,
+    ExportTransactions = 2,
+    Reconcile = 4,
+    MirrorDocuments = 8,
+    InboundWebhooks = 16,
+    ScheduledPull = 32
+}
+
+internal sealed record PluginDescriptor(
+    string Id,
+    string DisplayName,
+    PluginAuthKind Auth,
+    PluginCapabilities Capabilities,
+    string ProviderPrefix,
+    string SecretPurpose,
+    IReadOnlyList<string> OfficialHosts,
+    bool RequiresHostAllowlist);
+
+internal interface IIntegrationPlugin
+{
+    PluginDescriptor Descriptor { get; }
+}
+
+internal interface IPluginConnection : IIntegrationPlugin
+{
+    Task<PluginStatus> StatusAsync(CancellationToken ct);
+    Task ConfigureAsync(PluginSetup setup, CancellationToken ct);
+    Task<PluginTestResult> TestAsync(CancellationToken ct);
+    Task DisconnectAsync(CancellationToken ct);
+}
+
+/// <summary>State is one of Disabled|NotConnected|Connected|NeedsAttention|HostPending.</summary>
+internal sealed record PluginStatus(
+    string PluginId,
+    bool Enabled,
+    bool Connected,
+    string? Company,
+    string? Host,
+    string State,
+    string? Message);
+
+internal sealed record PluginSetup(string BaseUrl, string Token);
+
+internal sealed record PluginTestResult(bool Ok, string? Company, string? Error);
