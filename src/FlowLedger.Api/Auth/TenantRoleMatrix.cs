@@ -59,6 +59,8 @@ internal static class TenantRoleMatrix
             // QuickBooks setup, company access and accounting writes.
             "QuickBooksStatus", "SetupQuickBooks", "ConnectQuickBooks", "CompleteQuickBooks", "DisconnectQuickBooks",
             "QuickBooksAccounts", "PreviewQuickBooks", "ApplyQuickBooks",
+            // Generic plugin setup and status.
+            "ListPlugins", "PluginStatus", "SetupPlugin", "TestPlugin", "DisconnectPlugin",
             // Outbound integrations and Home Assistant.
             "ListIntegrations", "ListIntegrationDeliveries", "CreateIntegration", "UpdateIntegration", "DeleteIntegration", "RotateIntegrationSecret",
             "TestIntegrationWebhook", "CallRestIntegration", "InvokeSoapOperation", "ListSoapOperations",
