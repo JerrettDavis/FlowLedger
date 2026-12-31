@@ -2,10 +2,10 @@ name: Docker
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
     tags:     ["v*.*.*"]
   pull_request:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
 
 # Least privilege: only the tag-only `push` job below is granted packages: write.
@@ -153,10 +153,10 @@ jobs:
   push:
     name: Push (${{ matrix.service }})
     runs-on: ubuntu-latest
-    # Tags publish a release; pushes to master publish `edge` + `sha-<short>` so a Watchtower-managed instance follows master.
+    # Tags publish a release; pushes to main publish `edge` + `sha-<short>` so a Watchtower-managed instance follows main.
     # Pull requests never publish. The compose smoke test gates both, so a broken stack is not shipped.
     needs: [build, compose-smoke]
-    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+    if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     permissions:
       contents: read
       packages: write

@@ -3,7 +3,7 @@
 #   cd ~/stacks/flowledger/repo
 #   docker compose -f docker-compose.yml -f deploy/jdh-docker-00/compose.server.yml --profile full --env-file ../.env up -d
 #
-# - Images come from GHCR (`edge` follows master, `sha-<short>` pins a build, `vX.Y.Z`/`latest` are releases); nothing is built here.
+# - Images come from GHCR (`edge` follows main, `sha-<short>` pins a build, `vX.Y.Z`/`latest` are releases); nothing is built here.
 # - Watchtower polls GHCR and replaces ONLY containers carrying the watchtower.enable label (api, web, worker). Everything else on this
 #   host, and this stack's postgres/redis, is left alone.
 # - Traefik (existing host proxy) terminates TLS with the Cloudflare DNS-challenge resolver; only `web` joins the traefik network.

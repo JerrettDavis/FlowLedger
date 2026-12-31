@@ -1,7 +1,7 @@
 # Branch protection and required checks
 
 Branch protection is a repository setting and cannot be enforced from files in the repo. Configure
-it for `master` (Settings, Branches) so that Dependabot auto-merge and human merges only land after CI.
+it for `main` (Settings, Branches) so that Dependabot auto-merge and human merges only land after CI.
 
 ## Required status checks
 

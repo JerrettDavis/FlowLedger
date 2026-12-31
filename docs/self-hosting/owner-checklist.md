@@ -8,7 +8,7 @@ operator, a product decision, or a collaborative design session. These items wer
 
 Run these through `/setup` and `/setup/hub`; the rehearsals and probes are in the app. The first line of each step is the order to run them in.
 
-1. Deploy master and set `DataAdmin:Key` (the rehearsal routes need it; Web sends it). Check `GET /health/version` on the prod host against the master SHA.
+1. Deploy main and set `DataAdmin:Key` (the rehearsal routes need it; Web sends it). Check `GET /health/version` on the prod host against the main SHA.
 2. Escrow rehearsal (also escrow `Secrets__EncryptionKey`, the directory key and `DataAdmin:Key`).
 3. Duplicate-tenant detect against the 735 mirrored rows, then choose the real household (ADR 0014). Removal needs escrow proven and a KEK configured.
 4. HMAC tenant-id re-key (`--tenant-rekey`), once, before sign-up opens (decided 2026-12-28). Then the directory restore drill on staging.
