@@ -36,6 +36,11 @@ public static partial class DependencyInjection
         // The first enabled connector (SimpleFIN, MX, Quiltt, Simulated) is also the un-keyed "primary" IFinancialDataProvider for older call sites.
         var connectors = new List<ConnectorDescriptor>();
         services.AddScoped<SimpleFinBridgeStore>();
+        services.AddHttpClient(QuickBooks.QuickBooksConnection.Purpose)
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddScoped<QuickBooks.QuickBooksConnection>();
+        services.AddScoped<Application.Features.Integrations.IQuickBooksExchange, QuickBooks.QuickBooksExchange>();
+        services.AddScoped<Application.Features.Integrations.IQuickBooksConnection>(sp => sp.GetRequiredService<QuickBooks.QuickBooksConnection>());
         services.AddMemoryCache();
         services.AddScoped<FlowLedger.Application.Features.Users.IBridgeSharing, BridgeSharing>();
         if (simpleFinEnabled)

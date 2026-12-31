@@ -167,6 +167,23 @@ public sealed class FlowLedgerDbContext : DbContext
             .HasQueryFilter(a => IsUnscoped || EF.Property<TenantId>(a, "TenantId") == TenantId.From(FilterTenantGuid));
         modelBuilder.Entity<SyncCursorRecord>()
             .HasQueryFilter(r => IsUnscoped || r.TenantId == FilterTenantGuid);
+        modelBuilder.Entity<QuickBooksLink>(b =>
+        {
+            b.ToTable("quickbooks_links");
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.TenantId).HasColumnName("tenant_id");
+            b.Property(x => x.AccountId).HasColumnName("account_id");
+            b.Property(x => x.TransactionId).HasColumnName("transaction_id");
+            b.Property(x => x.PayloadHash).HasColumnName("payload_hash");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Company).HasColumnName("company").HasMaxLength(100);
+            b.Property(x => x.RemoteAccount).HasColumnName("remote_account").HasMaxLength(100);
+            b.Property(x => x.Entity).HasColumnName("entity").HasMaxLength(40);
+            b.Property(x => x.RemoteId).HasColumnName("remote_id").HasMaxLength(100).IsConcurrencyToken();
+            b.HasIndex(x => new { x.TenantId, x.Company, x.TransactionId }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.Company, x.RemoteAccount, x.Entity, x.RemoteId }).IsUnique();
+            b.HasQueryFilter(x => IsUnscoped || x.TenantId == FilterTenantGuid);
+        });
         modelBuilder.Entity<ProviderConnectionRecord>()
             .HasQueryFilter(r => IsUnscoped || r.TenantId == FilterTenantGuid);
         modelBuilder.Entity<AccountBalanceSnapshotRecord>()

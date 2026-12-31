@@ -60,11 +60,11 @@ public sealed class SecretReencryptor
 
         if (await TableExistsAsync(conn, "provider_connections", ct))
         {
-            await using var cmd = new NpgsqlCommand("SELECT tenant_id, id, bridge_secrets FROM provider_connections WHERE bridge_secrets IS NOT NULL", conn);
+            await using var cmd = new NpgsqlCommand("SELECT tenant_id, id, bridge_secrets, provider_name FROM provider_connections WHERE bridge_secrets IS NOT NULL", conn);
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                rows.Add(("provider_connections", r.GetGuid(0), r.GetGuid(1), SimpleFin.SimpleFinBridgeStore.Purpose, r.GetString(2)));
+                rows.Add(("provider_connections", r.GetGuid(0), r.GetGuid(1), r.GetString(3).StartsWith("QuickBooks-", StringComparison.Ordinal) ? QuickBooks.QuickBooksConnection.Purpose : SimpleFin.SimpleFinBridgeStore.Purpose, r.GetString(2)));
             }
         }
 

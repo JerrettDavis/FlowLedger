@@ -222,6 +222,11 @@ services:
       - "127.0.0.1:5001:8080"
     environment:
       <<: [*app-common-env, *db-env, *redis-env, *backup-env]
+      QuickBooks__Enabled: ${QuickBooks__Enabled:-true}
+      QuickBooks__Environment: ${QuickBooks__Environment:-Sandbox}
+      QuickBooks__ClientId: ${QuickBooks__ClientId:-}
+      QuickBooks__ClientSecret: ${QuickBooks__ClientSecret:-}
+      QuickBooks__RedirectUri: ${QuickBooks__RedirectUri:-}
       # Required; the API refuses to start outside Development with a missing or dev-default key.
       Api__Key: ${API__KEY:?Set API__KEY in .env (openssl rand -hex 32)}
       Api__TenantId: ${API__TENANTID:-}

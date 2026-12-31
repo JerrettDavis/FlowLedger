@@ -10,6 +10,7 @@
         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => OpenFormAsync(null))"
                    Disabled="@(_state is null || _state.Integrations.Count >= _state.Limit)">Add integration</MudButton>
 </PageHeader>
+<QuickBooksPanel />
 <MudText Typo="Typo.body2" Class="mb-4 fl-muted">
     Connect FlowLedger to other services: call a <strong>REST</strong> API, call a <strong>SOAP</strong> service from its WSDL, or push
     signed <strong>webhook</strong> events when an import or sync finishes. Credentials are stored encrypted and never shown again.

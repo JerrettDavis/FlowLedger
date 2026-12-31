@@ -1,0 +1,33 @@
+@page "/quickbooks/callback"
+@using FlowLedger.Web.ApiClient
+@inject FlowLedgerApiClient Api
+@inject NavigationManager Navigation
+
+<PageTitle>QuickBooks Online — FlowLedger</PageTitle>
+<PageHeader Title="QuickBooks Online" />
+<MudText>Finishing QuickBooks authorization…</MudText>
+
+@code {
+    [SupplyParameterFromQuery] private string? State { get; set; }
+    [SupplyParameterFromQuery] private string? Code { get; set; }
+    [SupplyParameterFromQuery] private string? RealmId { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+        var connected = false;
+        try
+        {
+            connected = State is not null && Code is not null && RealmId is not null &&
+                await Api.CompleteBooksAsync(State, Code, RealmId);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            connected = false;
+        }
+        Navigation.NavigateTo(connected ? "/integrations" : "/integrations?quickbooks=failed", replace: true);
+    }
+}

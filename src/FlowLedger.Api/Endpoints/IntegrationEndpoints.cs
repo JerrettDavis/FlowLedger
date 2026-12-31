@@ -90,6 +90,33 @@ internal static class IntegrationEndpoints
         .WithSummary("Call one operation of a SOAP integration")
         .RequireRateLimiting("write");
 
+        var books = group.MapGroup("/quickbooks").AddEndpointFilter(QuickBooksErrorsAsync);
+        books.MapGet("/status", (IQuickBooksConnection connection, CancellationToken ct) => connection.StatusAsync(ct))
+            .WithName("QuickBooksStatus");
+        books.MapPost("/setup", async (QuickBooksSetup setup, IQuickBooksConnection connection, CancellationToken ct) =>
+        {
+            await connection.ConfigureAsync(setup, ct);
+            return Results.NoContent();
+        }).WithName("SetupQuickBooks").RequireRateLimiting("write");
+        books.MapPost("/connect", async (IQuickBooksConnection connection, CancellationToken ct) =>
+            Results.Ok(new { url = await connection.BeginAsync(ct) }))
+            .WithName("ConnectQuickBooks").RequireRateLimiting("write");
+        books.MapPost("/callback", async (QuickBooksCallback callback, IQuickBooksConnection connection, CancellationToken ct) =>
+            await connection.CompleteAsync(callback, ct) ? Results.NoContent() : Results.BadRequest())
+            .WithName("CompleteQuickBooks").RequireRateLimiting("write");
+        books.MapPost("/disconnect", async (IQuickBooksConnection connection, CancellationToken ct) =>
+        {
+            await connection.DisconnectAsync(ct);
+            return Results.NoContent();
+        }).WithName("DisconnectQuickBooks").RequireRateLimiting("write");
+
+        books.MapGet("/accounts", (IQuickBooksExchange service, CancellationToken ct) => service.AccountsAsync(ct))
+            .WithName("QuickBooksAccounts");
+        books.MapPost("/preview", (BooksSelection selection, IQuickBooksExchange service, CancellationToken ct) =>
+            service.PreviewAsync(selection, ct)).WithName("PreviewQuickBooks").RequireRateLimiting("write");
+        books.MapPost("/apply", (BooksApply request, IQuickBooksExchange service, CancellationToken ct) =>
+            service.ApplyAsync(request, ct)).WithName("ApplyQuickBooks").RequireRateLimiting("write");
+
         return app;
     }
 
@@ -113,4 +140,36 @@ internal static class IntegrationEndpoints
             ? Results.ValidationProblem(
                 new Dictionary<string, string[]> { [field] = [rejection.Message] }, detail: rejection.Message, title: title, statusCode: StatusCodes.Status422UnprocessableEntity)
             : Failed(title, rejection?.Message);
+
+    private static async ValueTask<object?> QuickBooksErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        try
+        {
+            return await next(context);
+        }
+        catch (BooksValidationException ex)
+        {
+            return Results.Problem(statusCode: 422, title: ex.Message);
+        }
+        catch (BooksConnectionException ex)
+        {
+            return Results.Problem(statusCode: 409, title: ex.Message);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+        {
+            return Results.Problem(statusCode: 429, title: "QuickBooks is rate limiting requests. Wait a minute before retrying.");
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+        {
+            return Results.Problem(statusCode: 409, title: "Reconnect QuickBooks and verify access to this company.");
+        }
+        catch (OperationCanceledException) when (!context.HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return Results.Problem(statusCode: 504, title: "QuickBooks timed out. Check the company ledger before retrying.");
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or InvalidDataException or KeyNotFoundException)
+        {
+            return Results.Problem(statusCode: 502, title: "QuickBooks could not complete the request. Check the connection and retry.");
+        }
+    }
 }
