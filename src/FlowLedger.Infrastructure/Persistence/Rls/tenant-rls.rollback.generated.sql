@@ -42,6 +42,10 @@ DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."duplicate_dismiss
 ALTER TABLE "public"."duplicate_dismissals" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE "public"."duplicate_dismissals" DISABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."external_links";
+ALTER TABLE "public"."external_links" NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE "public"."external_links" DISABLE ROW LEVEL SECURITY;
+
 DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."home_assistant_sent";
 ALTER TABLE "public"."home_assistant_sent" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE "public"."home_assistant_sent" DISABLE ROW LEVEL SECURITY;

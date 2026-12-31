@@ -90,6 +90,12 @@ in-memory (decrypt then filter per tenant) is the planned route. `blind-index-la
 | `quickbooks_links.remote_id` | plaintext | Opaque Intuit record ID used for duplicate detection and concurrency control. |
 | `quickbooks_links.entity` | plaintext | QuickBooks record type from a fixed enum. |
 | `quickbooks_links.payload_hash` | plaintext | SHA-256 digest of the outgoing request used to verify retry consistency. |
+| `external_links.plugin_id` | plaintext | Plugin descriptor id; part of the uniqueness index. |
+| `external_links.scope` | plaintext | Opaque remote account or company scope; part of the uniqueness index. |
+| `external_links.remote_kind` | plaintext | Remote record type from a fixed per-plugin set. |
+| `external_links.remote_id` | plaintext | Opaque remote record ID used for duplicate detection and reconciliation. |
+| `external_links.local_kind` | plaintext | FlowLedger row type from a fixed set. |
+| `external_links.payload_hash` | plaintext | SHA-256 digest of the outgoing request used to verify retry consistency. |
 | `provider_connections.institution` | encrypt-later | Bank name; written by raw SQL (`EfProviderConnectionStore`). |
 | `provider_connections.member_provider_id` | blind-index-later | The webhook resolver finds the tenant from this value (unscoped lookup); needs an HMAC column. |
 | `provider_connections.provider_name` | plaintext | Connector id; part of the unique index. |
