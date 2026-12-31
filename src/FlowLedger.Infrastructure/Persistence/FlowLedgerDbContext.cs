@@ -202,6 +202,19 @@ public sealed class FlowLedgerDbContext : DbContext
             b.HasIndex(x => new { x.TenantId, x.LocalKind, x.LocalId });
             b.HasQueryFilter(x => IsUnscoped || x.TenantId == FilterTenantGuid);
         });
+        modelBuilder.Entity<IntegrationHostRequest>(b =>
+        {
+            b.ToTable("integration_host_requests");
+            b.Property(x => x.Id).HasColumnName("id");
+            b.Property(x => x.TenantId).HasColumnName("tenant_id");
+            b.Property(x => x.PluginId).HasColumnName("plugin_id").HasMaxLength(40);
+            b.Property(x => x.Host).HasColumnName("host").HasMaxLength(300);
+            b.Property(x => x.RequestedAt).HasColumnName("requested_at");
+            b.HasKey(x => x.Id);
+            b.HasIndex(x => new { x.TenantId, x.PluginId, x.Host }).IsUnique();
+            b.HasIndex(x => new { x.TenantId, x.RequestedAt });
+            b.HasQueryFilter(x => IsUnscoped || x.TenantId == FilterTenantGuid);
+        });
         modelBuilder.Entity<ProviderConnectionRecord>()
             .HasQueryFilter(r => IsUnscoped || r.TenantId == FilterTenantGuid);
         modelBuilder.Entity<AccountBalanceSnapshotRecord>()

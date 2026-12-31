@@ -21,6 +21,7 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
     public DbSet<DirectoryLicenceRecord> Licences => Set<DirectoryLicenceRecord>();
     public DbSet<DirectoryBillingEventRecord> BillingEvents => Set<DirectoryBillingEventRecord>();
     public DbSet<DirectoryUsageSnapshotRecord> UsageSnapshots => Set<DirectoryUsageSnapshotRecord>();
+    public DbSet<DirectoryIntegrationHostRecord> IntegrationHosts => Set<DirectoryIntegrationHostRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -154,6 +155,20 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
             b.Property(r => r.FirstActiveUtc).HasColumnName("first_active_utc");
             b.HasIndex(r => r.Month).HasDatabaseName("ix_directory_usage_snapshots_month");
             b.HasOne<DirectoryTenantRecord>().WithMany().HasForeignKey(r => r.TenantRef).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        // Plugin host allowlist: global per (plugin, host), deliberately without a tenant column. Tenant requests live in the ledger.
+        modelBuilder.Entity<DirectoryIntegrationHostRecord>(b =>
+        {
+            b.ToTable("integration_hosts");
+            b.HasKey(r => new { r.PluginId, r.Host });
+            b.Property(r => r.PluginId).HasColumnName("plugin_id").HasMaxLength(40);
+            b.Property(r => r.Host).HasColumnName("host").HasMaxLength(300);
+            b.Property(r => r.Status).HasColumnName("status").HasMaxLength(20).HasDefaultValue(DirectoryIntegrationHostRecord.StatusPending);
+            b.Property(r => r.Reason).HasColumnName("reason").HasMaxLength(500);
+            b.Property(r => r.CreatedUtc).HasColumnName("created_utc");
+            b.Property(r => r.DecidedUtc).HasColumnName("decided_utc");
+            b.HasIndex(r => r.Status).HasDatabaseName("ix_directory_integration_hosts_status");
         });
     }
 }

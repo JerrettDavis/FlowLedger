@@ -136,3 +136,24 @@ internal sealed class DirectoryUsageSnapshotRecord
     public DateTimeOffset FirstActiveUtc { get; set; }
 }
 
+/// <summary>
+/// The host allowlist (Invoice Ninja plugin foundation): one global decision per plugin and normalised host, applying to every tenant.
+/// Carries no tenant reference; which tenants asked lives in the ledger (<c>integration_host_requests</c>). Official hosts come from the
+/// plugin descriptor and never have a row.
+/// </summary>
+internal sealed class DirectoryIntegrationHostRecord
+{
+    public string PluginId { get; set; } = string.Empty;
+
+    /// <summary>The normalised origin, <c>https://host[:port]</c>.</summary>
+    public string Host { get; set; } = string.Empty;
+
+    /// <summary>A <c>HostStatus</c> name other than Official: Pending, Approved, Rejected or Revoked.</summary>
+    public string Status { get; set; } = StatusPending;
+    public string? Reason { get; set; }
+    public DateTimeOffset CreatedUtc { get; set; }
+    public DateTimeOffset? DecidedUtc { get; set; }
+
+    public const string StatusPending = "Pending";
+}
+

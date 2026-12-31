@@ -58,6 +58,10 @@ DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."integration_deliv
 ALTER TABLE "public"."integration_deliveries" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE "public"."integration_deliveries" DISABLE ROW LEVEL SECURITY;
 
+DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."integration_host_requests";
+ALTER TABLE "public"."integration_host_requests" NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE "public"."integration_host_requests" DISABLE ROW LEVEL SECURITY;
+
 DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."integrations";
 ALTER TABLE "public"."integrations" NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE "public"."integrations" DISABLE ROW LEVEL SECURITY;

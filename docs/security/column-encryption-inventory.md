@@ -117,6 +117,8 @@ in-memory (decrypt then filter per tenant) is the planned route. `blind-index-la
 | `integration_deliveries.method` | plaintext | HTTP verb. |
 | `integration_deliveries.trigger` | plaintext | Event name. |
 | `integration_deliveries.error` | plaintext | Transport error text, no payload. |
+| `integration_host_requests.plugin_id` | plaintext | Plugin descriptor id; part of the uniqueness index. |
+| `integration_host_requests.host` | plaintext | Normalised origin (`https://host[:port]`, no path or query) the tenant asked to have approved; equality-queried against the global `directory.integration_hosts`, which holds the same value in plaintext. |
 | `home_assistant_settings.webhook` | sealed-already | `SecretBox` v2, same as integration secrets. |
 | `home_assistant_settings.kinds` | plaintext | Enum list. |
 | `home_assistant_settings.last_error` | plaintext | Transport error text. |

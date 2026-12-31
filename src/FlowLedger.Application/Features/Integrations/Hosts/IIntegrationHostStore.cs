@@ -1,0 +1,31 @@
+namespace FlowLedger.Application.Features.Integrations.Hosts;
+
+/// <summary>
+/// The hosted-mode host allowlist. A decision is global per <c>(pluginId, host)</c> and applies to every tenant; a request is the current
+/// tenant's own and only that tenant sees it. Hosts are normalised with <see cref="IntegrationHost.TryNormalize(string?, out string?, out string?)"/>
+/// before any lookup, so callers may pass the URL the user typed.
+/// </summary>
+internal interface IIntegrationHostStore
+{
+    /// <summary>The global decision for the host, <see cref="HostStatus.Official"/> for a descriptor host, or null when nobody has asked.</summary>
+    Task<HostDecision?> FindAsync(string pluginId, string host, CancellationToken ct);
+
+    /// <summary>Asks for the host on behalf of the current tenant. Idempotent per <c>(pluginId, host)</c>; enforces the per-tenant limits.</summary>
+    Task<HostDecision> RequestAsync(string pluginId, string host, CancellationToken ct);
+
+    /// <summary>The current tenant's requests for the plugin, with their global decisions.</summary>
+    Task<IReadOnlyList<HostDecision>> MineAsync(string pluginId, CancellationToken ct);
+
+    /// <summary>Operator queue: every host still awaiting a decision, across plugins.</summary>
+    Task<IReadOnlyList<HostDecision>> PendingAsync(CancellationToken ct);
+
+    /// <summary>Operator decision. Throws <see cref="InvalidOperationException"/> for an official host.</summary>
+    Task DecideAsync(string pluginId, string host, HostStatus status, string? reason, CancellationToken ct);
+}
+
+/// <summary>Abuse limits on host requests (spec: cap pending requests per tenant and per day).</summary>
+internal static class IntegrationHostLimits
+{
+    public const int MaxPendingPerTenant = 5;
+    public const int MaxRequestsPerTenantPerDay = 10;
+}

@@ -204,6 +204,10 @@ internal static class TenantDirectoryRegistration
             sp.GetRequiredService<FlowLedger.Application.Features.Users.ITenantErasure>(), sp.GetService<FlowLedger.Infrastructure.HostStores.IAuditLog>(), sp.GetRequiredService<TimeProvider>(),
             TimeSpan.FromSeconds(Math.Max(configuration.GetValue("TenantProtection:ShardCacheSeconds", 30), (int)LedgerIdentityCache.Ttl.TotalSeconds) + 2),
             sp.GetService<FlowLedger.Application.Features.Integrations.Plugins.IPluginRegistry>()));
+        // Hosted-mode plugin host allowlist: global decisions here, the tenant's own requests in the ledger.
+        services.AddScoped<FlowLedger.Application.Features.Integrations.Hosts.IIntegrationHostStore>(sp => new DirectoryIntegrationHostStore(
+            directory, sp.GetRequiredService<FlowLedger.Infrastructure.Persistence.FlowLedgerDbContext>(), sp.GetRequiredService<FlowLedger.SharedKernel.ITenantContext>(),
+            sp.GetRequiredService<FlowLedger.Application.Features.Integrations.Plugins.IPluginRegistry>(), sp.GetRequiredService<TimeProvider>()));
         FlowLedger.Infrastructure.Billing.BillingInfrastructureRegistration.AddBillingInfrastructure(services, configuration);   // ADR 0024 B2; no-op unless Billing:Mode is Enabled
         return services;
     }
