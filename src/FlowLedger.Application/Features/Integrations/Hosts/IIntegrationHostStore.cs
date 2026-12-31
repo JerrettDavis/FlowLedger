@@ -21,6 +21,9 @@ internal interface IIntegrationHostStore
 
     /// <summary>Operator decision. Throws <see cref="InvalidOperationException"/> for an official host.</summary>
     Task DecideAsync(string pluginId, string host, HostStatus status, string? reason, CancellationToken ct);
+
+    /// <summary>Stores the latest automated check of a host that has a row (no-op for official or unknown hosts). Global, like the decision.</summary>
+    Task RecordProbeAsync(string pluginId, string host, HostProbeResult probe, CancellationToken ct);
 }
 
 /// <summary>Abuse limits on host requests (spec: cap pending requests per tenant and per day).</summary>

@@ -97,7 +97,7 @@ in-memory (decrypt then filter per tenant) is the planned route. `blind-index-la
 | `external_links.local_kind` | plaintext | FlowLedger row type from a fixed set. |
 | `external_links.payload_hash` | plaintext | SHA-256 digest of the outgoing request used to verify retry consistency. |
 | `provider_connections.institution` | encrypt-later | Bank name; written by raw SQL (`EfProviderConnectionStore`). |
-| `provider_connections.member_provider_id` | blind-index-later | The webhook resolver finds the tenant from this value (unscoped lookup); needs an HMAC column. |
+| `provider_connections.member_provider_id` | blind-index-later | The webhook resolver finds the tenant from this value (unscoped lookup); needs an HMAC column. Plugin rows (`QuickBooks-`, `InvoiceNinja-`) hold a plain tag or the normalised server origin, which host revocation matches by equality across tenants (`EfPluginHostRevocation`); an HMAC column must keep that lookup. |
 | `provider_connections.provider_name` | plaintext | Connector id; part of the unique index. |
 | `provider_connections.status` | plaintext | Enum text. |
 | `provider_connections.bridge_secrets` | sealed-already | `SecretBox` v2 binds the per-login SimpleFIN and QuickBooks credentials to the tenant, purpose and connection row. |

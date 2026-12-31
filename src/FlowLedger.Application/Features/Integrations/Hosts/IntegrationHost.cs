@@ -172,4 +172,5 @@ internal enum HostStatus
     Revoked
 }
 
-internal sealed record HostDecision(string PluginId, string Host, HostStatus Status, string? Reason, DateTimeOffset? DecidedAt);
+internal sealed record HostDecision(
+    string PluginId, string Host, HostStatus Status, string? Reason, DateTimeOffset? DecidedAt, HostProbeResult? Probe = null, DateTimeOffset? ProbedAt = null);

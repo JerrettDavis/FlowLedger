@@ -40,6 +40,7 @@ public static partial class DependencyInjection
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddSingleton<Application.Features.Integrations.Plugins.IIntegrationPlugin, QuickBooks.QuickBooksPlugin>();
         services.AddSingleton<Application.Features.Integrations.Plugins.IPluginRegistry, Application.Features.Integrations.Plugins.PluginRegistry>();
+        AddPluginHosts(services, configuration);
         services.AddScoped<QuickBooks.QuickBooksConnection>();
         services.AddScoped<Application.Features.Integrations.IQuickBooksExchange, QuickBooks.QuickBooksExchange>();
         services.AddScoped<Application.Features.Integrations.IQuickBooksConnection>(sp => sp.GetRequiredService<QuickBooks.QuickBooksConnection>());
@@ -86,6 +87,56 @@ public static partial class DependencyInjection
         services.AddScoped<FlowLedger.Application.Abstractions.IProviderAccountCatalog,
             FlowLedger.Infrastructure.Persistence.Repositories.EfProviderAccountCatalog>();
         services.AddScoped<IConnectorRegistry>(sp => new FlowLedger.Infrastructure.Sync.ConnectorRegistry(sp, connectors));
+    }
+
+    /// <summary>
+    /// The plugin host allowlist around every plugin: the gate (fails closed without the directory store, which only exists when
+    /// <c>TenantProtection:Directory</c> is on), the validation probe and its client, the checked plugin transport and the revocation
+    /// writer. Each plugin that makes outbound calls adds its own clients with <see cref="AddPluginHttpClient"/>.
+    /// </summary>
+    internal static void AddPluginHosts(IServiceCollection services, IConfiguration configuration)
+    {
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Outbound.IHostAddressResolver>(services, Outbound.DnsHostAddressResolver.Instance);
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(services, TimeProvider.System);
+        services.AddSingleton(_ => Application.Features.Integrations.Hosts.IntegrationHostOptions.From(k => configuration[k]));
+        services.AddScoped(sp => new Application.Features.Integrations.Hosts.IntegrationHostGate(
+            sp.GetService<Application.Features.Integrations.Hosts.IIntegrationHostStore>(),   // null unless the directory is on: the gate fails closed
+            sp.GetRequiredService<Application.Features.Integrations.Hosts.IntegrationHostOptions>()));
+        services.AddHttpClient(Integrations.HostProbe.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(sp => Outbound.HomeAssistantWebhookSender.CreateHandler(sp.GetRequiredService<Outbound.IHostAddressResolver>()))
+            .ConfigureHttpClient(c =>
+            {
+                c.Timeout = Integrations.PluginHttpClients.Timeout;
+                c.MaxResponseContentBufferSize = Integrations.HostProbe.MaxResponseBytes;
+            });
+        services.AddSingleton<Application.Features.Integrations.Hosts.IHostProbe>(sp => new Integrations.HostProbe(
+            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<Outbound.IHostAddressResolver>()));
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Integrations.PluginHttpClientNames>(services);
+        services.AddScoped<Integrations.PluginHttp>();
+    }
+
+    /// <summary>
+    /// One pair of named clients per plugin (public, and household-local so a connection opened under the local-network exception is never pooled
+    /// for anyone else): pinned-socket connect guard through the injectable resolver, no redirects, 20 s, 256 KB buffered responses, and a final
+    /// handler that refuses any request which did not come through <see cref="Integrations.PluginHttp"/> (and so through the host gate).
+    /// </summary>
+    internal static IServiceCollection AddPluginHttpClient(IServiceCollection services, string pluginId)
+    {
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Outbound.IHostAddressResolver>(services, Outbound.DnsHostAddressResolver.Instance);
+        services.AddSingleton(new Integrations.PluginHttpClientRegistration(pluginId));
+        foreach (var local in new[] { false, true })
+        {
+            services.AddHttpClient(Integrations.PluginHttpClients.Name(pluginId, local))
+                .ConfigurePrimaryHttpMessageHandler(sp => Outbound.HomeAssistantWebhookSender.CreateHandler(sp.GetRequiredService<Outbound.IHostAddressResolver>()))
+                .AddHttpMessageHandler(() => new Integrations.GateCheckedHandler())
+                .ConfigureHttpClient(c =>
+                {
+                    c.Timeout = Integrations.PluginHttpClients.Timeout;
+                    c.MaxResponseContentBufferSize = Integrations.PluginHttpClients.MaxResponseBytes;
+                });
+        }
+
+        return services;
     }
 
     private static bool FlagOn(IConfiguration configuration, string key) => bool.TryParse(configuration[key], out var on) && on;

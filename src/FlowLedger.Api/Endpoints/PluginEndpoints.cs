@@ -66,7 +66,7 @@ internal static class PluginEndpoints
         return group;
     }
 
-    private static async ValueTask<object?> PluginErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    internal static async ValueTask<object?> PluginErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         // Resolving the tenant first fails closed (401) when the request names none, even for an unknown plugin id.
         _ = context.HttpContext.RequestServices.GetService<ITenantContext>();

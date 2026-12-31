@@ -270,6 +270,30 @@ public sealed class IntegrationHostStoreTests(IntegrationTestFixture fixture) : 
     }
 
     [DockerFact]
+    public async Task Probe_result_is_kept_on_the_global_row_and_shown_in_every_view()
+    {
+        await using var h = await NewAsync();
+        var tenant = TestTenantContext.New();
+        await h.For(tenant).RequestAsync(Plugin, Host(1), CancellationToken.None);
+        h.Clock.Now = h.Clock.Now.AddMinutes(1);
+
+        var probe = new HostProbeResult(true, true, true, false, "The server answered (HTTP 404), but not like this plugin's server.");
+        await h.Operator().RecordProbeAsync(Plugin, "HTTPS://Billing1.Example.com./x", probe, CancellationToken.None);
+
+        var pending = (await h.Operator().PendingAsync(CancellationToken.None)).Should().ContainSingle().Subject;
+        pending.Probe.Should().Be(probe);
+        pending.ProbedAt.Should().Be(h.Clock.Now);
+        (await h.For(tenant).MineAsync(Plugin, CancellationToken.None)).Single().Probe.Should().Be(probe);
+        (await h.Operator().FindAsync(Plugin, Host(1), CancellationToken.None))!.Probe.Should().Be(probe);
+
+        // No row for an official or never-requested host: recording is a no-op and creates none.
+        await h.Operator().RecordProbeAsync(Plugin, "https://invoicing.co", probe, CancellationToken.None);
+        await h.Operator().RecordProbeAsync(Plugin, Host(2), probe, CancellationToken.None);
+        await h.Operator().RecordProbeAsync(Plugin, "not a url", probe, CancellationToken.None);
+        (await h.HostRowsAsync()).Should().Be(1);
+    }
+
+    [DockerFact]
     public async Task Invalid_hosts_are_refused_with_a_field_error()
     {
         await using var h = await NewAsync();

@@ -212,10 +212,22 @@ public static partial class DependencyInjection
                 var contexts = sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ShardedContexts>();
                 return new EfWebhookTenantResolver(() => [.. contexts.Shards.Names.Select(contexts.Unscoped)]);
             });
+            // A revoked plugin host disconnects every tenant's connection to it, on every shard (operator decision; never the request's tenant context).
+            services.AddScoped<FlowLedger.Application.Features.Integrations.Hosts.IPluginHostRevocation>(sp =>
+            {
+                var contexts = sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ShardedContexts>();
+                return new FlowLedger.Infrastructure.Integrations.EfPluginHostRevocation(() => [.. contexts.Shards.Names.Select(contexts.Unscoped)], sp.GetRequiredService<TimeProvider>());
+            });
         }
         else
         {
             services.AddScoped<IWebhookTenantResolver>(sp => new EfWebhookTenantResolver(sp.GetRequiredService<DbContextOptions<FlowLedgerDbContext>>()));
+            services.AddScoped<FlowLedger.Application.Features.Integrations.Hosts.IPluginHostRevocation>(sp =>
+            {
+                var options = sp.GetRequiredService<DbContextOptions<FlowLedgerDbContext>>();
+                return new FlowLedger.Infrastructure.Integrations.EfPluginHostRevocation(
+                    () => [new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), UnscopedTenantContext.Instance)], sp.GetRequiredService<TimeProvider>());
+            });
         }
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(services, TimeProvider.System); // one injectable clock for handlers and sync (#127); tests replace it
         services.AddOptions<SyncRetryOptions>()

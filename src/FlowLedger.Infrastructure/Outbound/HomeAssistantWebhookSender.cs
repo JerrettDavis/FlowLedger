@@ -49,14 +49,17 @@ internal sealed class HomeAssistantWebhookSender(IHttpClientFactory http) : IHom
     /// multicast or, unless the tenant is the household owner, loopback/private address is refused. TLS still validates the
     /// original host name.
     /// </summary>
-    public static SocketsHttpHandler CreateHandler() => new()
+    public static SocketsHttpHandler CreateHandler() => CreateHandler(DnsHostAddressResolver.Instance);
+
+    /// <summary>The same guard with an explicit name lookup (tests use it to simulate DNS rebinding).</summary>
+    public static SocketsHttpHandler CreateHandler(IHostAddressResolver resolver) => new()
     {
         AllowAutoRedirect = false,
         ConnectTimeout = TimeSpan.FromSeconds(5),
         ConnectCallback = async (context, ct) =>
         {
             var allowLocal = context.InitialRequestMessage?.Options.TryGetValue(AllowLocalKey, out var v) == true && v;
-            var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct);
+            var addresses = await resolver.ResolveAsync(context.DnsEndPoint.Host, ct);
             var chosen = addresses.FirstOrDefault(a =>
                     HomeAssistantWebhookUrl.Classify(a) is var k
                     && (k == HomeAssistantWebhookUrl.NetworkKind.Public || (k == HomeAssistantWebhookUrl.NetworkKind.Local && allowLocal)))

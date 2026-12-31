@@ -154,6 +154,10 @@ internal sealed class DirectoryIntegrationHostRecord
     public DateTimeOffset CreatedUtc { get; set; }
     public DateTimeOffset? DecidedUtc { get; set; }
 
+    /// <summary>The latest automated check as JSON (pass/fail flags and a fixed short detail; never a response body, header or token).</summary>
+    public string? LastProbe { get; set; }
+    public DateTimeOffset? ProbedUtc { get; set; }
+
     public const string StatusPending = "Pending";
 }
 

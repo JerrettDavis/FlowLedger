@@ -1,0 +1,133 @@
+using FlowLedger.Api.Auth;
+using FlowLedger.Application.Features.Integrations.Hosts;
+using FlowLedger.Application.Features.Integrations.Plugins;
+using Microsoft.AspNetCore.Mvc;
+
+namespace FlowLedger.Api.Endpoints;
+
+/// <summary>
+/// The hosted-mode plugin host allowlist. A tenant submits a server for validation and sees only its own submissions; the operator (household
+/// tenant, Owner role) sees the queue with the automated check results and approves, rejects or revokes. Rejecting or revoking puts every tenant's
+/// connection to that host into "needs attention" (data kept). The allowlist store exists only when <c>TenantProtection:Directory</c> is on; without it
+/// every route answers 404 "unavailable" (and the gate allows official hosts only).
+/// </summary>
+internal static class PluginHostEndpoints
+{
+    /// <summary>Submitting again within this window returns the stored result instead of probing the server again.</summary>
+    internal static readonly TimeSpan ProbeInterval = TimeSpan.FromMinutes(10);
+
+    internal sealed record HostRequestBody(string? Url);
+
+    internal sealed record HostDecisionBody(string? PluginId, string? Host, string? Status, string? Reason);
+
+    internal static IEndpointRouteBuilder MapPluginHostEndpoints(this IEndpointRouteBuilder group)
+    {
+        var requests = group.MapGroup("/plugins/{pluginId}/hosts").AddEndpointFilter(PluginEndpoints.PluginErrorsAsync);
+
+        requests.MapPost("", async (string pluginId, HostRequestBody body, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store,
+            IHostProbe probe, IntegrationHostOptions options, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (store is null)
+            {
+                return Unavailable();
+            }
+
+            if (registry.Find(pluginId) is not { RequiresHostAllowlist: true } plugin)
+            {
+                return Results.NotFound();
+            }
+
+            var decision = await store.RequestAsync(plugin.Id, body.Url ?? "", ct);
+            if (decision.Status == HostStatus.Pending && (decision.ProbedAt is not { } probed || clock.GetUtcNow() - probed > ProbeInterval))
+            {
+                var result = await probe.ProbeAsync(plugin.Id, decision.Host, ct);
+                await store.RecordProbeAsync(plugin.Id, decision.Host, result, ct);
+                if (options.AutoApprove && result.AllPassed)
+                {
+                    await store.DecideAsync(plugin.Id, decision.Host, HostStatus.Approved, "Approved automatically: every automated check passed.", ct);
+                }
+
+                decision = await store.FindAsync(plugin.Id, decision.Host, ct) ?? decision with { Probe = result };
+            }
+
+            return Results.Ok(Dto(decision));
+        }).WithName("RequestPluginHost").WithSummary("Submit a server for validation (runs the automated checks; approval is the operator's)")
+            .RequireRateLimiting("write");
+
+        requests.MapGet("", async (string pluginId, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store, CancellationToken ct) =>
+            store is null ? Unavailable()
+            : registry.Find(pluginId) is not { RequiresHostAllowlist: true } plugin ? Results.NotFound()
+            : Results.Ok((await store.MineAsync(plugin.Id, ct)).Select(Dto)))
+            .WithName("MyPluginHosts").WithSummary("This tenant's own server submissions and their decisions");
+
+        var operatorGroup = group.MapGroup("/hosts").RequireAuthorization(HouseholdPolicy.Name).AddEndpointFilter(PluginEndpoints.PluginErrorsAsync);
+
+        operatorGroup.MapGet("/pending", async ([FromServices] IIntegrationHostStore? store, CancellationToken ct) =>
+            store is null ? Unavailable() : Results.Ok((await store.PendingAsync(ct)).Select(Dto)))
+            .WithName("PendingPluginHosts").WithSummary("Operator queue: servers awaiting a decision, with the automated check results");
+
+        operatorGroup.MapPost("/decide", async (HostDecisionBody body, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store,
+            IPluginHostRevocation revocation, CancellationToken ct) =>
+        {
+            if (store is null)
+            {
+                return Unavailable();
+            }
+
+            if (registry.Find(body.PluginId ?? "") is not { RequiresHostAllowlist: true } plugin)
+            {
+                return Invalid("pluginId", "Unknown plugin, or one that does not use the host allowlist.");
+            }
+
+            if (!Enum.TryParse<HostStatus>(body.Status, ignoreCase: true, out var status) || !Enum.IsDefined(status)
+                || status is not (HostStatus.Approved or HostStatus.Rejected or HostStatus.Revoked))
+            {
+                return Invalid("status", "Choose Approved, Rejected or Revoked.");
+            }
+
+            if (!IntegrationHost.TryNormalize(body.Host, allowNonDefaultPorts: true, out var host, out var error))
+            {
+                return Invalid("host", error!);
+            }
+
+            if ((await store.FindAsync(plugin.Id, host!, ct))?.Status == HostStatus.Official)
+            {
+                return Invalid("host", "An official host is part of the plugin and cannot be approved, rejected or revoked.");
+            }
+
+            await store.DecideAsync(plugin.Id, host!, status, body.Reason, ct);
+
+            // Anything but an approval disconnects the tenants already using the host (data kept) and raises their connection alert.
+            var marked = status == HostStatus.Approved ? 0 : await revocation.MarkRevokedAsync(plugin, host!, ct);
+            return Results.Ok(new { pluginId = plugin.Id, host, status = status.ToString(), connectionsMarked = marked });
+        }).WithName("DecidePluginHost").WithSummary("Operator: approve, reject or revoke a server (reject/revoke disconnects its connections, data kept)")
+            .RequireRateLimiting("write");
+
+        return group;
+    }
+
+    private static IResult Unavailable() =>
+        Results.Problem(title: "unavailable", detail: IntegrationHostGate.UnavailableReason, statusCode: StatusCodes.Status404NotFound);
+
+    private static IResult Invalid(string field, string message) =>
+        Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [message] }, detail: message, statusCode: StatusCodes.Status422UnprocessableEntity);
+
+    private static object Dto(HostDecision d) => new
+    {
+        pluginId = d.PluginId,
+        host = d.Host,
+        status = d.Status.ToString(),
+        reason = d.Reason,
+        decidedAt = d.DecidedAt,
+        probe = d.Probe is null ? null : new
+        {
+            reachable = d.Probe.Reachable,
+            tlsValid = d.Probe.TlsValid,
+            publicAddressesOnly = d.Probe.PublicAddressesOnly,
+            fingerprint = d.Probe.Fingerprint,
+            allPassed = d.Probe.AllPassed,
+            detail = d.Probe.Detail,
+        },
+        probedAt = d.ProbedAt,
+    };
+}

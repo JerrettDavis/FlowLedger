@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FlowLedger.Application.Features.Integrations.Hosts;
 using FlowLedger.Application.Features.Integrations.Plugins;
 using FlowLedger.Infrastructure.Persistence;
@@ -148,6 +149,21 @@ internal sealed class DirectoryIntegrationHostStore(
             """, ct);
     }
 
+    public async Task RecordProbeAsync(string pluginId, string host, HostProbeResult probe, CancellationToken ct)
+    {
+        if (plugins.Find(pluginId) is not { } plugin || !IntegrationHost.TryNormalize(host, allowNonDefaultPorts: true, out var normalized, out _)
+            || IsOfficial(plugin, normalized!))
+        {
+            return;
+        }
+
+        var json = JsonSerializer.Serialize(probe with { Detail = probe.Detail is { Length: > 300 } d ? d[..300] : probe.Detail });
+        var now = clock.GetUtcNow();
+        await using var db = directory.Create();
+        await db.IntegrationHosts.Where(r => r.PluginId == plugin.Id && r.Host == normalized)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.LastProbe, json).SetProperty(r => r.ProbedUtc, now), ct);
+    }
+
     /// <summary>
     /// Both limits count the current tenant's request rows only (the ledger filter scopes them): those whose global decision is still Pending,
     /// and those made in the last 24 hours.
@@ -200,5 +216,23 @@ internal sealed class DirectoryIntegrationHostStore(
     private static HostDecision Official(PluginDescriptor plugin, string host) => new(plugin.Id, host, HostStatus.Official, null, null);
 
     private static HostDecision ToDecision(DirectoryIntegrationHostRecord row) =>
-        new(row.PluginId, row.Host, Enum.TryParse<HostStatus>(row.Status, out var s) && s != HostStatus.Official ? s : HostStatus.Pending, row.Reason, row.DecidedUtc);
+        new(row.PluginId, row.Host, Enum.TryParse<HostStatus>(row.Status, out var s) && s != HostStatus.Official ? s : HostStatus.Pending, row.Reason, row.DecidedUtc,
+            ReadProbe(row.LastProbe), row.ProbedUtc);
+
+    private static HostProbeResult? ReadProbe(string? json)
+    {
+        if (json is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<HostProbeResult>(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 }

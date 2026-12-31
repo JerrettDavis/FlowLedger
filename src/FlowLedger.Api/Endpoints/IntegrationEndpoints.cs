@@ -91,6 +91,7 @@ internal static class IntegrationEndpoints
         .RequireRateLimiting("write");
 
         group.MapPluginEndpoints();
+        group.MapPluginHostEndpoints();
 
         var books = group.MapGroup("/quickbooks").AddEndpointFilter(QuickBooksErrorsAsync);
         books.MapGet("/status", (IQuickBooksConnection connection, CancellationToken ct) => connection.StatusAsync(ct))
