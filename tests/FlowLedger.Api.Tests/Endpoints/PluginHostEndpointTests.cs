@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using FlowLedger.Application.Features.Integrations.Hosts;
 using FlowLedger.Application.Features.Integrations.Plugins;
+using FlowLedger.Infrastructure;
 using FlowLedger.Infrastructure.Integrations;
 using FlowLedger.Infrastructure.Outbound;
 using FluentAssertions;
@@ -11,6 +12,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
@@ -133,7 +135,18 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
     {
         // With the directory on, the no-op lock would silently undo the coordination between a decision and a connection save.
         factory.Services.GetRequiredService<IPluginHostLock>().Should().BeOfType<PostgresPluginHostLock>();
-        noDirectory.Services.GetRequiredService<IPluginHostLock>().Should().BeOfType<NoPluginHostLock>("without the directory nothing can be revoked");
+
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:flowledger"] = factory.ConnectionString,
+            ["TenantProtection:Directory"] = "false",
+        }).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddInfrastructure(config);
+        using var provider = services.BuildServiceProvider();
+        provider.GetService<IIntegrationHostStore>().Should().BeNull();
+        provider.GetRequiredService<IPluginHostLock>().Should().BeOfType<NoPluginHostLock>("without the directory nothing can be revoked");
     }
 
     private HttpClient Operator() => factory.CreateAuthenticatedClient(FlowLedgerApiFactory.DemoTenantId);
