@@ -78,8 +78,9 @@ internal sealed class InvoiceNinjaRig : IDisposable
     public InvoiceNinjaClient Client => Scope.ServiceProvider.GetRequiredService<InvoiceNinjaClient>();
 
     /// <summary>A connection for one tenant/login on its own context, built exactly as DI builds it otherwise.</summary>
-    public InvoiceNinjaConnection Connection(FlowLedgerDbContext db, ITenantContext tenant, bool householdOwner = false) =>
-        ActivatorUtilities.CreateInstance<InvoiceNinjaConnection>(Scope.ServiceProvider, db, tenant, new Actor(householdOwner));
+    /// <param name="login">The verified acting login (<see cref="IPluginActor.LoginId"/>); null falls back to the tenant context's user.</param>
+    public InvoiceNinjaConnection Connection(FlowLedgerDbContext db, ITenantContext tenant, bool householdOwner = false, Guid? login = null) =>
+        ActivatorUtilities.CreateInstance<InvoiceNinjaConnection>(Scope.ServiceProvider, db, tenant, new Actor(householdOwner, login));
 
     public static string Fixture(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "InvoiceNinja", name));
 
@@ -96,9 +97,11 @@ internal sealed class InvoiceNinjaRig : IDisposable
         _provider.Dispose();
     }
 
-    private sealed class Actor(bool owner) : IPluginActor
+    private sealed class Actor(bool owner, Guid? login) : IPluginActor
     {
         public ValueTask<bool> IsHouseholdOwnerAsync(CancellationToken ct) => ValueTask.FromResult(owner);
+
+        public Guid? LoginId => login;
     }
 
     internal sealed class StubServer : HttpMessageHandler

@@ -6,4 +6,6 @@ namespace FlowLedger.Infrastructure.Integrations;
 internal sealed class NoHouseholdOwnerPluginActor : IPluginActor
 {
     public ValueTask<bool> IsHouseholdOwnerAsync(CancellationToken ct) => ValueTask.FromResult(false);
+
+    public Guid? LoginId => null;
 }

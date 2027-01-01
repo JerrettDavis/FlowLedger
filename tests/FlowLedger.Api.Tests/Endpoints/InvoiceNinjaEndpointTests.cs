@@ -87,6 +87,37 @@ public sealed class InvoiceNinjaEndpointTests(InvoiceNinjaApiFactory factory)
     }
 
     [Fact]
+    public async Task Two_logins_in_one_tenant_each_have_their_own_connection()
+    {
+        var tenant = Guid.NewGuid();
+        using var first = factory.CreateAuthenticatedClient(tenant);
+        first.DefaultRequestHeaders.Add("X-Login-Id", Guid.NewGuid().ToString());
+        using var second = factory.CreateAuthenticatedClient(tenant);
+        second.DefaultRequestHeaders.Add("X-Login-Id", Guid.NewGuid().ToString());
+        (await first.PostAsJsonAsync(Ninja + "/setup", Official())).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var sentByFirst = factory.Sent.Count;
+
+        var secondStatus = await second.GetFromJsonAsync<JsonElement>(Ninja + "/status");
+        secondStatus.GetProperty("state").GetString().Should().Be("NotConnected", "the second login has not connected anything");
+        secondStatus.GetProperty("company").ValueKind.Should().Be(JsonValueKind.Null);
+        var secondTest = await (await second.PostAsync(Ninja + "/test", null)).Content.ReadFromJsonAsync<JsonElement>();
+        secondTest.GetProperty("ok").GetBoolean().Should().BeFalse();
+        (await second.PostAsync(Ninja + "/disconnect", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        factory.Sent.Count.Should().Be(sentByFirst, "nothing the second login did may reach Invoice Ninja with the first login's token");
+
+        var firstStatus = await first.GetFromJsonAsync<JsonElement>(Ninja + "/status");
+        firstStatus.GetProperty("state").GetString().Should().Be("Connected", "the second login's disconnect must not touch the first login's row");
+        (await (await first.PostAsync(Ninja + "/test", null)).Content.ReadFromJsonAsync<JsonElement>()).GetProperty("ok").GetBoolean().Should().BeTrue();
+
+        // The second login connects its own row; disconnecting it leaves the first login connected.
+        (await second.PostAsJsonAsync(Ninja + "/setup", Official())).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await second.PostAsync(Ninja + "/disconnect", null)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await second.GetFromJsonAsync<JsonElement>(Ninja + "/status")).GetProperty("state").GetString().Should().Be("NotConnected");
+        (await first.GetFromJsonAsync<JsonElement>(Ninja + "/status")).GetProperty("state").GetString().Should().Be("Connected");
+        (await first.PostAsync(Ninja + "/disconnect", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
     public async Task Responses_never_contain_the_token()
     {
         using var client = factory.CreateAuthenticatedClient(Guid.NewGuid());

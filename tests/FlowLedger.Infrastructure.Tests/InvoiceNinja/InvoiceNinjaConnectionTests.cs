@@ -376,6 +376,30 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
     }
 
     [DockerFact]
+    public async Task Two_acting_logins_on_one_tenant_context_have_separate_rows()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        // The API's tenant context carries the tenant id as its user; only the verified acting login tells the two people apart.
+        var tenantId = Guid.NewGuid();
+        var tenant = new TestTenantContext(tenantId, tenantId);
+        Guid first = Guid.NewGuid(), second = Guid.NewGuid();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant, login: first).ConfigureAsync(Setup(), default);
+
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant, login: second).StatusAsync(default)).State.Should().Be("NotConnected");
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant, login: second).TestAsync(default)).Ok.Should().BeFalse();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant, login: second).DisconnectAsync(default);
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default)).State.Should().Be("NotConnected",
+            "a request that names no login falls back to the shared per-tenant row, which is not the first login's");
+        rig.Server.Requests.Should().ContainSingle();
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant, login: first).StatusAsync(default)).State.Should().Be("Connected");
+
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant, login: second).ConfigureAsync(Setup(), default);
+        var rows = await fixture.CreateDbContext(tenant).ProviderConnections.Select(r => r.ProviderName).ToListAsync();
+        rows.Should().BeEquivalentTo([$"InvoiceNinja-{first:N}", $"InvoiceNinja-{second:N}"]);
+    }
+
+    [DockerFact]
     public async Task Household_owner_may_use_a_local_server_self_hosted_only()
     {
         await fixture.ResetAsync();

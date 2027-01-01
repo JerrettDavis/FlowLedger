@@ -18,7 +18,7 @@ namespace FlowLedger.Infrastructure.InvoiceNinja;
 
 /// <summary>
 /// One login's Invoice Ninja connection (scoped, keyed by <see cref="InvoiceNinjaPlugin.Id"/>). Stored like <c>QuickBooksConnection</c>: one
-/// <c>provider_connections</c> row per login (<c>InvoiceNinja-{userId:N}</c>, tenant-filtered), the state <c>{Owner, BaseUrl, Token, Company}</c>
+/// <c>provider_connections</c> row per acting login (<c>InvoiceNinja-{login:N}</c>, tenant-filtered; see <see cref="Login"/>), the state <c>{Owner, BaseUrl, Token, Company}</c>
 /// sealed in <c>bridge_secrets</c> bound to tenant, purpose and row, and the normalised origin in plaintext <c>member_provider_id</c> so a host
 /// revocation (<see cref="EfPluginHostRevocation"/>) can find it. The token is write-only: it is validated, sealed and sent as a header to the
 /// approved origin, and never logged, echoed, put in an exception or returned in a status.
@@ -43,8 +43,16 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
     private static readonly PluginDescriptor Plugin = InvoiceNinjaPlugin.Definition;
     private readonly SecretKeyRing _ring = DependencyInjection.SecretsKeyRing(config, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey");
 
-    private string Provider => $"{Plugin.ProviderPrefix}{tenant.UserId:N}";
-    private bool HasActor => tenant.UserId != Guid.Empty && tenant.TenantId != Guid.Empty;
+    /// <summary>
+    /// The login this connection belongs to: the verified acting login (<see cref="IPluginActor.LoginId"/>, the API's <c>X-Login-Id</c>) when the
+    /// request names one, otherwise the tenant context's user. In the API that fallback is the tenant id (<c>HeaderTenantContext</c>), so a request
+    /// that names no login shares one per-tenant row; with tenant roles on such a request is refused before it gets here. It keys both the row
+    /// and the sealed state's owner check, so two logins of one tenant never see, test, replace or disconnect each other's token.
+    /// </summary>
+    private Guid Login => actor.LoginId ?? tenant.UserId;
+
+    private string Provider => $"{Plugin.ProviderPrefix}{Login:N}";
+    private bool HasActor => Login != Guid.Empty && tenant.TenantId != Guid.Empty;
 
     /// <summary><c>InvoiceNinja:CallsPaused</c>, read live (the same value the connector call guard on the plugin clients reads).</summary>
     public bool CallsPaused => options.CurrentValue.CallsPaused;
@@ -115,7 +123,7 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         {
             if (check is { Status: HostStatus.Pending, Normalized: { } waiting })
             {
-                await SaveAsync(new State(tenant.UserId, waiting, token, null), Pending, ct);
+                await SaveAsync(new State(Login, waiting, token, null), Pending, ct);
                 return;
             }
 
@@ -132,7 +140,7 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
             throw new PluginValidationException("baseUrl", ex.Message);
         }
 
-        if (await SaveConnectedAsync(new State(tenant.UserId, check.Normalized, token, ping.Company), owner, ct) is { } lost)
+        if (await SaveConnectedAsync(new State(Login, check.Normalized, token, ping.Company), owner, ct) is { } lost)
         {
             throw new PluginValidationException("baseUrl", lost);
         }
@@ -242,7 +250,7 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         {
             var json = SecretBox.Open(stored, _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
             var state = json is null ? null : JsonSerializer.Deserialize<State>(json);
-            return (row, state is not null && state.Owner == tenant.UserId && !string.IsNullOrEmpty(state.Token) ? state : null);
+            return (row, state is not null && state.Owner == Login && !string.IsNullOrEmpty(state.Token) ? state : null);
         }
         catch (JsonException)
         {

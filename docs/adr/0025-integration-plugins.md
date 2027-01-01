@@ -13,7 +13,7 @@ FlowLedger talks to bank data providers through `IFinancialDataProvider` (ADR 00
 The descriptor is data only (id, display name, auth kind, capability flags, provider prefix, secret purpose, official hosts, whether the host allowlist applies). The connection is registered scoped and keyed by the descriptor id because it holds tenant-scoped services.
 
 ### Storage reuses `provider_connections`
-A plugin connection is one `provider_connections` row per login named by the descriptor prefix (`InvoiceNinja-{userId}`), with its state sealed in `bridge_secrets` under the descriptor's secret purpose, so key rotation and re-encryption treat it like the other connectors. The normalised host is kept in plaintext so a host revocation can find affected rows. Disconnect drops the secret and keeps the row.
+A plugin connection is one `provider_connections` row per acting login named by the descriptor prefix (`InvoiceNinja-{loginId}`, the verified `X-Login-Id`, which also owns the sealed state; a request that names no login falls back to one shared row per tenant), with its state sealed in `bridge_secrets` under the descriptor's secret purpose, so key rotation and re-encryption treat it like the other connectors. The normalised host is kept in plaintext so a host revocation can find affected rows. Disconnect drops the secret and keeps the row.
 
 ### `external_links` is many-to-many
 A new `external_links` table relates a remote record (plugin, scope, remote kind, remote id) to a local record (kind, id), tenant-scoped, with an optional payload hash. The remote side is not unique on its own: one payment can link several invoices and one deposit several payments.

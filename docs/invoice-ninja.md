@@ -19,6 +19,7 @@ In Invoice Ninja open Settings, Account Management, Integrations, API tokens, an
 - The server address must be `https://`. Plain http, IP addresses, local or internal names, user names and fragments are refused. In `Allowlist` mode a non-default port (anything but 443) is refused; `Open` mode allows it.
 - Only the server root is supported. A base URL with a sub-path such as `https://host/ninja` is NOT supported: the path is dropped and the server root is used.
 - The hosted service is `https://invoicing.co`. It is the plugin's official host and is pre-approved: use the "Use invoicing.co" button, paste the token and connect.
+- Each signed-in household member has their own connection: the API keys it by the acting login (the Web app's signed `X-Login-Id`), so another member of the same tenant sees "not connected" and cannot test, replace or disconnect your token. A request that names no login (an API client without the Web app) uses one shared connection for the tenant.
 - The token is write-only. FlowLedger validates it (no spaces or control characters, at most 512 characters), checks it against the server, stores it encrypted, and never shows it again.
 
 ## Your own server: validation requests
