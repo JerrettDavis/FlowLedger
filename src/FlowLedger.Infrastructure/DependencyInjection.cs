@@ -236,7 +236,8 @@ public static partial class DependencyInjection
                 "Sync:Retry delays must be positive, MaxDelay at least BaseDelay, and the failure caps positive.")
             .ValidateOnStart();
         services.AddSingleton(sp => new SyncRetryPolicy(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IOptions<SyncRetryOptions>>().Value));
-        services.AddScoped<SyncAttemptGate>();
+        services.AddScoped(sp => new SyncAttemptGate(sp.GetRequiredService<IProviderConnectionStore>(), sp.GetRequiredService<SyncRetryPolicy>(),
+            sp.GetService<FlowLedger.Application.Features.Integrations.Plugins.IPluginRegistry>() ?? FlowLedger.Infrastructure.Integrations.PluginSecretPurpose.Default));
         services.AddScoped<IConnectorStatusReader, FlowLedger.Infrastructure.Sync.ConnectorStatusReader>();
         services.AddScoped<FlowLedger.Application.Abstractions.ISavedReportStore, FlowLedger.Infrastructure.Reports.EfSavedReportStore>();
         services.AddScoped<FlowLedger.Application.Abstractions.IBillSheetStore, FlowLedger.Infrastructure.Reports.EfBillSheetStore>();
