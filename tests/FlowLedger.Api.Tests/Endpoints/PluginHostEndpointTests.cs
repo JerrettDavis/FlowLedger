@@ -7,6 +7,7 @@ using FlowLedger.Infrastructure.Integrations;
 using FlowLedger.Infrastructure.Outbound;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,11 +20,16 @@ public sealed class PluginHostApiFactory : FlowLedgerApiFactory
 {
     public const string PluginId = "fakehost";
     public const string Official = "https://official.fakehost.example";
-    private const string DirectoryDatabase = "flowledger_plugin_hosts_directory";
+    internal const string DirectoryDatabase = "flowledger_plugin_hosts_directory";
 
     public FakeProbe Probe { get; } = new();
 
     public FakeResolver Resolver { get; } = new();
+
+    /// <summary>What the fake plugin's connection reports; tests that change these restore them.</summary>
+    public bool PluginEnabled { get; set; } = true;
+
+    public bool PluginCallsPaused { get; set; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -35,6 +41,7 @@ public sealed class PluginHostApiFactory : FlowLedgerApiFactory
         builder.ConfigureServices(services =>
         {
             services.AddSingleton<IIntegrationPlugin, FakeHostPlugin>();
+            services.AddKeyedScoped<IPluginConnection>(PluginId, (_, _) => new FakeHostConnection(this));
             services.AddSingleton<IHostProbe>(Probe);
             services.AddSingleton<IHostAddressResolver>(Resolver);
             FlowLedger.Infrastructure.DependencyInjection.AddPluginHttpClient(services, PluginId);
@@ -57,6 +64,20 @@ public sealed class PluginHostApiFactory : FlowLedgerApiFactory
     {
         public PluginDescriptor Descriptor { get; } = new(
             PluginId, "Fake Hosted Books", PluginAuthKind.ApiToken, PluginCapabilities.None, "FakeHost-", "fake-host", [Official], true);
+    }
+
+    /// <summary>The fake plugin's connection: only its enabled and paused state matter to the host routes.</summary>
+    private sealed class FakeHostConnection(PluginHostApiFactory factory) : IPluginConnection
+    {
+        public bool CallsPaused => factory.PluginCallsPaused;
+
+        public Task<PluginStatus> StatusAsync(CancellationToken ct) => Task.FromResult(factory.PluginEnabled
+            ? new PluginStatus(PluginId, true, false, null, null, "NotConnected", null)
+            : new PluginStatus(PluginId, false, false, null, null, "Disabled", "Turned off."));
+
+        public Task ConfigureAsync(PluginSetup setup, CancellationToken ct) => throw new NotSupportedException();
+        public Task<PluginTestResult> TestAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task DisconnectAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     public sealed class FakeProbe : IHostProbe
@@ -342,6 +363,113 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
         using var tenant = factory.CreateAuthenticatedClient(Guid.NewGuid());
         (await tenant.PostAsJsonAsync("/api/integrations/plugins/nope/hosts", new { url = NewHost() })).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await tenant.GetAsync("/api/integrations/plugins/nope/hosts")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    private const string NinjaRequests = "/api/integrations/plugins/invoice-ninja/hosts";
+
+    private WebApplicationFactory<Program> Ninja(bool enabled, bool paused = false) => factory.WithWebHostBuilder(b => b
+        .UseSetting("InvoiceNinja:Enabled", enabled ? "true" : "false")
+        .UseSetting("InvoiceNinja:CallsPaused", paused ? "true" : "false")
+        .UseSetting("Secrets:EncryptionKey", Convert.ToBase64String(new byte[32].Select((_, i) => (byte)(i + 7)).ToArray())));
+
+    private static HttpClient Tenant(WebApplicationFactory<Program> app, Guid tenant)
+    {
+        var client = app.CreateClient();
+        client.DefaultRequestHeaders.Add("Authorization", $"Bearer {FlowLedgerApiFactory.DevApiKey}");
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", tenant.ToString());
+        return client;
+    }
+
+    [Fact]
+    public async Task Disabled_plugin_host_routes_are_404_and_nothing_is_probed_or_written()
+    {
+        // The Invoice Ninja descriptor is registered whether or not InvoiceNinja:Enabled is on; with it off, nothing may happen.
+        using var app = Ninja(enabled: false);
+        var (tenantId, host) = (Guid.NewGuid(), NewHost());
+        using var tenant = Tenant(app, tenantId);
+        var before = factory.Probe.Calls;
+
+        (await tenant.PostAsJsonAsync(NinjaRequests, new { url = host })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await tenant.GetAsync(NinjaRequests)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+        factory.Probe.Calls.Should().Be(before, "no outbound probe runs for a plugin that is turned off");
+        (await HostRowsAsync(host)).Should().Be(0);
+        (await RequestRowsAsync(tenantId)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Disabled_connection_of_an_allowlist_plugin_is_404()
+    {
+        factory.PluginEnabled = false;
+        try
+        {
+            var (tenantId, host) = (Guid.NewGuid(), NewHost());
+            using var tenant = factory.CreateAuthenticatedClient(tenantId);
+            var before = factory.Probe.Calls;
+
+            (await tenant.PostAsJsonAsync(Requests, new { url = host })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+            (await tenant.GetAsync(Requests)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+            factory.Probe.Calls.Should().Be(before);
+            (await HostRowsAsync(host)).Should().Be(0);
+            (await RequestRowsAsync(tenantId)).Should().Be(0);
+        }
+        finally
+        {
+            factory.PluginEnabled = true;
+        }
+    }
+
+    [Fact]
+    public async Task Enabled_plugin_host_request_is_probed_and_listed()
+    {
+        using var app = Ninja(enabled: true);
+        var (tenantId, host) = (Guid.NewGuid(), NewHost());
+        using var tenant = Tenant(app, tenantId);
+        var before = factory.Probe.Calls;
+
+        using var response = await tenant.PostAsJsonAsync(NinjaRequests, new { url = host });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString().Should().Be("Pending");
+        factory.Probe.Calls.Should().Be(before + 1);
+        (await tenant.GetFromJsonAsync<JsonElement>(NinjaRequests)).EnumerateArray().Select(d => d.GetProperty("host").GetString()).Should().Equal(host);
+    }
+
+    [Fact]
+    public async Task Paused_plugin_refuses_a_host_request_without_probing()
+    {
+        using var app = Ninja(enabled: true, paused: true);
+        var (tenantId, host) = (Guid.NewGuid(), NewHost());
+        using var tenant = Tenant(app, tenantId);
+        var before = factory.Probe.Calls;
+
+        using var response = await tenant.PostAsJsonAsync(NinjaRequests, new { url = host });
+
+        response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable);
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString().Should().Be("paused");
+        factory.Probe.Calls.Should().Be(before, "InvoiceNinja:CallsPaused stops the validation probe too");
+        (await HostRowsAsync(host)).Should().Be(0);
+        (await RequestRowsAsync(tenantId)).Should().Be(0);
+        (await tenant.GetAsync(NinjaRequests)).StatusCode.Should().Be(HttpStatusCode.OK, "listing is a read and sends nothing");
+    }
+
+    private async Task<long> HostRowsAsync(string host)
+    {
+        var directory = new NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = PluginHostApiFactory.DirectoryDatabase }.ConnectionString;
+        await using var conn = new NpgsqlConnection(directory);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand("SELECT count(*) FROM directory.integration_hosts WHERE host = @host", conn);
+        cmd.Parameters.AddWithValue("host", host);
+        return (long)(await cmd.ExecuteScalarAsync())!;
+    }
+
+    private async Task<long> RequestRowsAsync(Guid tenant)
+    {
+        await using var conn = new NpgsqlConnection(factory.ConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand("SELECT count(*) FROM integration_host_requests WHERE tenant_id = @tenant", conn);
+        cmd.Parameters.AddWithValue("tenant", tenant);
+        return (long)(await cmd.ExecuteScalarAsync())!;
     }
 
     private sealed record ConnectionRow(string Status, string? IssueKind, bool RequiresUserAction, string? Secrets);

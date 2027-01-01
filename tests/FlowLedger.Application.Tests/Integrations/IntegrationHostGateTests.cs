@@ -112,6 +112,51 @@ public sealed class IntegrationHostGateTests
         selfHosted.Normalized.Should().Be("https://billing.example.com");
     }
 
+    [Theory]
+    [InlineData(nameof(HostStatus.Rejected))]
+    [InlineData(nameof(HostStatus.Revoked))]
+    public async Task Open_mode_still_denies_an_operator_refusal(string name)
+    {
+        var status = Enum.Parse<HostStatus>(name);
+        var store = new FakeStore(Decision("https://billing.example.com", status, "phishing"));
+        var result = await new IntegrationHostGate(store, SelfHosted(open: true)).CheckAsync(Ninja, "https://billing.example.com", false, CancellationToken.None);
+
+        result.Allowed.Should().BeFalse("Open mode never undoes an operator's rejection or revocation");
+        result.Status.Should().Be(status);
+        result.Reason.Should().Contain("phishing");
+    }
+
+    [Fact]
+    public async Task Open_mode_allows_an_unlisted_host_after_the_lookup()
+    {
+        var store = new FakeStore();
+        var result = await new IntegrationHostGate(store, SelfHosted(open: true)).CheckAsync(Ninja, "https://billing.example.com", false, CancellationToken.None);
+
+        result.Allowed.Should().BeTrue();
+        result.Status.Should().BeNull();
+        store.Finds.Should().Be(1, "the store is consulted so a refusal wins over Open mode");
+    }
+
+    [Fact]
+    public async Task Open_mode_allows_a_pending_host_without_claiming_approval()
+    {
+        var store = new FakeStore(Decision("https://billing.example.com", HostStatus.Pending));
+        var result = await new IntegrationHostGate(store, SelfHosted(open: true)).CheckAsync(Ninja, "https://billing.example.com", false, CancellationToken.None);
+
+        result.Allowed.Should().BeTrue();
+        result.Status.Should().BeNull("a pending host is not approved, Open mode merely lets it through");
+    }
+
+    [Fact]
+    public async Task Open_mode_under_saas_still_denies_a_revoked_host()
+    {
+        var store = new FakeStore(Decision("https://billing.example.com", HostStatus.Revoked));
+        var result = await new IntegrationHostGate(store, Saas(open: true)).CheckAsync(Ninja, "https://billing.example.com", false, CancellationToken.None);
+
+        result.Allowed.Should().BeFalse();
+        result.Status.Should().Be(HostStatus.Revoked);
+    }
+
     [Fact]
     public async Task Self_hosted_default_is_the_allowlist()
     {

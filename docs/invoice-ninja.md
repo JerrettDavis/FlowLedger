@@ -6,9 +6,9 @@ FlowLedger can connect to an [Invoice Ninja](https://invoiceninja.com) account t
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `InvoiceNinja__Enabled` | `false` | Off: the card is hidden and every plugin route refuses. |
+| `InvoiceNinja__Enabled` | `false` | Off: the card is hidden and every plugin route refuses, the server validation request routes included (404, no probe is sent). |
 | `Secrets__EncryptionKey` | none | Required to store the token. Without it the plugin reports itself disabled. The older `Integrations__EncryptionKey` and `HomeAssistant__EncryptionKey` are still honoured as fallbacks. |
-| `InvoiceNinja__CallsPaused` | `false` | Kill switch (`InvoiceNinja:CallsPaused`): every outbound Invoice Ninja call is refused while it is `true`. |
+| `InvoiceNinja__CallsPaused` | `false` | Kill switch (`InvoiceNinja:CallsPaused`): every outbound Invoice Ninja call is refused while it is `true`, including the validation probe: a new server submission is refused with 503 "paused" and nothing is recorded. |
 | `IntegrationHosts__Mode` | `Allowlist` | `Allowlist` or `Open`. `Open` lets any valid server be used without approval. It is for self-hosted installs only and is ignored when `SAAS_MODE` is on. |
 | `IntegrationHosts__AutoApprove` | `false` | When `true`, a submitted server whose automated checks all pass is approved without an operator. |
 
@@ -16,7 +16,7 @@ FlowLedger can connect to an [Invoice Ninja](https://invoiceninja.com) account t
 
 In Invoice Ninja open Settings, Account Management, Integrations, API tokens, and create a token. Then open FlowLedger, go to Integrations, and use the Invoice Ninja card.
 
-- The server address must be `https://`. Plain http, IP addresses, local or internal names, user names and fragments are refused. Tenants may only use the standard https port.
+- The server address must be `https://`. Plain http, IP addresses, local or internal names, user names and fragments are refused. In `Allowlist` mode a non-default port (anything but 443) is refused; `Open` mode allows it.
 - Only the server root is supported. A base URL with a sub-path such as `https://host/ninja` is NOT supported: the path is dropped and the server root is used.
 - The hosted service is `https://invoicing.co`. It is the plugin's official host and is pre-approved: use the "Use invoicing.co" button, paste the token and connect.
 - The token is write-only. FlowLedger validates it (no spaces or control characters, at most 512 characters), checks it against the server, stores it encrypted, and never shows it again.
@@ -29,6 +29,10 @@ A server that is not official must be approved before FlowLedger sends it a toke
 2. FlowLedger probes the server automatically: it must be reachable, have a valid TLS certificate, resolve to public addresses only, and look like Invoice Ninja. The probe treats a 401 or 403 answer with the JSON body `{"message":"Invalid token"}` (plus one of Invoice Ninja's version headers) as the Invoice Ninja fingerprint. Submitting again within 10 minutes returns the stored result instead of probing again.
 3. An operator approves or rejects the server (API only for now: the pending queue and decide routes, available to the household owner). With `IntegrationHosts__AutoApprove=true` a server whose checks all pass is approved automatically. A rejection shows its reason on your card.
 4. Once the server is approved, enter the token and connect.
+
+Each tenant may have at most 5 submissions pending at once and may submit at most 10 times in 24 hours; beyond that a submission is refused with an error on the address field.
+
+Known limitation: in `IntegrationHosts__Mode=Open` with the directory on, the card does not know the mode. For a server it does not recognise it still shows Submit for validation, and it only shows the token field once the server is approved. The API itself accepts any valid server in Open mode (the setup route connects without an approval), except a server the operator rejected or revoked: that stays refused in every mode.
 
 If you connect while the server is still pending, the token is saved but nothing is sent to the server. The card shows "waiting for approval". After approval, choose Test connection to verify the token and finish connecting.
 
@@ -43,7 +47,8 @@ The gate is applied when a connection is saved and again before every request, a
 ## Test and disconnect
 
 - Test connection sends an authenticated ping and shows the company name.
-- Disconnect removes the stored token and host from FlowLedger and keeps any links to Invoice Ninja records. It does not revoke the token in Invoice Ninja: delete the token there (Settings, Account Management, API tokens).
+- Disconnect removes the stored token and host from FlowLedger and keeps any links to Invoice Ninja records. It does not revoke the token in Invoice Ninja: delete the token there (Settings, Account Management, Integrations, API tokens).
+- If Test finds the token rejected (HTTP 401 or 403), the connection is marked "needs attention" until a later test passes or you connect again. A rate limit, a server error or a timeout does not change the connection state.
 
 ## Webhooks
 

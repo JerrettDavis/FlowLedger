@@ -45,17 +45,10 @@ public sealed class TenantRekeyTests(ShardMoveFixture fx) : IClassFixture<ShardM
 
     private LedgerIdentityCache Identities => fx.Services.GetRequiredService<LedgerIdentityCache>();
 
-    private sealed class InvoiceNinjaStub : FlowLedger.Application.Features.Integrations.Plugins.IIntegrationPlugin
-    {
-        public FlowLedger.Application.Features.Integrations.Plugins.PluginDescriptor Descriptor { get; } = new("invoice-ninja", "Invoice Ninja",
-            FlowLedger.Application.Features.Integrations.Plugins.PluginAuthKind.ApiToken, FlowLedger.Application.Features.Integrations.Plugins.PluginCapabilities.None,
-            "InvoiceNinja-", "invoice-ninja", [], true);
-    }
-
     private TenantRekeyer Rekeyer(LedgerShards? shards = null, Guid? household = null) => new(
         shards ?? fx.Shards, fx.Resolver, Directory, Deriver, Identities, fx.Services.GetRequiredService<TenantKeyManager>(), fx.Services.GetRequiredService<IEnvelopeCipher>(),
         Ring, new RefusingErasure(household ?? Guid.NewGuid()), fx.Services.GetService<IAuditLog>(), TestClock.Provider, TimeSpan.Zero,
-        new FlowLedger.Application.Features.Integrations.Plugins.PluginRegistry([new QuickBooks.QuickBooksPlugin(), new InvoiceNinjaStub()]));
+        new FlowLedger.Application.Features.Integrations.Plugins.PluginRegistry([new QuickBooks.QuickBooksPlugin(), new FlowLedger.Infrastructure.InvoiceNinja.InvoiceNinjaPlugin()]));
 
     private static RekeyOptions Options(string? artifacts = null, bool dry = false, bool snapshot = false, string? snapshotRoot = null) =>
         new(dry, Offline: false, artifacts ?? TempDir(), snapshotRoot, SkipSnapshot: !snapshot, FenceWait: TimeSpan.Zero);

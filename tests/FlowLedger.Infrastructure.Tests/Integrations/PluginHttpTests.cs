@@ -50,9 +50,13 @@ public sealed class PluginHttpTests
     {
         private readonly ServiceProvider _provider;
 
-        public Rig(bool saas = true, Stub? stub = null, Stub? localStub = null)
+        public Rig(bool saas = true, Stub? stub = null, Stub? localStub = null, bool open = false)
         {
-            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["SAAS_MODE"] = saas ? "True" : "False" }).Build();
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["SAAS_MODE"] = saas ? "True" : "False",
+                ["IntegrationHosts:Mode"] = open ? "Open" : null,
+            }).Build();
             var services = new ServiceCollection();
             services.AddSingleton<IConfiguration>(config);
             DependencyInjection.AddPluginHosts(services, config);
@@ -103,6 +107,21 @@ public sealed class PluginHttpTests
         await act.Should().ThrowAsync<PluginHostBlockedException>();
         stub.Requests.Should().ContainSingle("the gate runs before every request, so a revoked host gets no further call");
         rig.Resolver.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Revoked_host_is_blocked_at_request_time_in_open_mode()
+    {
+        var stub = new Stub();
+        using var rig = new Rig(saas: false, stub: stub, open: true);
+        (await rig.Http.SendAsync(Ninja, Approved, false, Ping(), CancellationToken.None)).Dispose();
+        stub.Requests.Should().ContainSingle("Open mode lets an unlisted host through");
+
+        rig.Store.Decisions[Approved] = HostStatus.Revoked;
+        var act = () => rig.Http.SendAsync(Ninja, Approved, false, Ping(), CancellationToken.None);
+
+        await act.Should().ThrowAsync<PluginHostBlockedException>();
+        stub.Requests.Should().ContainSingle("a revocation wins over Open mode on the very next request");
     }
 
     [Fact]

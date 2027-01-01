@@ -34,7 +34,8 @@ internal sealed class PluginHttpClientNames(IEnumerable<PluginHttpClientRegistra
 }
 
 /// <summary>
-/// Last handler before the pinned socket on every plugin client: a request that did not come through <see cref="PluginHttp"/> (no checked origin,
+/// On every plugin client, ahead of the pinned socket (a plugin may add handlers after it, such as the connector call guard, which only ever refuse
+/// or record): a request that did not come through <see cref="PluginHttp"/> (no checked origin,
 /// or a different origin than the gate approved) is refused, so a plugin cannot reach a host by using its named client directly.
 /// </summary>
 internal sealed class GateCheckedHandler : DelegatingHandler

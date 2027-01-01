@@ -9,7 +9,9 @@ namespace FlowLedger.Api.Endpoints;
 /// The hosted-mode plugin host allowlist. A tenant submits a server for validation and sees only its own submissions; the operator (household
 /// tenant, Owner role) sees the queue with the automated check results and approves, rejects or revokes. Rejecting or revoking puts every tenant's
 /// connection to that host into "needs attention" (data kept). The allowlist store exists only when <c>TenantProtection:Directory</c> is on; without it
-/// every route answers 404 "unavailable" (and the gate allows official hosts only).
+/// every route answers 404 "unavailable" (and the gate allows official hosts only). The tenant routes also answer 404 while the plugin itself is
+/// turned off (its connection does not report Enabled, e.g. <c>InvoiceNinja__Enabled=false</c>), and a submission is refused (503 "paused") while
+/// the plugin's kill switch is on, so no probe is sent and nothing is recorded.
 /// </summary>
 internal static class PluginHostEndpoints
 {
@@ -25,16 +27,24 @@ internal static class PluginHostEndpoints
         var requests = group.MapGroup("/plugins/{pluginId}/hosts").AddEndpointFilter(PluginEndpoints.PluginErrorsAsync);
 
         requests.MapPost("", async (string pluginId, HostRequestBody body, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store,
-            IHostProbe probe, IntegrationHostOptions options, TimeProvider clock, CancellationToken ct) =>
+            IHostProbe probe, IntegrationHostOptions options, TimeProvider clock, HttpContext http, CancellationToken ct) =>
         {
             if (store is null)
             {
                 return Unavailable();
             }
 
-            if (registry.Find(pluginId) is not { RequiresHostAllowlist: true } plugin)
+            if (registry.Find(pluginId) is not { RequiresHostAllowlist: true } plugin
+                || await PluginEndpoints.EnabledConnectionAsync(registry, plugin.Id, http, ct) is not { } connection)
             {
                 return Results.NotFound();
+            }
+
+            // The probe is an outbound call for this plugin: the plugin's kill switch stops it, and nothing is recorded.
+            if (connection.CallsPaused)
+            {
+                return Results.Problem(title: "paused", detail: $"Calls to {plugin.DisplayName} are paused on this installation. Nothing was sent or recorded.",
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
             }
 
             var decision = await store.RequestAsync(plugin.Id, body.Url ?? "", ct);
@@ -54,9 +64,10 @@ internal static class PluginHostEndpoints
         }).WithName("RequestPluginHost").WithSummary("Submit a server for validation (runs the automated checks; approval is the operator's)")
             .RequireRateLimiting("write");
 
-        requests.MapGet("", async (string pluginId, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store, CancellationToken ct) =>
+        requests.MapGet("", async (string pluginId, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store, HttpContext http, CancellationToken ct) =>
             store is null ? Unavailable()
-            : registry.Find(pluginId) is not { RequiresHostAllowlist: true } plugin ? Results.NotFound()
+            : registry.Find(pluginId) is not { RequiresHostAllowlist: true } plugin
+                || await PluginEndpoints.EnabledConnectionAsync(registry, plugin.Id, http, ct) is null ? Results.NotFound()
             : Results.Ok((await store.MineAsync(plugin.Id, ct)).Select(Dto)))
             .WithName("MyPluginHosts").WithSummary("This tenant's own server submissions and their decisions");
 

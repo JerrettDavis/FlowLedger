@@ -43,6 +43,9 @@ internal interface IPluginConnection
     Task ConfigureAsync(PluginSetup setup, CancellationToken ct);
     Task<PluginTestResult> TestAsync(CancellationToken ct);
     Task DisconnectAsync(CancellationToken ct);
+
+    /// <summary>The plugin's outbound kill switch (for example <c>InvoiceNinja:CallsPaused</c>): while on, nothing is sent for it, the host probe included.</summary>
+    bool CallsPaused => false;
 }
 
 /// <summary>State is one of Disabled|NotConnected|Connected|NeedsAttention|HostPending.</summary>

@@ -333,4 +333,53 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
         var configure = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
         (await configure.Should().ThrowAsync<TransientProviderException>()).Which.Kind.Should().Be(ProviderIssueKind.ProviderUnavailable);
     }
+
+    [DockerTheory]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public async Task Rejected_token_on_test_marks_needs_attention_until_a_test_passes(HttpStatusCode status)
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+
+        rig.Server.Respond = _ => InvoiceNinjaRig.Json(status, InvoiceNinjaRig.Fixture("ping-401.json"));
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).TestAsync(default)).Ok.Should().BeFalse();
+
+        var rejected = await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default);
+        rejected.State.Should().Be("NeedsAttention");
+        rejected.Connected.Should().BeFalse();
+        rejected.Message.Should().Be(InvoiceNinjaConnection.TokenRejectedMessage).And.NotContain(Token);
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.IssueRequiresUserAction.Should().BeTrue("the connection-attention alert follows the persisted issue");
+        (await fixture.CreateDbContext(tenant).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync())
+            .Should().NotBeNull("the sealed state is kept so a passing test can reconnect");
+
+        rig.Server.Respond = _ => InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).TestAsync(default)).Ok.Should().BeTrue();
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default)).State.Should().Be("Connected");
+        (await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync()).IssueKind.Should().BeNull();
+    }
+
+    [DockerTheory]
+    [InlineData(429)]
+    [InlineData(500)]
+    [InlineData(503)]
+    [InlineData(0)]   // timeout
+    public async Task Transient_test_failure_leaves_the_connection_connected(int status)
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+
+        rig.Server.Respond = status == 0
+            ? _ => throw new TaskCanceledException("timed out", new TimeoutException())
+            : _ => InvoiceNinjaRig.Json((HttpStatusCode)status, "{}");
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).TestAsync(default)).Ok.Should().BeFalse();
+
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default)).State.Should().Be("Connected");
+        (await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync()).IssueKind.Should().BeNull();
+    }
 }

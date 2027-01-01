@@ -25,7 +25,7 @@ namespace FlowLedger.Infrastructure.InvoiceNinja;
 /// <para>Configure order: token rules, base URL rules, the host gate, an authenticated ping, then seal and save. A host still waiting for operator
 /// approval is saved as HostPending without any call (the transport refuses it until approved, so the token is not sent anywhere).</para>
 /// </summary>
-internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantContext tenant, IConfiguration config, IOptions<InvoiceNinjaOptions> options,
+internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantContext tenant, IConfiguration config, IOptionsMonitor<InvoiceNinjaOptions> options,
     InvoiceNinjaClient client, IntegrationHostGate gate, IPluginActor actor, TimeProvider clock) : IPluginConnection
 {
     public const int MaxTokenLength = 512;
@@ -33,13 +33,20 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
     private const string Pending = "Pending";
     private const string NotConnected = "NotConnected";
     private const string DisconnectedMessage = "Disconnected. Invoice Ninja cannot revoke API tokens from here: delete the API token in Invoice Ninja "
-        + "(Settings > Account Management > API Tokens) so it can no longer be used.";
+        + "(Settings > Account Management > Integrations > API tokens) so it can no longer be used.";
+
+    /// <summary>Shown after a test whose token Invoice Ninja refused (401/403). Fixed text: never the token or the server's answer.</summary>
+    public const string TokenRejectedMessage = "Invoice Ninja rejected the saved API token. Create a new token in Invoice Ninja "
+        + "(Settings > Account Management > Integrations > API tokens) and connect again.";
 
     private static readonly PluginDescriptor Plugin = InvoiceNinjaPlugin.Definition;
     private readonly SecretKeyRing _ring = DependencyInjection.SecretsKeyRing(config, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey");
 
     private string Provider => $"{Plugin.ProviderPrefix}{tenant.UserId:N}";
     private bool HasActor => tenant.UserId != Guid.Empty && tenant.TenantId != Guid.Empty;
+
+    /// <summary><c>InvoiceNinja:CallsPaused</c>, read live (the same value the connector call guard on the plugin clients reads).</summary>
+    public bool CallsPaused => options.CurrentValue.CallsPaused;
 
     /// <summary>The sealed state. <see cref="PrintMembers"/> leaves the token out of <c>ToString()</c>.</summary>
     private sealed record State(Guid Owner, string BaseUrl, string Token, string? Company)
@@ -53,7 +60,7 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
 
     public async Task<PluginStatus> StatusAsync(CancellationToken ct)
     {
-        if (!options.Value.Enabled)
+        if (!options.CurrentValue.Enabled)
         {
             return new(Plugin.Id, false, false, null, null, "Disabled", "Invoice Ninja is turned off on this installation.");
         }
@@ -137,6 +144,12 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         {
             return new(false, null, ex.Message);
         }
+        catch (PluginValidationException ex) when (ex.Field == "token")
+        {
+            // A refused token is not transient: the row stops reporting Connected until a test passes (which clears the issue).
+            await MarkTokenRejectedAsync(row, ct);
+            return new(false, null, ex.Message);
+        }
         catch (PluginValidationException ex)
         {
             return new(false, null, ex.Message);
@@ -166,7 +179,7 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
 
     private void EnsureAvailable()
     {
-        if (!options.Value.Enabled || !_ring.CanSeal || !HasActor)
+        if (!options.CurrentValue.Enabled || !_ring.CanSeal || !HasActor)
         {
             throw new NotFoundException("Invoice Ninja is not available on this installation.");
         }
@@ -237,6 +250,24 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         ClearIssue(row);
         db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
             SecretBox.SealV2(JsonSerializer.Serialize(state), _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>ADR 0018 issue for a refused token: NeedsAttention, user action required, not retryable. The sealed state is kept.</summary>
+    private async Task MarkTokenRejectedAsync(ProviderConnectionRecord row, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        row.UpdateStatus(EfPluginHostRevocation.Status, now);
+        var entry = db.Entry(row);
+        entry.Property(x => x.IssueKind).CurrentValue = nameof(ProviderIssueKind.InvalidCredentials);
+        entry.Property(x => x.IssueMessage).CurrentValue = TokenRejectedMessage;
+        entry.Property(x => x.IssueRetryable).CurrentValue = false;
+        entry.Property(x => x.IssueRequiresUserAction).CurrentValue = true;
+        entry.Property(x => x.IssueRetryAfter).CurrentValue = null;
+        entry.Property(x => x.IssueAt).CurrentValue = now;
+        entry.Property(x => x.IssueProviderCode).CurrentValue = "token_rejected";
+        entry.Property(x => x.IssueRepairRef).CurrentValue = null;
+        entry.Property(x => x.IssueInformational).CurrentValue = false;
         await db.SaveChangesAsync(ct);
     }
 

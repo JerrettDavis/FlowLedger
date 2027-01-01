@@ -21,7 +21,7 @@ A new `external_links` table relates a remote record (plugin, scope, remote kind
 ### Host allowlist
 Where a user supplies the server address, a host has a status per plugin: official (from the descriptor, no row), approved, pending, rejected or revoked. Approval is global (one decision covers every tenant); tenants submit requests and see only their own. Submitting runs an automated probe (reachable, valid TLS, public addresses only, product fingerprint); an operator (the household owner) decides, or `IntegrationHosts__AutoApprove` does when every check passes. Rejecting or revoking puts existing connections to that host into needs-attention with the data kept.
 
-The gate is enforced when a connection is saved and again on every request (the outbound transport refuses a host the gate does not allow and checks resolved addresses at connect time). It fails closed: without the directory store only official hosts pass, unless self-hosted `IntegrationHosts__Mode=Open`, which is ignored under `SAAS_MODE`.
+The gate is enforced when a connection is saved and again on every request (the outbound transport refuses a host the gate does not allow and checks resolved addresses at connect time). It fails closed: without the directory store only official hosts pass, unless self-hosted `IntegrationHosts__Mode=Open`, which is ignored under `SAAS_MODE`. The one other exception is the household owner on a self-hosted install, who may reach a local-network server (its own connection pool; never under `SAAS_MODE`). A host the operator rejected or revoked is refused in every mode, Open included.
 
 ## Consequences
 - A new plugin is a descriptor plus a connection class; routes, status, host requests and the web card pattern are reused.

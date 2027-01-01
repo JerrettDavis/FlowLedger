@@ -66,6 +66,13 @@ internal static class PluginEndpoints
         return group;
     }
 
+    /// <summary>
+    /// The plugin's connection when the plugin is turned on for this installation (its own <see cref="IPluginConnection.StatusAsync"/> reports
+    /// <c>Enabled</c>, the same notion ListPlugins shows), otherwise null. A descriptor is registered even when its feature flag is off.
+    /// </summary>
+    internal static async Task<IPluginConnection?> EnabledConnectionAsync(IPluginRegistry registry, string pluginId, HttpContext http, CancellationToken ct) =>
+        registry.Connection(pluginId, http.RequestServices) is { } connection && (await connection.StatusAsync(ct)).Enabled ? connection : null;
+
     internal static async ValueTask<object?> PluginErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         // Resolving the tenant first fails closed (401) when the request names none, even for an unknown plugin id.

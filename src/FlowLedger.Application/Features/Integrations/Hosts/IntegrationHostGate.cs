@@ -34,7 +34,8 @@ internal sealed record IntegrationHostOptions(bool SaasMode, bool OpenMode, bool
 /// <item>The URL is normalised with <see cref="IntegrationHost.TryNormalize(string?, bool, out string?, out string?)"/>; a refusal is final and
 /// no lookup is made. The normalised origin is what the caller must connect to, so the allowlist and the socket see one identity.</item>
 /// <item>A descriptor's official host is allowed without any store.</item>
-/// <item>Self-hosted <c>IntegrationHosts:Mode=Open</c> allows any host that normalised (ignored under SAAS_MODE).</item>
+/// <item>With the directory store, a host the operator rejected or revoked is denied in every mode (Open included).</item>
+/// <item>Self-hosted <c>IntegrationHosts:Mode=Open</c> allows any other host that normalised (ignored under SAAS_MODE).</item>
 /// <item>Without the directory store (<c>TenantProtection:Directory</c> off) everything else fails closed.</item>
 /// <item>Otherwise only an operator-approved host is allowed.</item>
 /// </list>
@@ -66,9 +67,18 @@ internal sealed class IntegrationHostGate(IIntegrationHostStore? store, Integrat
             return new HostGateResult(true, HostStatus.Official, normalized, null);
         }
 
+        // The operator's decision is read before Open mode: a rejection or revocation is final in every mode.
+        var decision = store is null ? null : await store.FindAsync(plugin.Id, normalized!, ct);
+        if (decision is { Status: HostStatus.Rejected or HostStatus.Revoked })
+        {
+            return Refused(decision, normalized!);
+        }
+
         if (options.Open)
         {
-            return new HostGateResult(true, null, normalized, null);
+            // Open lets an unlisted or pending host through without calling it approved.
+            var approved = decision?.Status is HostStatus.Approved or HostStatus.Official ? decision.Status : (HostStatus?)null;
+            return new HostGateResult(true, approved, normalized, null);
         }
 
         if (store is null)
@@ -76,16 +86,18 @@ internal sealed class IntegrationHostGate(IIntegrationHostStore? store, Integrat
             return new HostGateResult(false, null, normalized, UnavailableReason);
         }
 
-        var decision = await store.FindAsync(plugin.Id, normalized!, ct);
         return decision?.Status switch
         {
             HostStatus.Approved or HostStatus.Official => new HostGateResult(true, decision.Status, normalized, null),
             null => new HostGateResult(false, null, normalized, "This host isn't approved yet. Submit it for validation."),
             HostStatus.Pending => new HostGateResult(false, HostStatus.Pending, normalized, "This host is waiting for an operator to approve it."),
-            var status => new HostGateResult(false, status, normalized,
-                $"This host was {status.ToString()!.ToLowerInvariant()} by the operator{(decision.Reason is { Length: > 0 } r ? ": " + r : ".")}"),
+            _ => Refused(decision, normalized!),
         };
     }
+
+    private static HostGateResult Refused(HostDecision decision, string normalized) =>
+        new(false, decision.Status, normalized,
+            $"This host was {decision.Status.ToString().ToLowerInvariant()} by the operator{(decision.Reason is { Length: > 0 } r ? ": " + r : ".")}");
 
     private static bool IsOfficial(PluginDescriptor plugin, string normalized) =>
         plugin.OfficialHosts.Any(o => IntegrationHost.TryNormalize(o, allowNonDefaultPorts: true, out var official, out _)
