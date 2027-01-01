@@ -254,8 +254,13 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
         {
             seed.Set<ExternalLink>().Add(new ExternalLink
             {
-                TenantId = tenant.TenantId, PluginId = InvoiceNinjaPlugin.Id, Scope = "company", RemoteKind = "payment", RemoteId = "pay_1",
-                LocalKind = "transaction", LocalId = Guid.NewGuid(),
+                TenantId = tenant.TenantId,
+                PluginId = InvoiceNinjaPlugin.Id,
+                Scope = "company",
+                RemoteKind = "payment",
+                RemoteId = "pay_1",
+                LocalKind = "transaction",
+                LocalId = Guid.NewGuid(),
             });
             await seed.SaveChangesAsync();
         }

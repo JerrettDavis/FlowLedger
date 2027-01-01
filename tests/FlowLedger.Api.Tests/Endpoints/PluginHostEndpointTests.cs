@@ -10,7 +10,9 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 
 namespace FlowLedger.Api.Tests.Endpoints;
@@ -346,13 +348,14 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
     [Fact]
     public async Task Without_the_directory_store_host_routes_are_unavailable()
     {
-        using var tenant = noDirectory.CreateAuthenticatedClient(Guid.NewGuid());
+        using var app = noDirectory.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.RemoveAll<IIntegrationHostStore>()));
+        using var tenant = Tenant(app, Guid.NewGuid());
         using var request = await tenant.PostAsJsonAsync("/api/integrations/plugins/fake/hosts", new { url = NewHost() });
         request.StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await request.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString().Should().Be("unavailable");
         (await tenant.GetAsync("/api/integrations/plugins/fake/hosts")).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
-        using var household = noDirectory.CreateAuthenticatedClient(FlowLedgerApiFactory.DemoTenantId);
+        using var household = Tenant(app, FlowLedgerApiFactory.DemoTenantId);
         (await household.GetAsync(Pending)).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await household.PostAsJsonAsync(Decide, new { pluginId = "fake", host = NewHost(), status = "Approved" })).StatusCode.Should().Be(HttpStatusCode.NotFound);
     }
