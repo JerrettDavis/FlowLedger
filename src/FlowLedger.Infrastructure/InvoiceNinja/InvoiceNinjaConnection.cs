@@ -42,6 +42,10 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
     public const string TokenRejectedMessage = "Invoice Ninja rejected the saved API token. Create a new token in Invoice Ninja "
         + "(Settings > Account Management > Integrations > API tokens) and connect again.";
 
+    /// <summary>A save refused because the row changed after it was read (a disconnect or another setup while the ping was in flight).</summary>
+    public const string ChangedMessage = "The Invoice Ninja connection changed while this request was running (for example it was disconnected). "
+        + "Nothing was saved. Try again.";
+
     private static readonly PluginDescriptor Plugin = InvoiceNinjaPlugin.Definition;
     private readonly SecretKeyRing _ring = DependencyInjection.SecretsKeyRing(config, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey");
 
@@ -68,6 +72,9 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
             return true;
         }
     }
+
+    /// <summary>Whether the row existed and its sealed state (ciphertext) when a request read it, before any outbound call.</summary>
+    private sealed record Snapshot(bool Exists, string? Secret);
 
     /// <summary>The connection's state, plus whether the acting login may connect a local-network server directly (the gate's own rule).</summary>
     public async Task<PluginStatus> StatusAsync(CancellationToken ct)
@@ -127,14 +134,16 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
             throw new PluginValidationException("baseUrl", urlError ?? "Enter the address of your Invoice Ninja server.");
         }
 
+        // What the row holds before any call: the save only goes ahead if nobody (a disconnect, another setup) changed it meanwhile.
+        var before = await SnapshotAsync(ct);
         var check = await gate.CheckAsync(Plugin, setup.BaseUrl, owner, ct);
         if (!check.Allowed || check.Normalized is null)
         {
             if (check is { Status: HostStatus.Pending, Normalized: { } waiting })
             {
-                if (await SaveCheckedAsync(new State(Login, waiting, token, null), Pending, owner, ct) is { } refused)
+                if (await SaveCheckedAsync(new State(Login, waiting, token, null), Pending, owner, before, reseal: true, ct) is { } refused)
                 {
-                    throw new PluginValidationException("baseUrl", refused);
+                    throw new PluginValidationException(refused == ChangedMessage ? "connection" : "baseUrl", refused);
                 }
 
                 return;
@@ -153,9 +162,9 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
             throw new PluginValidationException("baseUrl", ex.Message);
         }
 
-        if (await SaveCheckedAsync(new State(Login, check.Normalized, token, ping.Company), Connected, owner, ct) is { } lost)
+        if (await SaveCheckedAsync(new State(Login, check.Normalized, token, ping.Company), Connected, owner, before, reseal: true, ct) is { } lost)
         {
-            throw new PluginValidationException("baseUrl", lost);
+            throw new PluginValidationException(lost == ChangedMessage ? "connection" : "baseUrl", lost);
         }
     }
 
@@ -168,11 +177,14 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
             return new(false, null, "Connect Invoice Ninja first.");
         }
 
+        var before = new Snapshot(true, db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue);
         try
         {
             var owner = await actor.IsHouseholdOwnerAsync(ct);
             var ping = await client.PingAsync(state.BaseUrl, state.Token, owner, ct);
-            return await SaveCheckedAsync(state with { Company = ping.Company }, Connected, owner, ct) is { } lost
+
+            // A test never writes a token: the sealed state it read is kept, re-sealed only to record a changed company name.
+            return await SaveCheckedAsync(state with { Company = ping.Company }, Connected, owner, before, reseal: ping.Company != state.Company, ct) is { } lost
                 ? new(false, null, lost)
                 : new(true, ping.Company, null);
         }
@@ -182,8 +194,17 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         }
         catch (PluginValidationException ex) when (ex.Field == "token")
         {
-            // A refused token is not transient: the row stops reporting Connected until a test passes (which clears the issue).
-            await MarkTokenRejectedAsync(row, ct);
+            // A refused token is not transient: the row stops reporting Connected until a test passes (which clears the issue). The row was read
+            // before the ping; if it changed since (for example a disconnect), the concurrency check on the sealed state refuses the write.
+            try
+            {
+                await MarkTokenRejectedAsync(row, ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return new(false, null, ChangedMessage);
+            }
+
             return new(false, null, ex.Message);
         }
         catch (PluginValidationException ex)
@@ -243,6 +264,9 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         return token;
     }
 
+    private async Task<Snapshot> SnapshotAsync(CancellationToken ct) =>
+        await FindRowAsync(ct) is { } row ? new Snapshot(true, db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue) : new Snapshot(false, null);
+
     private Task<ProviderConnectionRecord?> FindRowAsync(CancellationToken ct)
     {
         var provider = Provider;
@@ -281,10 +305,14 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
     /// <item>rejected or revoked: for a ping that passed, the same NeedsAttention issue the revocation writes (sealed state kept, so the connection
     /// alert fires); for a Pending save, nothing is written. An issue a revocation set is never cleared.</item>
     /// </list>
-    /// Nothing is written before the decision is read, so a failed or cancelled re-check leaves the row as it was. Returns the gate's reason when the
-    /// row could not be saved as <paramref name="wanted"/> (a Pending save of a still-pending host is not a failure), null otherwise.
+    /// Nothing is written before the decision is read, so a failed or cancelled re-check leaves the row as it was. The write also only goes ahead if
+    /// the row is still what the request read before its ping (<paramref name="before"/>): a disconnect or another setup in between wins, and
+    /// <see cref="ChangedMessage"/> is returned with nothing written. That is enforced atomically by the concurrency token on the sealed state
+    /// (<c>UPDATE ... WHERE bridge_secrets = @read</c>), not only by the comparison after the reload. <paramref name="reseal"/> false keeps the
+    /// sealed state exactly as read (a test never writes a token). Returns the gate's reason when the row could not be saved as
+    /// <paramref name="wanted"/> (a Pending save of a still-pending host is not a failure), null otherwise.
     /// </summary>
-    private async Task<string?> SaveCheckedAsync(State state, string wanted, bool owner, CancellationToken ct)
+    private async Task<string?> SaveCheckedAsync(State state, string wanted, bool owner, Snapshot before, bool reseal, CancellationToken ct)
     {
         await using (await hostLock.AcquireAsync(Plugin.Id, state.BaseUrl, ct))
         {
@@ -296,19 +324,34 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
 
             var now = clock.GetUtcNow();
             var row = await FindRowAsync(ct);
+            if (row is not null)
+            {
+                await db.Entry(row).ReloadAsync(ct);   // current values, and the concurrency token's original value, from the database
+                if (db.Entry(row).State == EntityState.Detached)
+                {
+                    row = null;   // deleted meanwhile
+                }
+            }
+
+            if ((row is not null) != before.Exists || (row is not null && db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue != before.Secret))
+            {
+                return ChangedMessage;
+            }
+
             if (row is null)
             {
                 row = ProviderConnectionRecord.Create(tenant.TenantId, Provider, state.BaseUrl, Plugin.DisplayName, wanted, now);
                 db.ProviderConnections.Add(row);
-            }
-            else
-            {
-                await db.Entry(row).ReloadAsync(ct);
+                reseal = true;
             }
 
             row.ResolveMember(state.BaseUrl, now);
-            db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
-                SecretBox.SealV2(JsonSerializer.Serialize(state), _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
+            if (reseal)
+            {
+                db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
+                    SecretBox.SealV2(JsonSerializer.Serialize(state), _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
+            }
+
             if (check.Allowed || check.Status == HostStatus.Pending)
             {
                 row.UpdateStatus(check.Allowed ? wanted : Pending, now);
@@ -319,7 +362,17 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
                 MarkHostNotApproved(row, state.BaseUrl, now);
             }
 
-            await db.SaveChangesAsync(ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException
+                || ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
+            {
+                db.ChangeTracker.Clear();
+                return ChangedMessage;   // disconnected, replaced or created by another request between the reload and this write
+            }
+
             return check.Allowed || wanted == Pending ? null : check.Reason ?? "This server is not allowed any more.";
         }
     }

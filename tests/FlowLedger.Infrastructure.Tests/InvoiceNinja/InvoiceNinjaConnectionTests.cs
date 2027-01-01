@@ -294,6 +294,87 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_disconnect_during_a_test_ping_is_not_undone()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+        rig.Server.Respond = _ =>
+        {
+            // The user disconnects (token removed) while the test's authenticated ping is in flight.
+            rig.Connection(fixture.CreateDbContext(tenant), tenant).DisconnectAsync(default).GetAwaiter().GetResult();
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+
+        var test = await rig.Connection(fixture.CreateDbContext(tenant), tenant).TestAsync(default);
+
+        test.Ok.Should().BeFalse();
+        test.Error.Should().Contain("changed");
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.Status.Should().Be("NotConnected", "a test that raced a disconnect must not resurrect the deleted token");
+        (await fixture.CreateDbContext(tenant).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync()).Should().BeNull();
+    }
+
+    [DockerFact]
+    public async Task A_disconnect_during_a_reconnect_ping_is_not_undone()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+        rig.Server.Respond = _ =>
+        {
+            rig.Connection(fixture.CreateDbContext(tenant), tenant).DisconnectAsync(default).GetAwaiter().GetResult();
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+
+        var act = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(token: Token + "2"), default);
+
+        (await act.Should().ThrowAsync<PluginValidationException>()).Which.Message.Should().Contain("changed");
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.Status.Should().Be("NotConnected");
+        (await fixture.CreateDbContext(tenant).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync()).Should().BeNull();
+    }
+
+    [DockerFact]
+    public async Task A_disconnect_during_a_rejected_test_ping_is_not_undone()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+        rig.Server.Respond = _ =>
+        {
+            rig.Connection(fixture.CreateDbContext(tenant), tenant).DisconnectAsync(default).GetAwaiter().GetResult();
+            return InvoiceNinjaRig.Json(HttpStatusCode.Forbidden, InvoiceNinjaRig.Fixture("ping-401.json"));
+        };
+
+        // The rejected-token mark writes the row read before the ping; the concurrency check on the sealed state refuses it atomically.
+        var test = await rig.Connection(fixture.CreateDbContext(tenant), tenant).TestAsync(default);
+
+        test.Should().Be(new PluginTestResult(false, null, InvoiceNinjaConnection.ChangedMessage));
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.Status.Should().Be("NotConnected");
+        row.IssueKind.Should().BeNull();
+    }
+
+    [DockerFact]
+    public async Task A_passing_test_with_an_unchanged_company_does_not_reseal_the_token()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+        var before = await fixture.CreateDbContext(tenant).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync();
+
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).TestAsync(default)).Ok.Should().BeTrue();
+
+        (await fixture.CreateDbContext(tenant).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync())
+            .Should().Be(before, "only Configure writes a token; a test keeps the sealed state it read");
+    }
+
+    [DockerFact]
     public async Task The_post_ping_recheck_and_save_hold_the_hosts_decision_lock()
     {
         await fixture.ResetAsync();
