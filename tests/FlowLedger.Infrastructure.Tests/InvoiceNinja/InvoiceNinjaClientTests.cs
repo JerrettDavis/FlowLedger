@@ -77,7 +77,11 @@ public sealed class InvoiceNinjaClientTests
 
             chain.Should().NotContain(h => h is ResilienceHandler, $"{name}: a retry would skip the host gate that runs before the pipeline");
             // Pooled across tenants: a cookie one tenant's server set must never be replayed on another tenant's request.
-            chain.Last().Should().BeOfType<SocketsHttpHandler>().Which.UseCookies.Should().BeFalse(name);
+            var primary = chain.Last().Should().BeOfType<SocketsHttpHandler>().Which;
+            primary.UseCookies.Should().BeFalse(name);
+            // A proxy would make the connect guard check the proxy's address (and let the proxy resolve the name), not the approved destination.
+            primary.UseProxy.Should().BeFalse(name);
+            primary.Proxy.Should().BeNull(name);
         }
     }
 

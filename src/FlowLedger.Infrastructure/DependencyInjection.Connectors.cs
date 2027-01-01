@@ -150,11 +150,15 @@ public static partial class DependencyInjection
     /// <summary>
     /// The pinned-socket connect guard (<see cref="Outbound.HomeAssistantWebhookSender.CreateHandler(Outbound.IHostAddressResolver)"/>) with cookies off:
     /// plugin and probe handlers are pooled across tenants, so a cookie one tenant's server set must never be sent on another tenant's request.
+    /// No proxy either (the environment's <c>HTTPS_PROXY</c> included): through a proxy the connect guard would check the proxy's address and
+    /// the proxy would resolve the name, so a private destination could slip past the guard; the approved destination itself is always checked.
     /// </summary>
     private static HttpMessageHandler PluginPrimaryHandler(IServiceProvider sp)
     {
         var handler = Outbound.HomeAssistantWebhookSender.CreateHandler(sp.GetRequiredService<Outbound.IHostAddressResolver>());
         handler.UseCookies = false;
+        handler.UseProxy = false;
+        handler.Proxy = null;
         return handler;
     }
 
