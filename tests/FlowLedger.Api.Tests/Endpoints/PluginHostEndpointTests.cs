@@ -93,6 +93,9 @@ public sealed class PluginHostApiFactory : FlowLedgerApiFactory
         /// <summary>Runs while the probe is "awaiting the server", with the host being probed: lets a test make a decision mid-probe.</summary>
         internal Func<string, Task>? During { get; set; }
 
+        /// <summary>Like <see cref="During"/>, with the token the probe was given (a test can wait for the server-owned deadline to fire).</summary>
+        internal Func<string, CancellationToken, Task>? Until { get; set; }
+
         public int Calls => _calls;
 
         async Task<HostProbeResult> IHostProbe.ProbeAsync(string pluginId, string host, CancellationToken ct)
@@ -101,6 +104,11 @@ public sealed class PluginHostApiFactory : FlowLedgerApiFactory
             if (During is { } during)
             {
                 await during(host);
+            }
+
+            if (Until is { } until)
+            {
+                await until(host, ct);
             }
 
             return Next;
@@ -343,6 +351,92 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
         {
             release.TrySetResult();
             factory.Probe.During = null;
+        }
+    }
+
+    /// <summary>The host's clock, except that the probe's server-owned 60 s deadline fires after 100 ms, so a test can run into it.</summary>
+    private sealed class ShortProbeDeadline : TimeProvider
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(callback, state, dueTime == FlowLedger.Api.Endpoints.PluginHostEndpoints.ProbeBudget ? TimeSpan.FromMilliseconds(100) : dueTime, period);
+    }
+
+    [Fact]
+    public async Task A_probe_that_runs_into_its_deadline_is_recorded_and_starts_the_cooldown()
+    {
+        using var host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(new ShortProbeDeadline())));
+        using var tenant = FlowLedgerApiFactory.Authenticate(host.CreateClient(), Guid.NewGuid());
+        var server = NewHost();
+        var before = factory.Probe.Calls;
+        factory.Probe.Until = (probed, token) => probed == server ? Task.Delay(Timeout.Infinite, token) : Task.CompletedTask;
+        try
+        {
+            var body = await (await tenant.PostAsJsonAsync(Requests, new { url = server })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+            body.GetProperty("probe").GetProperty("allPassed").GetBoolean().Should().BeFalse("the attempt that timed out is recorded as a failed check");
+            body.GetProperty("probeInProgress").GetBoolean().Should().BeFalse("recording the attempt ended the claim");
+            var again = await (await tenant.PostAsJsonAsync(Requests, new { url = server })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+            again.GetProperty("probeInProgress").GetBoolean().Should().BeFalse("the ten-minute cooldown applies, not the shorter claim lease");
+        }
+        finally
+        {
+            factory.Probe.Until = null;
+        }
+
+        factory.Probe.Calls.Should().Be(before + 1);
+    }
+
+    [Fact]
+    public async Task An_all_passing_probe_whose_caller_hung_up_is_still_auto_approved()
+    {
+        using var auto = factory.WithWebHostBuilder(b => b.UseSetting("IntegrationHosts:AutoApprove", "true"));
+        using var tenant = FlowLedgerApiFactory.Authenticate(auto.CreateClient(), Guid.NewGuid());
+        var probe = (PluginHostApiFactory.FakeProbe)auto.Services.GetRequiredService<IHostProbe>();
+        var server = NewHost();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        probe.Next = new HostProbeResult(true, true, true, true, "ok");
+        probe.During = async probed =>
+        {
+            if (probed == server)
+            {
+                entered.TrySetResult();
+                await release.Task;
+            }
+        };
+        try
+        {
+            using var abort = new CancellationTokenSource();
+            var call = tenant.PostAsJsonAsync(Requests, new { url = server }, abort.Token);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            abort.Cancel();
+            await Task.Delay(100);
+            release.TrySetResult();
+            try
+            {
+                using var _ = await call.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+            catch (OperationCanceledException)
+            {
+                // expected: the caller went away
+            }
+
+            string? status = null;
+            for (var attempt = 0; attempt < 200 && status != "Approved"; attempt++)
+            {
+                status = await HostStatusAsync(server);
+                if (status != "Approved")
+                {
+                    await Task.Delay(50);
+                }
+            }
+
+            status.Should().Be("Approved", "every check passed: the automatic approval must not depend on the caller staying connected");
+        }
+        finally
+        {
+            release.TrySetResult();
+            probe.During = null;
+            probe.Next = new HostProbeResult(true, true, true, false, "The server answered, but not like this plugin's server.");
         }
     }
 

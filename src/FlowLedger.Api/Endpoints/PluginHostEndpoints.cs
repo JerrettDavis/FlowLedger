@@ -21,6 +21,9 @@ internal static class PluginHostEndpoints
     /// <summary>The server-owned time a claimed probe (and recording its result) may take; below the claim's lease, so a slow probe never overlaps another.</summary>
     internal static readonly TimeSpan ProbeBudget = TimeSpan.FromSeconds(60);
 
+    /// <summary>The server-owned time for recording a claimed probe's result and its automatic approval (two single-row directory updates).</summary>
+    internal static readonly TimeSpan RecordBudget = TimeSpan.FromSeconds(10);
+
     internal sealed record HostRequestBody(string? Url);
 
     internal sealed record HostDecisionBody(string? PluginId, string? Host, string? Status, string? Reason);
@@ -78,12 +81,17 @@ internal static class PluginHostEndpoints
                     result = new HostProbeResult(false, false, false, false, "The automated check could not finish. Submit again later.");
                 }
 
-                await store.RecordProbeAsync(plugin.Id, decision.Host, result, server.Token);
+                // Recording the attempt (which ends the claim and starts the cooldown) and the automatic approval get their own bounded,
+                // server-owned budget: never the probe's token, which is already cancelled when the probe ran into its deadline, and never the
+                // caller's, who may have hung up while an all-passing probe finished.
+                using var record = new CancellationTokenSource(RecordBudget, clock);
+                using var finish = CancellationTokenSource.CreateLinkedTokenSource(record.Token, lifetime.ApplicationStopping);
+                await store.RecordProbeAsync(plugin.Id, decision.Host, result, finish.Token);
 
                 if (options.AutoApprove && result.AllPassed)
                 {
                     // Pending-to-Approved only: an operator who rejected or revoked the host while the probe ran keeps the last word.
-                    await store.ApproveIfPendingAsync(plugin.Id, decision.Host, "Approved automatically: every automated check passed.", ct);
+                    await store.ApproveIfPendingAsync(plugin.Id, decision.Host, "Approved automatically: every automated check passed.", finish.Token);
                 }
 
                 decision = await store.FindAsync(plugin.Id, decision.Host, ct) ?? decision with { Probe = result };
