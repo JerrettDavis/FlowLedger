@@ -175,12 +175,12 @@ internal static class TenantIsolationManifest
         ["POST /api/imports"] = Written(),
         ["POST /api/imports/auto"] = Written(),
         ["POST /api/integrations"] = Written(),
-        // Provisional: the plugin connection is scoped and tenant-bound, but no real plugin exists yet; Task 8 reclassifies these.
-        ["GET /api/integrations/plugins"] = Global("delegates to the plugin connection; per-tenant state is the plugin implementation's responsibility, proven in its own tests"),
-        ["GET /api/integrations/plugins/{pluginId}/status"] = Global("delegates to the plugin connection; per-tenant state is the plugin implementation's responsibility, proven in its own tests"),
-        ["POST /api/integrations/plugins/{pluginId}/setup"] = Global("delegates to the plugin connection; per-tenant state is the plugin implementation's responsibility, proven in its own tests"),
-        ["POST /api/integrations/plugins/{pluginId}/test"] = Global("delegates to the plugin connection; per-tenant state is the plugin implementation's responsibility, proven in its own tests"),
-        ["POST /api/integrations/plugins/{pluginId}/disconnect"] = Global("delegates to the plugin connection; per-tenant state is the plugin implementation's responsibility, proven in its own tests"),
+        // Generic plugin routes: the scoped connection is tenant- and login-bound; InvoiceNinjaEndpointTests probes them with the real Invoice Ninja connection.
+        ["GET /api/integrations/plugins"] = Written(),
+        ["GET /api/integrations/plugins/{pluginId}/status"] = Written(),
+        ["POST /api/integrations/plugins/{pluginId}/setup"] = Written(),
+        ["POST /api/integrations/plugins/{pluginId}/test"] = Written(),
+        ["POST /api/integrations/plugins/{pluginId}/disconnect"] = Written(),
         // Plugin host allowlist (Task 7). Submissions are the tenant's own rows in integration_host_requests (tenant-filtered, RLS); decisions are global by design.
         ["POST /api/integrations/plugins/{pluginId}/hosts"] = Global("records the caller's own submission through the tenant-filtered store; the decision row is global by design (PluginHostEndpointTests.Tenant_cannot_see_other_tenants_requests, IntegrationHostStoreTests)"),
         ["GET /api/integrations/plugins/{pluginId}/hosts"] = Global("lists the caller's own submissions through the tenant-filtered store (PluginHostEndpointTests.Tenant_cannot_see_other_tenants_requests, IntegrationHostStoreTests.Tenant_sees_only_own_requests)"),

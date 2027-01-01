@@ -26,4 +26,24 @@ public sealed class PluginSecretPurposeTests
     [Fact]
     public void Default_registry_keeps_quickbooks_purpose() =>
         PluginSecretPurpose.For(PluginSecretPurpose.Default, $"QuickBooks-{Guid.NewGuid():N}", "fallback").Should().Be("quickbooks-online");
+
+    [Fact]
+    public void Default_registry_keeps_invoice_ninja_purpose() =>
+        PluginSecretPurpose.For(PluginSecretPurpose.Default, $"InvoiceNinja-{Guid.NewGuid():N}", "fallback").Should().Be("invoice-ninja");
+
+    /// <summary>
+    /// The re-encryption tooling has no DI and uses <see cref="PluginSecretPurpose.Default"/>: a shipped plugin missing from it would have its
+    /// secrets resealed under the wrong purpose. Every concrete plugin in Infrastructure must be in it, with the same descriptor.
+    /// </summary>
+    [Fact]
+    public void Default_registry_contains_every_shipped_plugin()
+    {
+        var shipped = typeof(PluginSecretPurpose).Assembly.GetTypes()
+            .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(IIntegrationPlugin).IsAssignableFrom(t))
+            .Select(t => ((IIntegrationPlugin)Activator.CreateInstance(t)!).Descriptor)
+            .ToList();
+
+        shipped.Select(d => d.Id).Should().Contain(["quickbooks", "invoice-ninja"]);
+        PluginSecretPurpose.Default.All.Should().BeEquivalentTo(shipped);
+    }
 }

@@ -30,4 +30,9 @@
     <ProjectReference Include="..\FlowLedger.TestSupport\FlowLedger.TestSupport.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Task 5 wire fixtures live with the integration tests; the Invoice Ninja client and connection tests read the same files. -->
+    <None Include="..\FlowLedger.Integrations.Tests\Fixtures\InvoiceNinja\*.json" Link="Fixtures\InvoiceNinja\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

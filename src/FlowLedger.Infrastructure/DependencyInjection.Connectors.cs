@@ -41,6 +41,7 @@ public static partial class DependencyInjection
         services.AddSingleton<Application.Features.Integrations.Plugins.IIntegrationPlugin, QuickBooks.QuickBooksPlugin>();
         services.AddSingleton<Application.Features.Integrations.Plugins.IPluginRegistry, Application.Features.Integrations.Plugins.PluginRegistry>();
         AddPluginHosts(services, configuration);
+        AddInvoiceNinja(services);
         services.AddScoped<QuickBooks.QuickBooksConnection>();
         services.AddScoped<Application.Features.Integrations.IQuickBooksExchange, QuickBooks.QuickBooksExchange>();
         services.AddScoped<Application.Features.Integrations.IQuickBooksConnection>(sp => sp.GetRequiredService<QuickBooks.QuickBooksConnection>());
@@ -137,6 +138,32 @@ public static partial class DependencyInjection
         }
 
         return services;
+    }
+
+    /// <summary>
+    /// Invoice Ninja: <c>InvoiceNinja</c> options (bound, validated at start; off by default), the descriptor, its guarded clients (host gate
+    /// marker, pinned socket, plus the shared connector call guard: ledger and the <c>InvoiceNinja:CallsPaused</c> kill switch) and the scoped
+    /// connection, keyed by the descriptor id as the plugin registry expects.
+    /// </summary>
+    internal static void AddInvoiceNinja(IServiceCollection services)
+    {
+        const string id = InvoiceNinja.InvoiceNinjaPlugin.Id;
+        services.AddOptions<InvoiceNinja.InvoiceNinjaOptions>()
+            .BindConfiguration(InvoiceNinja.InvoiceNinjaOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<Application.Features.Integrations.Plugins.IIntegrationPlugin, InvoiceNinja.InvoiceNinjaPlugin>();
+        AddPluginHttpClient(services, id);
+        foreach (var local in new[] { false, true })
+        {
+            services.AddHttpClient(Integrations.PluginHttpClients.Name(id, local))
+                .AddConnectorCallGuard(id, "InvoiceNinja:CallsPaused",
+                    sp => new ConnectorCallPolicy(sp.GetRequiredService<IOptionsMonitor<InvoiceNinja.InvoiceNinjaOptions>>().CurrentValue.CallsPaused, 0, 0));
+        }
+
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddScoped<
+            Application.Features.Integrations.Plugins.IPluginActor, Integrations.NoHouseholdOwnerPluginActor>(services);
+        services.AddScoped<InvoiceNinja.InvoiceNinjaClient>();
+        services.AddKeyedScoped<Application.Features.Integrations.Plugins.IPluginConnection, InvoiceNinja.InvoiceNinjaConnection>(id);
     }
 
     private static bool FlagOn(IConfiguration configuration, string key) => bool.TryParse(configuration[key], out var on) && on;

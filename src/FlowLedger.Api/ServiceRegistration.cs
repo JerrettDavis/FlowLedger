@@ -108,6 +108,7 @@ internal static class ServiceRegistration
         services.AddScoped<IAuthorizationHandler, HouseholdOperatorHandler>();
         services.AddScoped<IAuthorizationHandler, TenantRoleHandler>();
         services.AddScoped<TenantRoleAccessor>();
+        services.AddScoped<FlowLedger.Application.Features.Integrations.Plugins.IPluginActor, HouseholdOwnerPluginActor>(); // replaces the fail-closed default
         services.AddScoped<IActingLogin, HeaderActingLogin>();
         services.AddSingleton<IAuthorizationMiddlewareResultHandler, HouseholdAuthorizationResultHandler>();
 
