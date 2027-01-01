@@ -26,8 +26,11 @@ internal sealed partial class SameOriginRedirectHandler : DelegatingHandler
     /// <summary>Most redirects followed per request (so at most four calls reach the Bridge for one logical request).</summary>
     internal const int MaxRedirects = 3;
 
-    /// <summary>Overall limit for all hops after the first response.</summary>
-    internal static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(8);
+    /// <summary>
+    /// Overall limit for all hops after the first response. A followed request is the real data request, so it gets the same fair wait
+    /// as a plain one (see <see cref="SimpleFinResilience"/>): this stays inside the 60 s attempt timeout with room for the first reply.
+    /// </summary>
+    internal static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(45);
 
     /// <summary>Pause before each hop, so a "not ready yet" answer has a moment to become ready instead of being asked again at once.</summary>
     internal static readonly TimeSpan HopDelay = TimeSpan.FromSeconds(1);

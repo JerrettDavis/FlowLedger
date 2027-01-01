@@ -38,7 +38,7 @@ public static class ServiceCollectionExtensions
             http.BaseAddress = new Uri(clean.ToString().TrimEnd('/') + "/");
             http.DefaultRequestHeaders.Authorization =
                 new AuthenticationHeaderValue("Basic", Convert.ToBase64String(Encoding.UTF8.GetBytes(userInfo)));
-        })
+        }, SimpleFinResilience.Apply)
         // The factory pools handlers across households. Never persist Bridge cookies across clients.
         .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false })
         // Auto-redirect stays off so credentials cannot follow a redirect to another host. This follows a few 307/308 replies to the SAME
