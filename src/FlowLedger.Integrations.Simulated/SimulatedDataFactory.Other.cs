@@ -10,10 +10,10 @@ public static partial class SimulatedDataFactory
         string accountId,
         TenantId tenantId,
         int baseSeed,
-        int historyMonths)
+        int historyMonths,
+        DateOnly today)
     {
         var faker = MakeFaker(tenantId, baseSeed, slotIndex: 15);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var start = today.AddMonths(-historyMonths);
 
         // Monthly contributions (20th) from checking
@@ -40,10 +40,10 @@ public static partial class SimulatedDataFactory
         string accountId,
         TenantId tenantId,
         int baseSeed,
-        int historyMonths)
+        int historyMonths,
+        DateOnly today)
     {
         var faker = MakeFaker(tenantId, baseSeed, slotIndex: 13);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var start = today.AddMonths(-historyMonths);
 
         for (var d = start; d <= today; d = d.AddMonths(1))

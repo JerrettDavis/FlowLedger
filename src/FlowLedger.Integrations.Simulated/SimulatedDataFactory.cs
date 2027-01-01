@@ -32,12 +32,13 @@ public static partial class SimulatedDataFactory
             .AsReadOnly();
     }
 
-    /// <summary>Returns ALL transactions for a given provider account id.</summary>
+    /// <summary>Returns ALL transactions for a given provider account id, with history ending at <paramref name="today"/> (from the caller's injected clock).</summary>
     public static IReadOnlyList<ProviderTransaction> GetTransactions(
         string providerAccountId,
         TenantId tenantId,
         int baseSeed,
-        int historyMonths)
+        int historyMonths,
+        DateOnly today)
     {
         var descriptor = BuildAccountDescriptors(tenantId, baseSeed)
             .FirstOrDefault(d => d.Account.ProviderId == providerAccountId);
@@ -47,7 +48,7 @@ public static partial class SimulatedDataFactory
             return Array.Empty<ProviderTransaction>();
         }
 
-        return GenerateTransactions(descriptor, tenantId, baseSeed, historyMonths)
+        return GenerateTransactions(descriptor, tenantId, baseSeed, historyMonths, today)
             .OrderBy(t => t.PostedDate)
             .ToList()
             .AsReadOnly();
@@ -129,16 +130,17 @@ public static partial class SimulatedDataFactory
         AccountDescriptor descriptor,
         TenantId tenantId,
         int baseSeed,
-        int historyMonths)
+        int historyMonths,
+        DateOnly today)
     {
         return descriptor.AccountType switch
         {
-            "CHECKING" => GenerateCheckingTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths),
-            "SAVINGS" => GenerateSavingsTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths),
-            "CREDIT" => GenerateCreditTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths),
-            "CREDIT2" => GenerateApexCardTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths),
-            "INVESTMENT" => GenerateInvestmentTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths),
-            "MORTGAGE" => GenerateMortgageTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths),
+            "CHECKING" => GenerateCheckingTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths, today),
+            "SAVINGS" => GenerateSavingsTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths, today),
+            "CREDIT" => GenerateCreditTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths, today),
+            "CREDIT2" => GenerateApexCardTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths, today),
+            "INVESTMENT" => GenerateInvestmentTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths, today),
+            "MORTGAGE" => GenerateMortgageTransactions(descriptor.Account.ProviderId, tenantId, baseSeed, historyMonths, today),
             _ => Enumerable.Empty<ProviderTransaction>(),
         };
     }

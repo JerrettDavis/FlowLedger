@@ -9,10 +9,10 @@ public static partial class SimulatedDataFactory
         string accountId,
         TenantId tenantId,
         int baseSeed,
-        int historyMonths)
+        int historyMonths,
+        DateOnly today)
     {
         var faker = MakeFaker(tenantId, baseSeed, slotIndex: 11);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var start = today.AddMonths(-historyMonths);
 
         // Monthly savings transfer from checking (3rd of each month)
@@ -55,10 +55,10 @@ public static partial class SimulatedDataFactory
         string accountId,
         TenantId tenantId,
         int baseSeed,
-        int historyMonths)
+        int historyMonths,
+        DateOnly today)
     {
         var faker = MakeFaker(tenantId, baseSeed, slotIndex: 12);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var start = today.AddMonths(-historyMonths);
 
         // Subscriptions (monthly)
@@ -122,10 +122,10 @@ public static partial class SimulatedDataFactory
         string accountId,
         TenantId tenantId,
         int baseSeed,
-        int historyMonths)
+        int historyMonths,
+        DateOnly today)
     {
         var faker = MakeFaker(tenantId, baseSeed, slotIndex: 14);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var start = today.AddMonths(-historyMonths);
 
         // Travel / transport on rewards card

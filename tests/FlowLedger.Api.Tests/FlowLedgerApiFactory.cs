@@ -3,6 +3,7 @@ using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.SharedKernel;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -140,13 +141,22 @@ public class FlowLedgerApiFactory : WebApplicationFactory<Program>, IAsyncLifeti
     public DateOnly ServerToday => DateOnly.FromDateTime(ServerNow.UtcDateTime);
 
     /// <summary>Creates an HttpClient pre-configured with the test API key and demo tenant header.</summary>
-    public HttpClient CreateAuthenticatedClient(Guid? tenantId = null)
+    public HttpClient CreateAuthenticatedClient(Guid? tenantId = null) => Authenticate(CreateClient(), tenantId);
+
+    /// <summary>Adds the test API key and tenant header to a client of this factory or of a host derived from it (e.g. <see cref="WithClock"/>).</summary>
+    public static HttpClient Authenticate(HttpClient client, Guid? tenantId = null)
     {
-        var client = CreateClient();
         client.DefaultRequestHeaders.Add("Authorization", $"Bearer {DevApiKey}");
         client.DefaultRequestHeaders.Add("X-Tenant-Id", (tenantId ?? DemoTenantId).ToString());
         return client;
     }
+
+    /// <summary>
+    /// A host on the same database whose injected <see cref="TimeProvider"/> is <paramref name="clock"/>, for tests whose outcome depends on the
+    /// date (tax years, month boundaries) and so must not follow the real calendar. Dispose it when the test is done.
+    /// </summary>
+    public WebApplicationFactory<Program> WithClock(TimeProvider clock) =>
+        WithWebHostBuilder(b => b.ConfigureTestServices(services => services.AddSingleton(clock)));
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
