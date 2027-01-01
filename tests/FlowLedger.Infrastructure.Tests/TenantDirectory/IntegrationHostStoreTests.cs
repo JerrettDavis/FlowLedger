@@ -212,6 +212,64 @@ public sealed class IntegrationHostStoreTests(IntegrationTestFixture fixture) : 
     }
 
     [DockerFact]
+    public async Task A_tenant_at_the_pending_cap_can_still_look_up_a_host_that_is_not_pending()
+    {
+        await using var h = await NewAsync();
+        var tenant = TestTenantContext.New();
+        var store = h.For(tenant);
+        var op = h.Operator();
+
+        // Hosts other tenants asked for and the operator already decided.
+        foreach (var (i, status) in new[] { (90, HostStatus.Approved), (91, HostStatus.Rejected), (92, HostStatus.Revoked) })
+        {
+            await h.For(TestTenantContext.New()).RequestAsync(Plugin, Host(i), CancellationToken.None);
+            await op.DecideAsync(Plugin, Host(i), status, null, CancellationToken.None);
+        }
+
+        await h.For(TestTenantContext.New()).RequestAsync(Plugin, Host(93), CancellationToken.None);   // someone else's, still pending
+        for (var i = 0; i < IntegrationHostLimits.MaxPendingPerTenant; i++)
+        {
+            await store.RequestAsync(Plugin, Host(i), CancellationToken.None);
+        }
+
+        // At the pending cap: a decided host is answered (and recorded as this tenant's request), it does not add a pending one.
+        (await store.RequestAsync(Plugin, Host(90), CancellationToken.None)).Status.Should().Be(HostStatus.Approved);
+        (await store.RequestAsync(Plugin, Host(91), CancellationToken.None)).Status.Should().Be(HostStatus.Rejected);
+        (await store.RequestAsync(Plugin, Host(92), CancellationToken.None)).Status.Should().Be(HostStatus.Revoked);
+        (await store.RequestAsync(Plugin, "https://invoicing.co", CancellationToken.None)).Status.Should().Be(HostStatus.Official);
+        (await h.RequestRowsAsync(tenant)).Should().Be(IntegrationHostLimits.MaxPendingPerTenant + 3, "official hosts never get a request row");
+
+        // A host that is still pending (new, or pending for someone else) is capped.
+        var pendingElsewhere = () => store.RequestAsync(Plugin, Host(93), CancellationToken.None);
+        (await pendingElsewhere.Should().ThrowAsync<PluginValidationException>()).Which.Field.Should().Be("baseUrl");
+        var brandNew = () => store.RequestAsync(Plugin, Host(94), CancellationToken.None);
+        (await brandNew.Should().ThrowAsync<PluginValidationException>()).Which.Field.Should().Be("baseUrl");
+    }
+
+    [DockerFact]
+    public async Task Looking_up_a_decided_host_still_counts_toward_the_daily_cap()
+    {
+        await using var h = await NewAsync();
+        var tenant = TestTenantContext.New();
+        var store = h.For(tenant);
+        var op = h.Operator();
+        for (var i = 0; i < IntegrationHostLimits.MaxRequestsPerTenantPerDay + 1; i++)
+        {
+            await h.For(TestTenantContext.New()).RequestAsync(Plugin, Host(i), CancellationToken.None);
+            await op.DecideAsync(Plugin, Host(i), HostStatus.Approved, null, CancellationToken.None);
+        }
+
+        for (var i = 0; i < IntegrationHostLimits.MaxRequestsPerTenantPerDay; i++)
+        {
+            (await store.RequestAsync(Plugin, Host(i), CancellationToken.None)).Status.Should().Be(HostStatus.Approved);
+        }
+
+        var act = () => store.RequestAsync(Plugin, Host(IntegrationHostLimits.MaxRequestsPerTenantPerDay), CancellationToken.None);
+        (await act.Should().ThrowAsync<PluginValidationException>()).Which.Field.Should().Be("baseUrl");
+        (await store.RequestAsync(Plugin, Host(0), CancellationToken.None)).Status.Should().Be(HostStatus.Approved, "asking again is not a new request");
+    }
+
+    [DockerFact]
     public async Task Daily_cap_is_enforced()
     {
         await using var h = await NewAsync();

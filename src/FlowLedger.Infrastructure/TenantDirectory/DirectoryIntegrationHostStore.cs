@@ -65,8 +65,11 @@ internal sealed class DirectoryIntegrationHostStore(
             return await DecisionAsync(plugin.Id, normalized!, ct);   // already asked: idempotent, not counted again
         }
 
+        // The daily cap counts every new request row; the pending cap only a request that would add a host still awaiting a decision (a new
+        // host, or one still pending for someone else). A tenant at the pending cap can still look up a host the operator already decided.
         var now = clock.GetUtcNow();
-        await EnforceLimitsAsync(now, ct);
+        var existing = await DecisionAsync(plugin.Id, normalized!, ct);
+        await EnforceLimitsAsync(now, countsAsPending: existing.Status == HostStatus.Pending, ct);
 
         await using (var db = directory.Create())
         {
@@ -221,9 +224,10 @@ internal sealed class DirectoryIntegrationHostStore(
 
     /// <summary>
     /// Both limits count the current tenant's request rows only (the ledger filter scopes them): those whose global decision is still Pending,
-    /// and those made in the last 24 hours.
+    /// and those made in the last 24 hours. The daily cap applies to every new request row; the pending cap only when
+    /// <paramref name="countsAsPending"/> (the requested host has no decision yet).
     /// </summary>
-    private async Task EnforceLimitsAsync(DateTimeOffset now, CancellationToken ct)
+    private async Task EnforceLimitsAsync(DateTimeOffset now, bool countsAsPending, CancellationToken ct)
     {
         var requests = ledger.Set<IntegrationHostRequest>().AsNoTracking();
         var since = now.AddDays(-1);
@@ -231,6 +235,11 @@ internal sealed class DirectoryIntegrationHostStore(
         {
             throw new PluginValidationException("baseUrl",
                 $"You can submit at most {IntegrationHostLimits.MaxRequestsPerTenantPerDay} hosts for validation per day. Try again tomorrow.");
+        }
+
+        if (!countsAsPending)
+        {
+            return;
         }
 
         var mine = await requests.Select(r => new { r.PluginId, r.Host }).ToListAsync(ct);

@@ -32,7 +32,7 @@ A server that is not official must be approved before FlowLedger sends it a toke
 3. An operator approves or rejects the server (API only for now: the pending queue and decide routes, available to the household owner). With `IntegrationHosts__AutoApprove=true` a server whose checks all pass is approved automatically, unless the operator rejected or revoked it while the checks ran: an operator decision is never overwritten. A rejection shows its reason on your card.
 4. Once the server is approved, enter the token and connect.
 
-Each tenant may have at most 5 submissions pending at once and may submit at most 10 times in 24 hours; beyond that a submission is refused with an error on the address field.
+Each tenant may have at most 5 submissions pending at once and may submit at most 10 times in 24 hours; beyond that a submission is refused with an error on the address field. The pending limit only applies to a server that is still waiting for a decision: a server the operator already approved (or refused) is always answered, so it still counts toward the daily limit but never toward the pending one.
 
 Known limitation: in `IntegrationHosts__Mode=Open` with the directory on, the card does not know the mode. For a server it does not recognise it still shows Submit for validation, and it only shows the token field once the server is approved. The API itself accepts any valid server in Open mode (the setup route connects without an approval), except a server the operator rejected or revoked: that stays refused in every mode.
 
