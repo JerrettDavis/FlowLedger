@@ -9,7 +9,7 @@
             <summary>Invoice Ninja setup guide</summary>
             <ol class="pl-5">
                 <li>In Invoice Ninja open Settings, Account Management, Integrations, API tokens and create a token.</li>
-                <li>Use invoicing.co for the hosted service. For your own server, enter its https address (the server root, no sub-path) and submit it for validation first.</li>
+                <li>Use invoicing.co for the hosted service. For your own server, enter its https address (the server root, no sub-path) and submit it for validation first. On a self-hosted install the household owner can connect a server on the local network directly.</li>
                 <li>Paste the token. It is stored encrypted and never shown again.</li>
             </ol>
             <p>Disconnect removes the token from FlowLedger but cannot revoke it. Delete the token in Invoice Ninja as well.</p>
@@ -62,8 +62,10 @@
                     <input aria-label="Server address" autocomplete="off" spellcheck="false" maxlength="256" @bind="_url" @bind:event="oninput" />
                 </label>
                 <div><MudButton Size="Size.Small" Disabled="_busy" OnClick="UseOfficial">Use invoicing.co</MudButton></div>
-                @if (Official || Mine(_url) is { Status: "Approved" or "Official" } || _approvalsUnavailable)
+                @{ var direct = Official || Mine(_url) is { Status: "Approved" or "Official" } || _approvalsUnavailable; }
+                @if (direct || _status.LocalNetworkAllowed)
                 {
+                    @* The household owner of a self-hosted install may connect a local-network server without an approval; the API's gate still decides. *@
                     <label>API token
                         <input aria-label="API token" type="password" autocomplete="new-password" maxlength="512" @bind="_token" @bind:event="oninput" />
                     </label>
@@ -72,11 +74,18 @@
                     {
                         <MudText Typo="Typo.caption">Server approvals are not available on this installation, so only the official host works unless the administrator allows any server.</MudText>
                     }
+                    else if (!direct)
+                    {
+                        <MudText Typo="Typo.caption">As the household owner you can connect a server on your local network directly (plain http is allowed there). A public server still has to be validated first.</MudText>
+                    }
                 }
-                else
+                @if (!direct)
                 {
-                    <MudText Typo="Typo.body2">Your own server has to be validated before FlowLedger will send a token to it. An operator approves it after an automatic check.</MudText>
-                    <div><MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || string.IsNullOrWhiteSpace(_url))" OnClick="SubmitAsync">Submit for validation</MudButton></div>
+                    @if (!_status.LocalNetworkAllowed)
+                    {
+                        <MudText Typo="Typo.body2">Your own server has to be validated before FlowLedger will send a token to it. An operator approves it after an automatic check.</MudText>
+                    }
+                    <div><MudButton Variant="@(_status.LocalNetworkAllowed ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" Disabled="@(_busy || string.IsNullOrWhiteSpace(_url))" OnClick="SubmitAsync">Submit for validation</MudButton></div>
                 }
                 @HostDecision(Mine(_url))
             </MudStack>

@@ -69,7 +69,14 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         }
     }
 
+    /// <summary>The connection's state, plus whether the acting login may connect a local-network server directly (the gate's own rule).</summary>
     public async Task<PluginStatus> StatusAsync(CancellationToken ct)
+    {
+        var status = await CurrentStatusAsync(ct);
+        return status.Enabled ? status with { LocalNetworkAllowed = gate.AllowsLocalNetwork(Plugin, await actor.IsHouseholdOwnerAsync(ct)) } : status;
+    }
+
+    private async Task<PluginStatus> CurrentStatusAsync(CancellationToken ct)
     {
         if (!options.CurrentValue.Enabled)
         {

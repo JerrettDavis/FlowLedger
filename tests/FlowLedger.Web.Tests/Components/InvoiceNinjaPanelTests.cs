@@ -94,6 +94,37 @@ public sealed class InvoiceNinjaPanelTests : BunitContext, IAsyncLifetime
         handler.Calls.Should().NotContain("POST /api/integrations/plugins/invoice-ninja/hosts");
     }
 
+    private const string NotConnectedLocalAllowed =
+        """{"pluginId":"invoice-ninja","enabled":true,"connected":false,"company":null,"host":null,"state":"NotConnected","message":null,"localNetworkAllowed":true}""";
+
+    [Fact]
+    public async Task Household_owner_connects_a_local_server_directly()
+    {
+        using var handler = new Handler(NotConnectedLocalAllowed);
+        var panel = Render(handler);
+        panel.Find("input[aria-label='Server address']").Input("http://192.168.1.20");
+
+        panel.FindAll("input[type=password]").Should().ContainSingle("the household owner may connect a local server without an approval");
+        panel.Find("input[type=password]").Input("tok-123");
+        await Click(panel, "Connect");
+
+        handler.Setup.GetProperty("baseUrl").GetString().Should().Be("http://192.168.1.20");
+        handler.Calls.Should().NotContain("POST /api/integrations/plugins/invoice-ninja/hosts");
+        // A public server of the owner's still needs an approval, so submitting for validation stays on offer.
+        panel.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Submit for validation");
+    }
+
+    [Fact]
+    public void Without_the_local_network_exception_a_local_server_goes_through_validation()
+    {
+        using var handler = new Handler(NotConnected);
+        var panel = Render(handler);
+        panel.Find("input[aria-label='Server address']").Input("http://192.168.1.20");
+
+        panel.FindAll("input[type=password]").Should().BeEmpty();
+        panel.FindAll("button").Select(b => b.TextContent.Trim()).Should().Contain("Submit for validation").And.NotContain("Connect");
+    }
+
     [Fact]
     public void Pending_shows_status_and_hides_token_field()
     {

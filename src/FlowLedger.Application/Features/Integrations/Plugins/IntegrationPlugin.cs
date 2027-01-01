@@ -56,7 +56,14 @@ internal sealed record PluginStatus(
     string? Company,
     string? Host,
     string State,
-    string? Message);
+    string? Message)
+{
+    /// <summary>
+    /// The acting login may connect a local-network server without an approval (the gate's household-owner exception: household tenant, Owner
+    /// role, not <c>SAAS_MODE</c>). Only tells the card which form to show; the gate still decides every save and request.
+    /// </summary>
+    public bool LocalNetworkAllowed { get; init; }
+}
 
 internal sealed record PluginSetup(string BaseUrl, string Token);
 

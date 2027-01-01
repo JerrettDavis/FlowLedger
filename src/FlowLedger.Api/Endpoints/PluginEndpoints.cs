@@ -27,6 +27,7 @@ internal static class PluginEndpoints
                     enabled = status?.Enabled ?? false,
                     connected = status?.Connected ?? false,
                     state = status?.State ?? "Disabled",
+                    localNetworkAllowed = status?.LocalNetworkAllowed ?? false,
                 });
             }
 

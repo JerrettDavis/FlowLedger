@@ -4,7 +4,8 @@ namespace FlowLedger.Web.ApiClient;
 public sealed partial class FlowLedgerApiClient
 {
     /// <summary>State is one of Disabled, NotConnected, Connected, NeedsAttention or HostPending.</summary>
-    internal sealed record PluginStatusDto(string PluginId, bool Enabled, bool Connected, string? Company, string? Host, string State, string? Message);
+    internal sealed record PluginStatusDto(string PluginId, bool Enabled, bool Connected, string? Company, string? Host, string State, string? Message,
+        bool LocalNetworkAllowed = false);
     internal sealed record PluginTestDto(bool Ok, string? Company, string? Error);
     internal sealed record PluginProbeDto(bool Reachable, bool TlsValid, bool PublicAddressesOnly, bool Fingerprint, bool AllPassed, string? Detail);
     /// <summary>Status is one of Official, Approved, Pending, Rejected or Revoked.</summary>

@@ -521,6 +521,11 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
         var hosted = () => saas.Connection(fixture.CreateDbContext(tenant), tenant, householdOwner: true).ConfigureAsync(Setup("http://192.168.1.20"), default);
         (await hosted.Should().ThrowAsync<PluginValidationException>()).Which.Field.Should().Be("baseUrl");
         saas.Server.Requests.Should().BeEmpty();
+
+        // The status tells the card the same thing the gate enforces.
+        (await selfHosted.Connection(fixture.CreateDbContext(tenant), tenant, householdOwner: true).StatusAsync(default)).LocalNetworkAllowed.Should().BeTrue();
+        (await selfHosted.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default)).LocalNetworkAllowed.Should().BeFalse();
+        (await saas.Connection(fixture.CreateDbContext(tenant), tenant, householdOwner: true).StatusAsync(default)).LocalNetworkAllowed.Should().BeFalse();
     }
 
     [DockerFact]

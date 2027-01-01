@@ -159,4 +159,23 @@ public sealed class InvoiceNinjaEndpointTests(InvoiceNinjaApiFactory factory)
         factory.Sent.Should().Contain(r => r.RequestUri == new Uri("http://192.168.1.20/api/v1/ping"));
         (await household.PostAsync(Ninja + "/disconnect", null)).EnsureSuccessStatusCode();
     }
+
+    [Fact]
+    public async Task Status_tells_only_the_self_hosted_household_owner_that_a_local_server_is_allowed()
+    {
+        using var tenant = factory.CreateAuthenticatedClient(Guid.NewGuid());
+        using var household = factory.CreateAuthenticatedClient(FlowLedgerApiFactory.DemoTenantId);
+
+        (await household.GetFromJsonAsync<JsonElement>(Ninja + "/status")).GetProperty("localNetworkAllowed").GetBoolean().Should().BeTrue();
+        (await tenant.GetFromJsonAsync<JsonElement>(Ninja + "/status")).GetProperty("localNetworkAllowed").GetBoolean().Should().BeFalse();
+        (await household.GetFromJsonAsync<JsonElement>(Base + "/")).EnumerateArray().Single(p => p.GetProperty("id").GetString() == "invoice-ninja")
+            .GetProperty("localNetworkAllowed").GetBoolean().Should().BeTrue();
+        (await tenant.GetFromJsonAsync<JsonElement>(Base + "/")).EnumerateArray().Single(p => p.GetProperty("id").GetString() == "invoice-ninja")
+            .GetProperty("localNetworkAllowed").GetBoolean().Should().BeFalse();
+
+        // A hosted (SAAS_MODE) installation never offers it, not even to the household tenant.
+        using var hosted = factory.WithWebHostBuilder(b => b.UseSetting("SAAS_MODE", "true"));
+        using var hostedHousehold = FlowLedgerApiFactory.Authenticate(hosted.CreateClient(), FlowLedgerApiFactory.DemoTenantId);
+        (await hostedHousehold.GetFromJsonAsync<JsonElement>(Ninja + "/status")).GetProperty("localNetworkAllowed").GetBoolean().Should().BeFalse();
+    }
 }

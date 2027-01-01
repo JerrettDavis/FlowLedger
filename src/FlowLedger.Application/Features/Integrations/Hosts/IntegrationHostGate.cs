@@ -49,10 +49,10 @@ internal sealed class IntegrationHostGate(IIntegrationHostStore? store, Integrat
     {
         if (!plugin.RequiresHostAllowlist)
         {
-            return UrlRules(baseUrl, isHouseholdOwner);
+            return UrlRules(baseUrl, AllowsLocalNetwork(plugin, isHouseholdOwner));
         }
 
-        if (isHouseholdOwner && !options.SaasMode && UrlRules(baseUrl, allowLocal: true) is { Allowed: true, LocalNetwork: true } local)
+        if (AllowsLocalNetwork(plugin, isHouseholdOwner) && UrlRules(baseUrl, allowLocal: true) is { Allowed: true, LocalNetwork: true } local)
         {
             return local;
         }
@@ -94,6 +94,13 @@ internal sealed class IntegrationHostGate(IIntegrationHostStore? store, Integrat
             _ => Refused(decision, normalized!),
         };
     }
+
+    /// <summary>
+    /// Whether <see cref="CheckAsync"/> lets this actor reach a local-network address for the plugin: the household owner, and for a plugin that
+    /// requires the allowlist only on a self-hosted install (never under <c>SAAS_MODE</c>). The one rule behind both the gate and the status flag.
+    /// </summary>
+    public bool AllowsLocalNetwork(PluginDescriptor plugin, bool isHouseholdOwner) =>
+        isHouseholdOwner && (!plugin.RequiresHostAllowlist || !options.SaasMode);
 
     private static HostGateResult Refused(HostDecision decision, string normalized) =>
         new(false, decision.Status, normalized,
