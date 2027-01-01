@@ -28,6 +28,7 @@ superseding ADR named). Add a new ADR as the next number and add it to this tabl
 | [0022](0022-public-signup-identity.md) | Public sign-up: local accounts + social providers | Proposed |
 | [0023](0023-tenant-data-protection.md) | Tenant data protection: encryption, RLS, sharding, decoupled identity | Proposed |
 | [0024](0024-billing-and-licensing.md) | Billing, entitlements and fallback-version licensing | Proposed |
+| [0025](0025-integration-plugins.md) | Integration plugins: contract, connection storage, host allowlist | Accepted |
 
 ## Decisions with no ADR yet
 

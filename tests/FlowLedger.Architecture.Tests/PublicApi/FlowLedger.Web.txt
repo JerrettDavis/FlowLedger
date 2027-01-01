@@ -82,6 +82,7 @@ class FlowLedger.Web.Components.Shared.DashboardCard
 class FlowLedger.Web.Components.Shared.DateRangeSelector
 class FlowLedger.Web.Components.Shared.EmptyState
 class FlowLedger.Web.Components.Shared.FocusHeadingOnNavigate
+class FlowLedger.Web.Components.Shared.InvoiceNinjaPanel
 class FlowLedger.Web.Components.Shared.PageHeader
 class FlowLedger.Web.Components.Shared.QueryChart
 class FlowLedger.Web.Components.Shared.QuickBooksPanel
