@@ -24,6 +24,17 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
 
     private static string Provider(TestTenantContext tenant) => $"InvoiceNinja-{tenant.UserId:N}";
 
+    /// <summary>The token sealed in the tenant's own row (empty for a disconnect's token-free tombstone), opened with the rig's key.</summary>
+    private async Task<string> StoredTokenAsync(InvoiceNinjaRig rig, TestTenantContext tenant)
+    {
+        await using var db = fixture.CreateDbContext(tenant);
+        var row = await db.ProviderConnections.SingleAsync(r => r.ProviderName == Provider(tenant));
+        var sealedState = await db.ProviderConnections.Where(r => r.Id == row.Id).Select(x => EF.Property<string>(x, "BridgeSecrets")).SingleAsync();
+        var ring = DependencyInjection.SecretsKeyRing(rig.Config, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey");
+        var json = FlowLedger.Infrastructure.DataSafety.SecretBox.Open(sealedState, ring, FlowLedger.Infrastructure.DataSafety.SecretBox.Aad(tenant.TenantId, InvoiceNinjaPlugin.Definition.SecretPurpose, row.Id));
+        return JsonDocument.Parse(json!).RootElement.GetProperty("Token").GetString()!;
+    }
+
     [DockerFact]
     public async Task Configure_stores_sealed_secret_and_status_never_contains_token()
     {
@@ -313,7 +324,48 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
         test.Error.Should().Contain("changed");
         var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
         row.Status.Should().Be("NotConnected", "a test that raced a disconnect must not resurrect the deleted token");
-        (await fixture.CreateDbContext(tenant).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync()).Should().BeNull();
+        (await StoredTokenAsync(rig, tenant)).Should().BeEmpty("the disconnect's token-free tombstone stays");
+    }
+
+    [DockerFact]
+    public async Task A_disconnect_during_the_first_setup_ping_is_not_undone()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        rig.Server.Respond = _ =>
+        {
+            // There is no row yet: the disconnect still has to leave a mark the in-flight setup can see.
+            rig.Connection(fixture.CreateDbContext(tenant), tenant).DisconnectAsync(default).GetAwaiter().GetResult();
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+
+        var act = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+
+        (await act.Should().ThrowAsync<PluginValidationException>()).Which.Message.Should().Be(InvoiceNinjaConnection.ChangedMessage);
+        (await fixture.CreateDbContext(tenant).ProviderConnections.Where(r => r.Status == "Connected").CountAsync()).Should().Be(0);
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default)).State.Should().Be("NotConnected");
+    }
+
+    [DockerFact]
+    public async Task A_second_disconnect_during_a_setup_on_a_disconnected_row_is_not_undone()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).DisconnectAsync(default);
+        rig.Server.Respond = _ =>
+        {
+            rig.Connection(fixture.CreateDbContext(tenant), tenant).DisconnectAsync(default).GetAwaiter().GetResult();
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+
+        var act = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(token: Token + "2"), default);
+
+        (await act.Should().ThrowAsync<PluginValidationException>()).Which.Message.Should().Be(InvoiceNinjaConnection.ChangedMessage);
+        (await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync()).Status.Should().Be("NotConnected");
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default)).State.Should().Be("NotConnected");
     }
 
     [DockerFact]
@@ -334,7 +386,7 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
         (await act.Should().ThrowAsync<PluginValidationException>()).Which.Message.Should().Contain("changed");
         var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
         row.Status.Should().Be("NotConnected");
-        (await fixture.CreateDbContext(tenant).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync()).Should().BeNull();
+        (await StoredTokenAsync(rig, tenant)).Should().BeEmpty("the disconnect's token-free tombstone stays");
     }
 
     [DockerFact]
@@ -548,7 +600,7 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
         var row = await read.ProviderConnections.SingleAsync();
         row.Status.Should().Be("NotConnected");
         row.MemberProviderId.Should().BeEmpty("a later revocation of that host must not flag a disconnected row");
-        (await read.ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync()).Should().BeNull();
+        (await StoredTokenAsync(rig, tenant)).Should().BeEmpty("the token is dropped; a token-free tombstone marks the disconnect");
         (await read.Set<ExternalLink>().CountAsync()).Should().Be(1);
         var status = await rig.Connection(read, tenant).StatusAsync(default);
         status.State.Should().Be("NotConnected");
@@ -578,7 +630,7 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
 
         rig.Server.Requests.Should().ContainSingle();
         (await rig.Connection(fixture.CreateDbContext(a), a).StatusAsync(default)).State.Should().Be("Connected");
-        (await fixture.CreateDbContext(null).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync()).Should().NotBeNull();
+        (await StoredTokenAsync(rig, a)).Should().Be(Token, "the others' disconnects only wrote their own (token-free) rows");
     }
 
     [DockerFact]

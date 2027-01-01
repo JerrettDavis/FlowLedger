@@ -49,7 +49,7 @@ The gate is applied when a connection is saved, again after the connection test 
 ## Test and disconnect
 
 - Test connection sends an authenticated ping and shows the company name.
-- Disconnect removes the stored token and host from FlowLedger and keeps any links to Invoice Ninja records. It does not revoke the token in Invoice Ninja: delete the token there (Settings, Account Management, Integrations, API tokens).
+- Disconnect removes the stored token and host from FlowLedger (a token-free marker is stored in its place, so a connect or test still in flight can tell it happened) and keeps any links to Invoice Ninja records. It does not revoke the token in Invoice Ninja: delete the token there (Settings, Account Management, Integrations, API tokens).
 - If Test finds the token rejected (HTTP 401 or 403), the connection is marked "needs attention" until a later test passes or you connect again. A rate limit, a server error or a timeout does not change the connection state.
 - While the connection needs attention (a rejected token or a revoked server), the card still offers Test connection and Disconnect for the saved token, next to the form to connect again.
 - A test never writes a token; it only records the result. If you disconnect (or connect again) while a test or a connect is still waiting for Invoice Ninja, your newer action wins: the slower request saves nothing and says the connection changed, so a disconnected token is never brought back.

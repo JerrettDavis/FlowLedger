@@ -222,17 +222,25 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         }
     }
 
-    /// <summary>Drops the sealed token and the host binding; the row (status NotConnected) and every external link stay. No call is made.</summary>
+    /// <summary>
+    /// Drops the sealed token and the host binding; the row (status NotConnected) and every external link stay. No call is made. The token is
+    /// replaced by a freshly sealed token-free tombstone rather than null: the seal is randomised, so every disconnect changes <c>bridge_secrets</c>
+    /// (the row's concurrency token), and a disconnect with no row yet creates a NotConnected one. A setup or test that read the row before its
+    /// ping therefore always sees that a disconnect happened meanwhile and saves nothing, even for a row that was already disconnected.
+    /// </summary>
     public async Task DisconnectAsync(CancellationToken ct)
     {
         EnsureAvailable();
-        if (await FindRowAsync(ct) is not { } row)
+        var now = clock.GetUtcNow();
+        var row = await FindRowAsync(ct);
+        if (row is null)
         {
-            return;
+            row = ProviderConnectionRecord.Create(tenant.TenantId, Provider, string.Empty, Plugin.DisplayName, NotConnected, now);
+            db.ProviderConnections.Add(row);
         }
 
-        var now = clock.GetUtcNow();
-        db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue = null;
+        db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
+            SecretBox.SealV2(JsonSerializer.Serialize(new State(Login, string.Empty, string.Empty, null)), _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
         row.ResolveMember(string.Empty, now);
         row.UpdateStatus(NotConnected, now);
         ClearIssue(row);
@@ -240,7 +248,8 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         {
             await db.SaveChangesAsync(ct);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException
+            || ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation })
         {
             // Another request saved the connection between this read and this write: nothing was removed, so say so instead of failing.
             db.ChangeTracker.Clear();
