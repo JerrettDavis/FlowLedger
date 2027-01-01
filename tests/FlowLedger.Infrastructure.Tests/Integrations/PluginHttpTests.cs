@@ -33,6 +33,7 @@ public sealed class PluginHttpTests
         public Task<IReadOnlyList<HostDecision>> PendingAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task DecideAsync(string pluginId, string host, HostStatus status, string? reason, CancellationToken ct) => throw new NotSupportedException();
         public Task RecordProbeAsync(string pluginId, string host, HostProbeResult probe, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> ApproveIfPendingAsync(string pluginId, string host, string? reason, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class Stub(Func<HttpRequestMessage, HttpResponseMessage>? respond = null) : HttpMessageHandler

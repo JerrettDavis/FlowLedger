@@ -27,7 +27,7 @@ A server that is not official must be approved before FlowLedger sends it a toke
 
 1. Enter the server address and choose Submit for validation.
 2. FlowLedger probes the server automatically: it must be reachable, have a valid TLS certificate, resolve to public addresses only, and look like Invoice Ninja. The probe treats a 401 or 403 answer with the JSON body `{"message":"Invalid token"}` (plus one of Invoice Ninja's version headers) as the Invoice Ninja fingerprint. Submitting again within 10 minutes returns the stored result instead of probing again.
-3. An operator approves or rejects the server (API only for now: the pending queue and decide routes, available to the household owner). With `IntegrationHosts__AutoApprove=true` a server whose checks all pass is approved automatically. A rejection shows its reason on your card.
+3. An operator approves or rejects the server (API only for now: the pending queue and decide routes, available to the household owner). With `IntegrationHosts__AutoApprove=true` a server whose checks all pass is approved automatically, unless the operator rejected or revoked it while the checks ran: an operator decision is never overwritten. A rejection shows its reason on your card.
 4. Once the server is approved, enter the token and connect.
 
 Each tenant may have at most 5 submissions pending at once and may submit at most 10 times in 24 hours; beyond that a submission is refused with an error on the address field.
@@ -42,13 +42,14 @@ Approvals are global: once a host is approved, any tenant can use it. Rejecting 
 
 The approval list lives in the tenant directory. With `TenantProtection:Directory` off (the default) there is no store, so only official hosts work (the host request routes answer "unavailable"), unless `IntegrationHosts__Mode=Open` on a self-hosted install. The household owner on a self-hosted install may also connect to a local-network server.
 
-The gate is applied when a connection is saved and again before every request, and it fails closed.
+The gate is applied when a connection is saved, again right after the save (a host revoked while the connection test was in flight leaves the connection needing attention, not connected), before every request, and whenever the card shows a connected status. It fails closed. Plugin requests are never retried automatically, so every request passes the gate, and the plugin clients keep no cookies between requests.
 
 ## Test and disconnect
 
 - Test connection sends an authenticated ping and shows the company name.
 - Disconnect removes the stored token and host from FlowLedger and keeps any links to Invoice Ninja records. It does not revoke the token in Invoice Ninja: delete the token there (Settings, Account Management, Integrations, API tokens).
 - If Test finds the token rejected (HTTP 401 or 403), the connection is marked "needs attention" until a later test passes or you connect again. A rate limit, a server error or a timeout does not change the connection state.
+- While the connection needs attention (a rejected token or a revoked server), the card still offers Test connection and Disconnect for the saved token, next to the form to connect again.
 
 ## Webhooks
 

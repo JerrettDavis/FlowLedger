@@ -54,7 +54,8 @@ internal static class PluginHostEndpoints
                 await store.RecordProbeAsync(plugin.Id, decision.Host, result, ct);
                 if (options.AutoApprove && result.AllPassed)
                 {
-                    await store.DecideAsync(plugin.Id, decision.Host, HostStatus.Approved, "Approved automatically: every automated check passed.", ct);
+                    // Pending-to-Approved only: an operator who rejected or revoked the host while the probe ran keeps the last word.
+                    await store.ApproveIfPendingAsync(plugin.Id, decision.Host, "Approved automatically: every automated check passed.", ct);
                 }
 
                 decision = await store.FindAsync(plugin.Id, decision.Host, ct) ?? decision with { Probe = result };

@@ -12,6 +12,7 @@ using FlowLedger.Integrations.Abstractions;
 using FlowLedger.SharedKernel;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 using Microsoft.Extensions.Logging;
 
 namespace FlowLedger.Infrastructure.Tests.InvoiceNinja;
@@ -27,7 +28,8 @@ internal sealed class InvoiceNinjaRig : IDisposable
 
     private readonly ServiceProvider _provider;
 
-    public InvoiceNinjaRig(bool saas = true, bool enabled = true, bool encryption = true)
+    /// <param name="serviceDefaults">Adds the host's default HttpClient resilience (retrying GETs), as <c>FlowLedger.ServiceDefaults</c> does in the API.</param>
+    public InvoiceNinjaRig(bool saas = true, bool enabled = true, bool encryption = true, bool serviceDefaults = false)
     {
         Config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -39,6 +41,15 @@ internal sealed class InvoiceNinjaRig : IDisposable
         services.AddSingleton<IConfiguration>(Config);
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         services.AddSingleton<IProviderCallLedger>(Ledger);
+        if (serviceDefaults)
+        {
+            services.ConfigureHttpClientDefaults(http => http.AddStandardResilienceHandler(o =>
+            {
+                o.Retry.DisableFor(HttpMethod.Post, HttpMethod.Put, HttpMethod.Patch, HttpMethod.Delete);
+                o.Retry.Delay = TimeSpan.FromMilliseconds(10);
+            }));
+        }
+
         DependencyInjection.AddPluginHosts(services, Config);
         DependencyInjection.AddInvoiceNinja(services);
         services.AddSingleton<IHostAddressResolver>(Resolver);
@@ -112,6 +123,7 @@ internal sealed class InvoiceNinjaRig : IDisposable
         public Task<IReadOnlyList<HostDecision>> PendingAsync(CancellationToken ct) => throw new NotSupportedException();
         public Task DecideAsync(string pluginId, string host, HostStatus status, string? reason, CancellationToken ct) => throw new NotSupportedException();
         public Task RecordProbeAsync(string pluginId, string host, HostProbeResult probe, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> ApproveIfPendingAsync(string pluginId, string host, string? reason, CancellationToken ct) => throw new NotSupportedException();
     }
 
     internal sealed class FakeLedger : IProviderCallLedger

@@ -88,12 +88,20 @@ public sealed class PluginHostApiFactory : FlowLedgerApiFactory
 
         internal HostProbeResult Next { get; set; } = new(true, true, true, false, "The server answered, but not like this plugin's server.");
 
+        /// <summary>Runs while the probe is "awaiting the server", with the host being probed: lets a test make a decision mid-probe.</summary>
+        internal Func<string, Task>? During { get; set; }
+
         public int Calls => _calls;
 
-        Task<HostProbeResult> IHostProbe.ProbeAsync(string pluginId, string host, CancellationToken ct)
+        async Task<HostProbeResult> IHostProbe.ProbeAsync(string pluginId, string host, CancellationToken ct)
         {
             Interlocked.Increment(ref _calls);
-            return Task.FromResult(Next);
+            if (During is { } during)
+            {
+                await during(host);
+            }
+
+            return Next;
         }
     }
 
@@ -260,6 +268,35 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
         {
             factory.Probe.Next = new HostProbeResult(true, true, true, false, "The server answered, but not like this plugin's server.");
         }
+    }
+
+    [Theory]
+    [InlineData("Revoked")]
+    [InlineData("Rejected")]
+    public async Task Auto_approve_never_overwrites_a_decision_made_while_the_probe_ran(string decision)
+    {
+        using var auto = factory.WithWebHostBuilder(b => b.UseSetting("IntegrationHosts:AutoApprove", "true"));
+        using var tenant = auto.CreateClient();
+        tenant.DefaultRequestHeaders.Add("Authorization", $"Bearer {FlowLedgerApiFactory.DevApiKey}");
+        tenant.DefaultRequestHeaders.Add("X-Tenant-Id", Guid.NewGuid().ToString());
+        var probe = (PluginHostApiFactory.FakeProbe)auto.Services.GetRequiredService<IHostProbe>();
+        var host = NewHost();
+
+        // Every automated check passes, but the operator refuses the host while the probe is still waiting for the server.
+        probe.Next = new HostProbeResult(true, true, true, true, "ok");
+        probe.During = h => SetHostStatusAsync(h, decision);
+        try
+        {
+            var body = await (await tenant.PostAsJsonAsync(Requests, new { url = host })).Content.ReadFromJsonAsync<JsonElement>();
+            body.GetProperty("status").GetString().Should().Be(decision, "the operator's newer refusal wins over the automatic approval");
+        }
+        finally
+        {
+            probe.During = null;
+            probe.Next = new HostProbeResult(true, true, true, false, "The server answered, but not like this plugin's server.");
+        }
+
+        (await HostStatusAsync(host)).Should().Be(decision);
     }
 
     [Fact]
@@ -464,6 +501,29 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
         await using var cmd = new NpgsqlCommand("SELECT count(*) FROM directory.integration_hosts WHERE host = @host", conn);
         cmd.Parameters.AddWithValue("host", host);
         return (long)(await cmd.ExecuteScalarAsync())!;
+    }
+
+    private string DirectoryConnectionString =>
+        new NpgsqlConnectionStringBuilder(factory.ConnectionString) { Database = PluginHostApiFactory.DirectoryDatabase }.ConnectionString;
+
+    /// <summary>An operator decision written straight to the directory row (as a concurrent decide request would).</summary>
+    private async Task SetHostStatusAsync(string host, string status)
+    {
+        await using var conn = new NpgsqlConnection(DirectoryConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand("UPDATE directory.integration_hosts SET status = @status, decided_utc = now() WHERE host = @host", conn);
+        cmd.Parameters.AddWithValue("status", status);
+        cmd.Parameters.AddWithValue("host", host);
+        (await cmd.ExecuteNonQueryAsync()).Should().Be(1, "the request created the Pending row before probing");
+    }
+
+    private async Task<string?> HostStatusAsync(string host)
+    {
+        await using var conn = new NpgsqlConnection(DirectoryConnectionString);
+        await conn.OpenAsync();
+        await using var cmd = new NpgsqlCommand("SELECT status FROM directory.integration_hosts WHERE host = @host", conn);
+        cmd.Parameters.AddWithValue("host", host);
+        return (string?)await cmd.ExecuteScalarAsync();
     }
 
     private async Task<long> RequestRowsAsync(Guid tenant)

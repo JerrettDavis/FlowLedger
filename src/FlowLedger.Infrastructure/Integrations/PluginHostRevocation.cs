@@ -24,9 +24,7 @@ internal sealed class EfPluginHostRevocation(Func<IReadOnlyList<FlowLedgerDbCont
     {
         var now = clock.GetUtcNow();
         var prefix = plugin.ProviderPrefix;
-        var message = $"{plugin.DisplayName} can no longer connect to {normalizedHost}: the server is not approved on this installation any more. "
-            + "Your data is kept. Connect to an approved server to continue syncing.";
-        message = message.Length > Sync.EfProviderConnectionStore.MaxMessageLength ? message[..Sync.EfProviderConnectionStore.MaxMessageLength] : message;
+        var message = Message(plugin, normalizedHost);
         var marked = 0;
         foreach (var db in contexts())
         {
@@ -50,5 +48,13 @@ internal sealed class EfPluginHostRevocation(Func<IReadOnlyList<FlowLedgerDbCont
         }
 
         return marked;
+    }
+
+    /// <summary>The issue message for a connection whose host lost its approval (also written by a connection that finds this out itself).</summary>
+    internal static string Message(PluginDescriptor plugin, string normalizedHost)
+    {
+        var message = $"{plugin.DisplayName} can no longer connect to {normalizedHost}: the server is not approved on this installation any more. "
+            + "Your data is kept. Connect to an approved server to continue syncing.";
+        return message.Length > Sync.EfProviderConnectionStore.MaxMessageLength ? message[..Sync.EfProviderConnectionStore.MaxMessageLength] : message;
     }
 }

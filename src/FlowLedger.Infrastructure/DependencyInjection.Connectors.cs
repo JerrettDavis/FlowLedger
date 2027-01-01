@@ -104,7 +104,8 @@ public static partial class DependencyInjection
             sp.GetService<Application.Features.Integrations.Hosts.IIntegrationHostStore>(),   // null unless the directory is on: the gate fails closed
             sp.GetRequiredService<Application.Features.Integrations.Hosts.IntegrationHostOptions>()));
         services.AddHttpClient(Integrations.HostProbe.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(sp => Outbound.HomeAssistantWebhookSender.CreateHandler(sp.GetRequiredService<Outbound.IHostAddressResolver>()))
+            .ConfigurePrimaryHttpMessageHandler(PluginPrimaryHandler)
+            .WithoutRetries()
             .ConfigureHttpClient(c =>
             {
                 c.Timeout = Integrations.PluginHttpClients.Timeout;
@@ -118,8 +119,10 @@ public static partial class DependencyInjection
 
     /// <summary>
     /// One pair of named clients per plugin (public, and household-local so a connection opened under the local-network exception is never pooled
-    /// for anyone else): pinned-socket connect guard through the injectable resolver, no redirects, 20 s, 256 KB buffered responses, and a final
-    /// handler that refuses any request which did not come through <see cref="Integrations.PluginHttp"/> (and so through the host gate).
+    /// for anyone else): pinned-socket connect guard through the injectable resolver, no redirects, no cookies, 20 s, 256 KB buffered responses, and
+    /// a final handler that refuses any request which did not come through <see cref="Integrations.PluginHttp"/> (and so through the host gate).
+    /// The host's default resilience handler (<c>ConfigureHttpClientDefaults</c> in ServiceDefaults) is removed: a retry would re-send an
+    /// already-checked request, token included, without passing the gate again, so one call is one gate check and one attempt.
     /// </summary>
     internal static IServiceCollection AddPluginHttpClient(IServiceCollection services, string pluginId)
     {
@@ -128,7 +131,8 @@ public static partial class DependencyInjection
         foreach (var local in new[] { false, true })
         {
             services.AddHttpClient(Integrations.PluginHttpClients.Name(pluginId, local))
-                .ConfigurePrimaryHttpMessageHandler(sp => Outbound.HomeAssistantWebhookSender.CreateHandler(sp.GetRequiredService<Outbound.IHostAddressResolver>()))
+                .ConfigurePrimaryHttpMessageHandler(PluginPrimaryHandler)
+                .WithoutRetries()
                 .AddHttpMessageHandler(() => new Integrations.GateCheckedHandler())
                 .ConfigureHttpClient(c =>
                 {
@@ -139,6 +143,34 @@ public static partial class DependencyInjection
 
         return services;
     }
+
+    /// <summary>
+    /// The pinned-socket connect guard (<see cref="Outbound.HomeAssistantWebhookSender.CreateHandler(Outbound.IHostAddressResolver)"/>) with cookies off:
+    /// plugin and probe handlers are pooled across tenants, so a cookie one tenant's server set must never be sent on another tenant's request.
+    /// </summary>
+    private static HttpMessageHandler PluginPrimaryHandler(IServiceProvider sp)
+    {
+        var handler = Outbound.HomeAssistantWebhookSender.CreateHandler(sp.GetRequiredService<Outbound.IHostAddressResolver>());
+        handler.UseCookies = false;
+        return handler;
+    }
+
+    /// <summary>
+    /// Drops the resilience handlers the host adds to every client (<c>ConfigureHttpClientDefaults</c> in ServiceDefaults), so a plugin or probe call
+    /// is sent once: each attempt has to come through the host gate, and a pipeline retry would not. The stable counterpart of the experimental
+    /// <c>RemoveAllResilienceHandlers</c>.
+    /// </summary>
+    private static IHttpClientBuilder WithoutRetries(this IHttpClientBuilder builder) =>
+        builder.ConfigureAdditionalHttpMessageHandlers((handlers, _) =>
+        {
+            for (var i = handlers.Count - 1; i >= 0; i--)
+            {
+                if (handlers[i] is Microsoft.Extensions.Http.Resilience.ResilienceHandler)
+                {
+                    handlers.RemoveAt(i);
+                }
+            }
+        });
 
     /// <summary>
     /// Invoice Ninja: <c>InvoiceNinja</c> options (bound, validated at start; off by default), the descriptor, its guarded clients (host gate

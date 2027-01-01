@@ -294,6 +294,38 @@ public sealed class IntegrationHostStoreTests(IntegrationTestFixture fixture) : 
     }
 
     [DockerFact]
+    public async Task Automatic_approval_only_moves_a_host_that_is_still_pending()
+    {
+        await using var h = await NewAsync();
+        var op = h.Operator();
+        foreach (var i in new[] { 1, 2, 3 })
+        {
+            await h.For(TestTenantContext.New()).RequestAsync(Plugin, Host(i), CancellationToken.None);
+        }
+
+        await op.DecideAsync(Plugin, Host(2), HostStatus.Revoked, "Phishing", CancellationToken.None);
+        await op.DecideAsync(Plugin, Host(3), HostStatus.Rejected, "Not Invoice Ninja", CancellationToken.None);
+
+        (await op.ApproveIfPendingAsync(Plugin, "HTTPS://Billing1.Example.com./x", "auto", CancellationToken.None)).Should().BeTrue();
+        (await op.ApproveIfPendingAsync(Plugin, Host(2), "auto", CancellationToken.None)).Should().BeFalse();
+        (await op.ApproveIfPendingAsync(Plugin, Host(3), "auto", CancellationToken.None)).Should().BeFalse();
+        (await op.ApproveIfPendingAsync(Plugin, Host(1), "again", CancellationToken.None)).Should().BeFalse("already approved");
+        (await op.ApproveIfPendingAsync(Plugin, Host(9), "auto", CancellationToken.None)).Should().BeFalse("never requested: no row is created");
+        (await op.ApproveIfPendingAsync(Plugin, "https://invoicing.co", "auto", CancellationToken.None)).Should().BeFalse("official hosts are never stored");
+        (await op.ApproveIfPendingAsync(Plugin, "not a url", "auto", CancellationToken.None)).Should().BeFalse();
+
+        var approved = (await op.FindAsync(Plugin, Host(1), CancellationToken.None))!;
+        approved.Status.Should().Be(HostStatus.Approved);
+        approved.Reason.Should().Be("auto");
+        approved.DecidedAt.Should().Be(h.Clock.Now);
+        var revoked = (await op.FindAsync(Plugin, Host(2), CancellationToken.None))!;
+        revoked.Status.Should().Be(HostStatus.Revoked);
+        revoked.Reason.Should().Be("Phishing");
+        (await op.FindAsync(Plugin, Host(3), CancellationToken.None))!.Status.Should().Be(HostStatus.Rejected);
+        (await h.HostRowsAsync()).Should().Be(3);
+    }
+
+    [DockerFact]
     public async Task Invalid_hosts_are_refused_with_a_field_error()
     {
         await using var h = await NewAsync();

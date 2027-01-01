@@ -69,8 +69,8 @@ internal static class IntegrationHost
             return "The address contains characters that are not allowed (spaces, backslashes or percent-encoding).";
         }
 
-        var authority = Authority(text);
-        if (authority.Contains('@') || text.Contains('#'))
+        var hostPort = HostPortSegment(text);
+        if (hostPort.Contains('@') || text.Contains('#'))
         {
             return "The address must not contain a user name, password or fragment.";
         }
@@ -81,7 +81,7 @@ internal static class IntegrationHost
             return "Enter a valid https address.";
         }
 
-        if (uri.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 || authority.StartsWith('['))
+        if (uri.HostNameType is UriHostNameType.IPv4 or UriHostNameType.IPv6 || hostPort.StartsWith('['))
         {
             return "Use the server's domain name, not an IP address.";
         }
@@ -116,8 +116,11 @@ internal static class IntegrationHost
         return null;
     }
 
-    /// <summary>The raw authority (between <c>https://</c> and the first <c>/</c>, <c>?</c> or <c>#</c>), before any parser touches it.</summary>
-    private static string Authority(string text)
+    /// <summary>
+    /// The raw text between <c>https://</c> and the first <c>/</c>, <c>?</c> or <c>#</c> (host and port, plus any user info the caller then refuses),
+    /// before any parser touches it. A plain string slice: it decides nothing by itself.
+    /// </summary>
+    private static string HostPortSegment(string text)
     {
         var rest = text["https://".Length..];
         var end = rest.IndexOfAny(['/', '?', '#']);

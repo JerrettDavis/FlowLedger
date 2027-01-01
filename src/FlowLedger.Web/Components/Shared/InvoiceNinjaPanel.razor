@@ -48,6 +48,15 @@
             {
                 <MudAlert Severity="@(_status.State == "NeedsAttention" ? Severity.Warning : Severity.Info)" Class="mb-2">@_status.Message</MudAlert>
             }
+            @if (_status.State == "NeedsAttention")
+            {
+                @* The token is still stored: retry it (for example once the server is approved again) or remove it, without retyping anything. *@
+                <div class="d-flex gap-2 mb-2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="TestAsync">Test connection</MudButton>
+                    <MudButton Disabled="_busy" OnClick="DisconnectAsync">Disconnect</MudButton>
+                </div>
+                <MudText Typo="Typo.body2" Class="mb-2">Or connect again with a new server address or token:</MudText>
+            }
             <MudStack Spacing="2">
                 <label>Server address
                     <input aria-label="Server address" autocomplete="off" spellcheck="false" maxlength="256" @bind="_url" @bind:event="oninput" />
@@ -111,12 +120,47 @@
         }
     }
 
-    private static string? OriginOf(string? url) =>
-        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps
-            ? $"https://{uri.Authority}".ToLowerInvariant() : null;
+    private static readonly System.Globalization.IdnMapping Idn = new() { UseStd3AsciiRules = true, AllowUnassigned = false };
 
-    private FlowLedgerApiClient.PluginHostDto? Mine(string? url) =>
-        OriginOf(url) is { } origin ? _hosts.FirstOrDefault(h => string.Equals(OriginOf(h.Host), origin, StringComparison.Ordinal)) : null;
+    /// <summary>The canonical host the API answered for each address submitted here (typed text to host): the API's identity wins over ours.</summary>
+    private readonly Dictionary<string, string> _canonical = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The host identity the API keys the allowlist by (its IntegrationHost normalisation), used only to find this tenant's matching request:
+    /// lowercase ASCII with IDN converted to punycode, one trailing dot removed, the default port elided, path and query dropped. The API still
+    /// makes every decision; null when the address is not an https URL with a valid name.
+    /// </summary>
+    private static string? OriginOf(string? url)
+    {
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return null;
+        }
+
+        try
+        {
+            var idnHost = uri.IdnHost;
+            var name = idnHost.EndsWith('.') ? idnHost[..^1] : idnHost;
+            if (name.Length == 0)
+            {
+                return null;
+            }
+
+            var ascii = Idn.GetAscii(Idn.GetUnicode(name.ToLowerInvariant())).ToLowerInvariant();
+            return uri.IsDefaultPort ? $"https://{ascii}" : $"https://{ascii}:{uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        }
+        catch (Exception ex) when (ex is UriFormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private FlowLedgerApiClient.PluginHostDto? Mine(string? url)
+    {
+        var typed = url?.Trim() ?? "";
+        var origin = _canonical.TryGetValue(typed, out var canonical) ? canonical : OriginOf(typed);
+        return origin is null ? null : _hosts.FirstOrDefault(h => string.Equals(OriginOf(h.Host), origin, StringComparison.Ordinal));
+    }
 
     private void UseOfficial() => _url = OfficialOrigin;
 
@@ -133,8 +177,14 @@
 
     private Task SubmitAsync() => RunAsync(async () =>
     {
-        var result = await Api.RequestPluginHostAsync(Id, _url.Trim());
+        var typed = _url.Trim();
+        var result = await Api.RequestPluginHostAsync(Id, typed);
         _approvalsUnavailable = result is null;
+        if (result is { Host: { Length: > 0 } host })
+        {
+            _canonical[typed] = host;
+        }
+
         _hosts = await Api.MyPluginHostsAsync(Id);
         if (result is not null && Mine(_url) is null)
         {

@@ -1,8 +1,13 @@
 using System.Net;
+using FlowLedger.Application.Features.Integrations.Hosts;
 using FlowLedger.Application.Features.Integrations.Plugins;
 using FlowLedger.Infrastructure.Integrations;
+using FlowLedger.Infrastructure.InvoiceNinja;
 using FlowLedger.Integrations.Abstractions;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http.Resilience;
 
 namespace FlowLedger.Infrastructure.Tests.InvoiceNinja;
 
@@ -25,6 +30,54 @@ public sealed class InvoiceNinjaClientTests
         sent.Headers.GetValues("X-API-TOKEN").Should().Equal(Token);
         sent.Headers.GetValues("X-Requested-With").Should().Equal("XMLHttpRequest");
         sent.Headers.Accept.Should().ContainSingle(a => a.MediaType == "application/json");
+    }
+
+    [Fact]
+    public async Task A_503_is_not_retried_so_a_revocation_during_backoff_sends_no_second_token()
+    {
+        // With the API's default HttpClient resilience, a retry would re-send the already-checked request without passing the host gate again.
+        using var rig = new InvoiceNinjaRig(serviceDefaults: true);
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        rig.Server.Respond = _ =>
+        {
+            rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;   // the operator revokes while the client would back off
+            return InvoiceNinjaRig.Json(HttpStatusCode.ServiceUnavailable, "{}");
+        };
+
+        var act = () => rig.Client.PingAsync(InvoiceNinjaRig.Approved, Token, false, CancellationToken.None);
+
+        await act.Should().ThrowAsync<TransientProviderException>();
+        rig.Server.Requests.Count(r => r.Headers.Contains("X-API-TOKEN")).Should().Be(1, "no request after the revocation may carry the token");
+        rig.Ledger.Calls.Should().ContainSingle("the call guard records the one real attempt");
+    }
+
+    [Fact]
+    public void Plugin_and_probe_clients_never_retry_and_never_keep_cookies()
+    {
+        // The real wiring (no stubbed primary handler) under the API's default HttpClient resilience.
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.ConfigureHttpClientDefaults(http => http.AddStandardResilienceHandler());
+        var config = new ConfigurationBuilder().Build();
+        DependencyInjection.AddPluginHosts(services, config);
+        DependencyInjection.AddInvoiceNinja(services);
+        using var provider = services.BuildServiceProvider();
+        var factory = provider.GetRequiredService<IHttpMessageHandlerFactory>();
+
+        foreach (var name in new[] { PluginHttpClients.Name(InvoiceNinjaPlugin.Id, false), PluginHttpClients.Name(InvoiceNinjaPlugin.Id, true), HostProbe.HttpClientName })
+        {
+            var chain = new List<HttpMessageHandler>();
+            HttpMessageHandler? handler = factory.CreateHandler(name);
+            while (handler is not null)
+            {
+                chain.Add(handler);
+                handler = (handler as DelegatingHandler)?.InnerHandler;
+            }
+
+            chain.Should().NotContain(h => h is ResilienceHandler, $"{name}: a retry would skip the host gate that runs before the pipeline");
+            // Pooled across tenants: a cookie one tenant's server set must never be replayed on another tenant's request.
+            chain.Last().Should().BeOfType<SocketsHttpHandler>().Which.UseCookies.Should().BeFalse(name);
+        }
     }
 
     [Theory]

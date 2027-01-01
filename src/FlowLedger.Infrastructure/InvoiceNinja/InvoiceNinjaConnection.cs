@@ -22,7 +22,8 @@ namespace FlowLedger.Infrastructure.InvoiceNinja;
 /// sealed in <c>bridge_secrets</c> bound to tenant, purpose and row, and the normalised origin in plaintext <c>member_provider_id</c> so a host
 /// revocation (<see cref="EfPluginHostRevocation"/>) can find it. The token is write-only: it is validated, sealed and sent as a header to the
 /// approved origin, and never logged, echoed, put in an exception or returned in a status.
-/// <para>Configure order: token rules, base URL rules, the host gate, an authenticated ping, then seal and save. A host still waiting for operator
+/// <para>Configure order: token rules, base URL rules, the host gate, an authenticated ping, seal and save, then the host gate again (a host
+/// revoked while the ping was in flight leaves the row needing attention, not Connected). A host still waiting for operator
 /// approval is saved as HostPending without any call (the transport refuses it until approved, so the token is not sent anywhere).</para>
 /// </summary>
 internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantContext tenant, IConfiguration config, IOptionsMonitor<InvoiceNinjaOptions> options,
@@ -81,6 +82,15 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
             return new(Plugin.Id, true, false, null, null, "NeedsAttention", "The saved connection can't be read on this installation. Connect again.");
         }
 
+        // A Connected row reports the host's current approval (a store lookup, never an outbound call): a connection saved just after a
+        // revocation scan still shows the revocation, not Connected.
+        if (row.Status == Connected && await gate.CheckAsync(Plugin, state.BaseUrl, await actor.IsHouseholdOwnerAsync(ct), ct) is { Allowed: false } denied)
+        {
+            return denied.Status == HostStatus.Pending
+                ? new(Plugin.Id, true, false, null, state.BaseUrl, "HostPending", denied.Reason)
+                : new(Plugin.Id, true, false, state.Company, state.BaseUrl, "NeedsAttention", denied.Reason ?? "This server is not allowed any more.");
+        }
+
         return row.Status switch
         {
             Connected => new(Plugin.Id, true, true, state.Company, state.BaseUrl, "Connected", null),
@@ -122,7 +132,10 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
             throw new PluginValidationException("baseUrl", ex.Message);
         }
 
-        await SaveAsync(new State(tenant.UserId, check.Normalized, token, ping.Company), Connected, ct);
+        if (await SaveConnectedAsync(new State(tenant.UserId, check.Normalized, token, ping.Company), owner, ct) is { } lost)
+        {
+            throw new PluginValidationException("baseUrl", lost);
+        }
     }
 
     public async Task<PluginTestResult> TestAsync(CancellationToken ct)
@@ -136,9 +149,11 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
 
         try
         {
-            var ping = await client.PingAsync(state.BaseUrl, state.Token, await actor.IsHouseholdOwnerAsync(ct), ct);
-            await SaveAsync(state with { Company = ping.Company }, Connected, ct);
-            return new(true, ping.Company, null);
+            var owner = await actor.IsHouseholdOwnerAsync(ct);
+            var ping = await client.PingAsync(state.BaseUrl, state.Token, owner, ct);
+            return await SaveConnectedAsync(state with { Company = ping.Company }, owner, ct) is { } lost
+                ? new(false, null, lost)
+                : new(true, ping.Company, null);
         }
         catch (PluginHostBlockedException ex)
         {
@@ -250,6 +265,53 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         ClearIssue(row);
         db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
             SecretBox.SealV2(JsonSerializer.Serialize(state), _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Saves a connection whose authenticated ping just passed, then asks the gate again. The host can be rejected or revoked while the ping is in
+    /// flight: the revocation commits its decision before it scans for connections, so either its scan finds this row or this re-check sees the
+    /// decision. A host that lost its approval turns the row into the same NeedsAttention issue a revocation writes (sealed state kept) and the
+    /// gate's reason is returned; null means connected.
+    /// </summary>
+    private async Task<string?> SaveConnectedAsync(State state, bool owner, CancellationToken ct)
+    {
+        await SaveAsync(state, Connected, ct);
+        var check = await gate.CheckAsync(Plugin, state.BaseUrl, owner, ct);
+        if (check.Allowed)
+        {
+            return null;
+        }
+
+        var row = await FindRowAsync(ct) ?? throw new InvalidOperationException("The connection row was just saved.");
+        if (check.Status == HostStatus.Pending)
+        {
+            row.UpdateStatus(Pending, clock.GetUtcNow());
+            await db.SaveChangesAsync(ct);
+        }
+        else
+        {
+            await MarkHostNotApprovedAsync(row, state.BaseUrl, ct);
+        }
+
+        return check.Reason ?? "This server is not allowed any more.";
+    }
+
+    /// <summary>The issue <see cref="EfPluginHostRevocation"/> writes for a host that lost its approval: NeedsAttention, Disconnected, user action required.</summary>
+    private async Task MarkHostNotApprovedAsync(ProviderConnectionRecord row, string host, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        row.UpdateStatus(EfPluginHostRevocation.Status, now);
+        var entry = db.Entry(row);
+        entry.Property(x => x.IssueKind).CurrentValue = EfPluginHostRevocation.IssueKind;
+        entry.Property(x => x.IssueMessage).CurrentValue = EfPluginHostRevocation.Message(Plugin, host);
+        entry.Property(x => x.IssueRetryable).CurrentValue = false;
+        entry.Property(x => x.IssueRequiresUserAction).CurrentValue = true;
+        entry.Property(x => x.IssueRetryAfter).CurrentValue = null;
+        entry.Property(x => x.IssueAt).CurrentValue = now;
+        entry.Property(x => x.IssueProviderCode).CurrentValue = EfPluginHostRevocation.ProviderCode;
+        entry.Property(x => x.IssueRepairRef).CurrentValue = null;
+        entry.Property(x => x.IssueInformational).CurrentValue = false;
         await db.SaveChangesAsync(ct);
     }
 

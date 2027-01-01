@@ -139,14 +139,34 @@ internal sealed class DirectoryIntegrationHostStore(
         }
 
         var now = clock.GetUtcNow();
-        var trimmed = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
-        trimmed = trimmed is { Length: > 500 } ? trimmed[..500] : trimmed;
+        var trimmed = Reason(reason);
         await using var db = directory.Create();
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO directory.integration_hosts (plugin_id, host, status, reason, created_utc, decided_utc)
             VALUES ({plugin.Id}, {normalized}, {status.ToString()}, {trimmed}, {now}, {now})
             ON CONFLICT (plugin_id, host) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, decided_utc = EXCLUDED.decided_utc
             """, ct);
+    }
+
+    public async Task<bool> ApproveIfPendingAsync(string pluginId, string host, string? reason, CancellationToken ct)
+    {
+        if (plugins.Find(pluginId) is not { } plugin || !IntegrationHost.TryNormalize(host, allowNonDefaultPorts: true, out var normalized, out _)
+            || IsOfficial(plugin, normalized!))
+        {
+            return false;
+        }
+
+        var now = clock.GetUtcNow();
+        var trimmed = Reason(reason);
+        await using var db = directory.Create();
+
+        // One conditional UPDATE: a decision the operator made since the request (reject, revoke, approve) is never overwritten.
+        return await db.IntegrationHosts
+            .Where(r => r.PluginId == plugin.Id && r.Host == normalized && r.Status == DirectoryIntegrationHostRecord.StatusPending)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(r => r.Status, nameof(HostStatus.Approved))
+                .SetProperty(r => r.Reason, trimmed)
+                .SetProperty(r => r.DecidedUtc, now), ct) > 0;
     }
 
     public async Task RecordProbeAsync(string pluginId, string host, HostProbeResult probe, CancellationToken ct)
@@ -208,6 +228,13 @@ internal sealed class DirectoryIntegrationHostStore(
         tenant is UnscopedTenantContext || tenant.TenantId == Guid.Empty
             ? throw new InvalidOperationException("Host requests need a tenant context.")
             : tenant.TenantId;
+
+    /// <summary>A stored decision reason: trimmed, empty as null, at most 500 characters.</summary>
+    private static string? Reason(string? reason)
+    {
+        var trimmed = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
+        return trimmed is { Length: > 500 } ? trimmed[..500] : trimmed;
+    }
 
     private static bool IsOfficial(PluginDescriptor plugin, string normalized) =>
         plugin.OfficialHosts.Any(o => IntegrationHost.TryNormalize(o, allowNonDefaultPorts: true, out var official, out _)

@@ -22,6 +22,13 @@ internal interface IIntegrationHostStore
     /// <summary>Operator decision. Throws <see cref="InvalidOperationException"/> for an official host.</summary>
     Task DecideAsync(string pluginId, string host, HostStatus status, string? reason, CancellationToken ct);
 
+    /// <summary>
+    /// Automatic approval: moves the host to <see cref="HostStatus.Approved"/> only if its row is still <see cref="HostStatus.Pending"/>, in one atomic
+    /// step, so a rejection or revocation the operator made meanwhile is never overwritten. False when nothing changed (decided already, no row,
+    /// official or not a valid host).
+    /// </summary>
+    Task<bool> ApproveIfPendingAsync(string pluginId, string host, string? reason, CancellationToken ct);
+
     /// <summary>Stores the latest automated check of a host that has a row (no-op for official or unknown hosts). Global, like the decision.</summary>
     Task RecordProbeAsync(string pluginId, string host, HostProbeResult probe, CancellationToken ct);
 }

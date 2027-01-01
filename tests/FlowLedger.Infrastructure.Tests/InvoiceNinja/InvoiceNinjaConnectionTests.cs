@@ -244,6 +244,75 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
     }
 
     [DockerFact]
+    public async Task Host_revoked_during_the_first_ping_is_not_saved_connected()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        rig.Server.Respond = _ =>
+        {
+            // The revocation lands while the authenticated ping is in flight; its scan finds no row yet.
+            rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+        var tenant = TestTenantContext.New();
+
+        var act = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+
+        (await act.Should().ThrowAsync<PluginValidationException>()).Which.Message.Should().Contain("revoked");
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleOrDefaultAsync();
+        row?.Status.Should().NotBe("Connected");
+        (await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default)).Connected.Should().BeFalse();
+    }
+
+    [DockerFact]
+    public async Task Host_revoked_during_a_test_ping_is_not_saved_connected()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+        rig.Server.Respond = _ =>
+        {
+            rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+
+        var test = await rig.Connection(fixture.CreateDbContext(tenant), tenant).TestAsync(default);
+
+        test.Ok.Should().BeFalse();
+        test.Error.Should().Contain("revoked");
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.Status.Should().Be("NeedsAttention");
+        row.IssueRequiresUserAction.Should().BeTrue("the connection-attention alert follows the persisted issue");
+        (await fixture.CreateDbContext(tenant).ProviderConnections.Select(x => EF.Property<string?>(x, "BridgeSecrets")).SingleAsync())
+            .Should().NotBeNull("data and the sealed token are kept, as with an operator revocation");
+    }
+
+    [DockerFact]
+    public async Task Status_reflects_a_revoked_host_even_when_the_row_says_connected()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+        var sent = rig.Server.Requests.Count;
+
+        // Revoked, but no revocation scan touched the row (it was saved after the scan).
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;
+        (await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync()).Status.Should().Be("Connected");
+
+        var status = await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default);
+
+        status.State.Should().Be("NeedsAttention");
+        status.Connected.Should().BeFalse();
+        status.Message.Should().Contain("revoked");
+        rig.Server.Requests.Count.Should().Be(sent, "status makes no outbound call");
+    }
+
+    [DockerFact]
     public async Task Disconnect_removes_secret_and_keeps_links()
     {
         await fixture.ResetAsync();
