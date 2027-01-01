@@ -32,13 +32,15 @@ internal sealed class InvoiceNinjaRig : IDisposable
 
     /// <param name="serviceDefaults">Adds the host's default HttpClient resilience (retrying GETs), as <c>FlowLedger.ServiceDefaults</c> does in the API.</param>
     /// <param name="hostLock">The (plugin, host) decision lock; defaults to the no-directory <see cref="NoPluginHostLock"/>.</param>
-    public InvoiceNinjaRig(bool saas = true, bool enabled = true, bool encryption = true, bool serviceDefaults = false, IPluginHostLock? hostLock = null)
+    /// <param name="encryptionKey">The sealing key (base64), e.g. one shared with a re-key test; a random key by default.</param>
+    public InvoiceNinjaRig(bool saas = true, bool enabled = true, bool encryption = true, bool serviceDefaults = false, IPluginHostLock? hostLock = null,
+        string? encryptionKey = null)
     {
         Config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["SAAS_MODE"] = saas ? "True" : "False",
             ["InvoiceNinja:Enabled"] = enabled ? "true" : "false",
-            ["Secrets:EncryptionKey"] = encryption ? Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) : null,
+            ["Secrets:EncryptionKey"] = encryption ? encryptionKey ?? Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)) : null,
         }).Build();
         var services = new ServiceCollection();
         services.AddSingleton<IConfiguration>(Config);

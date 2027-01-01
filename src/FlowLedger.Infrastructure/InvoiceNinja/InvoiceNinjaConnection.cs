@@ -51,11 +51,16 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
 
     /// <summary>
     /// The login this connection belongs to: the verified acting login (<see cref="IPluginActor.LoginId"/>, the API's <c>X-Login-Id</c>) when the
-    /// request names one, otherwise the tenant context's user. In the API that fallback is the tenant id (<c>HeaderTenantContext</c>), so a request
-    /// that names no login shares one per-tenant row; with tenant roles on such a request is refused before it gets here. It keys both the row
-    /// and the sealed state's owner check, so two logins of one tenant never see, test, replace or disconnect each other's token.
+    /// request names one, otherwise the tenant context's user. A context whose user is just the tenant id (the API's <c>HeaderTenantContext</c>
+    /// for a request that names no login) names no person, so it maps to <see cref="SharedLogin"/>: one per-tenant row whose identity does not
+    /// follow the ledger tenant id, which a re-key changes (the rows, the provider-name suffix and <c>State.Owner</c> would otherwise point at the
+    /// old id). With tenant roles on, a request without a login is refused before it gets here. It keys both the row and the sealed state's
+    /// owner check, so two logins of one tenant never see, test, replace or disconnect each other's token.
     /// </summary>
-    private Guid Login => actor.LoginId ?? tenant.UserId;
+    private Guid Login => actor.LoginId ?? (tenant.UserId == tenant.TenantId ? SharedLogin : tenant.UserId);
+
+    /// <summary>The fixed identity of a tenant's shared (login-less) connection: never a tenant or login id, so it survives a re-key.</summary>
+    internal static readonly Guid SharedLogin = new("5a7ed000-1e55-4000-8000-00000000c0de");
 
     private string Provider => $"{Plugin.ProviderPrefix}{Login:N}";
     private bool HasActor => Login != Guid.Empty && tenant.TenantId != Guid.Empty;
