@@ -35,6 +35,9 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
     private const string Connected = "Connected";
     private const string Pending = "Pending";
     private const string NotConnected = "NotConnected";
+
+    /// <summary>Not a stored status: asks <see cref="SaveCheckedAsync"/> to record the refused-token issue (NeedsAttention).</summary>
+    private const string TokenRejected = "TokenRejected";
     private const string DisconnectedMessage = "Disconnected. Invoice Ninja cannot revoke API tokens from here: delete the API token in Invoice Ninja "
         + "(Settings > Account Management > Integrations > API tokens) so it can no longer be used.";
 
@@ -199,18 +202,10 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         }
         catch (PluginValidationException ex) when (ex.Field == "token")
         {
-            // A refused token is not transient: the row stops reporting Connected until a test passes (which clears the issue). The row was read
-            // before the ping; if it changed since (for example a disconnect), the concurrency check on the sealed state refuses the write.
-            try
-            {
-                await MarkTokenRejectedAsync(row, ct);
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                return new(false, null, ChangedMessage);
-            }
-
-            return new(false, null, ex.Message);
+            // A refused token is not transient: the row stops reporting Connected until a test passes (which clears the issue). Recorded like a
+            // passing test, under the host lock after the decision is re-read: a host revoked while the ping was in flight keeps (or gets) the
+            // revocation's issue instead, and a row changed since it was read (for example a disconnect) is not written at all.
+            return new(false, null, await SaveCheckedAsync(state, TokenRejected, await actor.IsHouseholdOwnerAsync(ct), before, reseal: false, ct) ?? ex.Message);
         }
         catch (PluginValidationException ex)
         {
@@ -323,7 +318,8 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
     /// connection to the host. Inside it the gate is asked again and the row is re-read from the database (a row tracked since before the ping
     /// would let a change-tracked write skip the columns a revocation scan just set), then exactly one write follows the decision:
     /// <list type="bullet">
-    /// <item>still allowed: <paramref name="wanted"/> (Connected after a passing ping, Pending for a host awaiting approval), any earlier issue cleared;</item>
+    /// <item>still allowed: <paramref name="wanted"/> (Connected after a passing ping, Pending for a host awaiting approval), any earlier issue cleared;
+    /// or, for <see cref="TokenRejected"/>, the refused-token issue;</item>
     /// <item>now pending: Pending (no call is made until it is approved);</item>
     /// <item>rejected or revoked: for a ping that passed, the same NeedsAttention issue the revocation writes (sealed state kept, so the connection
     /// alert fires); for a Pending save, nothing is written. An issue a revocation set is never cleared.</item>
@@ -375,7 +371,11 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
                     SecretBox.SealV2(JsonSerializer.Serialize(state), _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
             }
 
-            if (check.Allowed || check.Status == HostStatus.Pending)
+            if (check.Allowed && wanted == TokenRejected)
+            {
+                MarkTokenRejected(row, now);
+            }
+            else if (check.Allowed || check.Status == HostStatus.Pending)
             {
                 row.UpdateStatus(check.Allowed ? wanted : Pending, now);
                 ClearIssue(row);
@@ -417,9 +417,8 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
     }
 
     /// <summary>ADR 0018 issue for a refused token: NeedsAttention, user action required, not retryable. The sealed state is kept.</summary>
-    private async Task MarkTokenRejectedAsync(ProviderConnectionRecord row, CancellationToken ct)
+    private void MarkTokenRejected(ProviderConnectionRecord row, DateTimeOffset now)
     {
-        var now = clock.GetUtcNow();
         row.UpdateStatus(EfPluginHostRevocation.Status, now);
         var entry = db.Entry(row);
         entry.Property(x => x.IssueKind).CurrentValue = nameof(ProviderIssueKind.InvalidCredentials);
@@ -431,7 +430,6 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         entry.Property(x => x.IssueProviderCode).CurrentValue = "token_rejected";
         entry.Property(x => x.IssueRepairRef).CurrentValue = null;
         entry.Property(x => x.IssueInformational).CurrentValue = false;
-        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>A saved, working connection (or a disconnect) clears an earlier issue such as a host revocation.</summary>

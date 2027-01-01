@@ -328,6 +328,32 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_rejected_token_never_replaces_a_revocation_made_during_the_test_ping()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+        var revocation = new EfPluginHostRevocation(() => [fixture.CreateDbContext(null)], rig.Clock);
+        rig.Server.Respond = _ =>
+        {
+            // The operator revokes the host (and marks the row) while the test ping is in flight; the server then refuses the token.
+            rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;
+            revocation.MarkRevokedAsync(InvoiceNinjaPlugin.Definition, InvoiceNinjaRig.Approved, default).GetAwaiter().GetResult().Should().Be(1);
+            return InvoiceNinjaRig.Json(HttpStatusCode.Forbidden, InvoiceNinjaRig.Fixture("ping-401.json"));
+        };
+
+        var test = await rig.Connection(fixture.CreateDbContext(tenant), tenant).TestAsync(default);
+
+        test.Ok.Should().BeFalse();
+        test.Error.Should().Contain("revoked", "the operator's decision is what the user has to act on");
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.Status.Should().Be("NeedsAttention");
+        row.IssueProviderCode.Should().Be(EfPluginHostRevocation.ProviderCode, "token_rejected must not replace host_not_approved");
+    }
+
+    [DockerFact]
     public async Task A_disconnect_during_the_first_setup_ping_is_not_undone()
     {
         await fixture.ResetAsync();
