@@ -50,6 +50,14 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         + "Nothing was saved. Try again.";
 
     private static readonly PluginDescriptor Plugin = InvoiceNinjaPlugin.Definition;
+
+    private static readonly string[] IssueColumns =
+    [
+        nameof(ProviderConnectionRecord.IssueKind), nameof(ProviderConnectionRecord.IssueMessage), nameof(ProviderConnectionRecord.IssueRetryable),
+        nameof(ProviderConnectionRecord.IssueRequiresUserAction), nameof(ProviderConnectionRecord.IssueRetryAfter), nameof(ProviderConnectionRecord.IssueAt),
+        nameof(ProviderConnectionRecord.IssueProviderCode), nameof(ProviderConnectionRecord.IssueRepairRef), nameof(ProviderConnectionRecord.IssueInformational),
+        nameof(ProviderConnectionRecord.ConsecutiveFailures), nameof(ProviderConnectionRecord.Status),
+    ];
     private readonly SecretKeyRing _ring = DependencyInjection.SecretsKeyRing(config, "Integrations:EncryptionKey", "HomeAssistant:EncryptionKey");
 
     /// <summary>
@@ -432,10 +440,22 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         entry.Property(x => x.IssueInformational).CurrentValue = false;
     }
 
-    /// <summary>A saved, working connection (or a disconnect) clears an earlier issue such as a host revocation.</summary>
+    /// <summary>
+    /// A saved, working connection (or a disconnect) clears an earlier issue such as a host revocation. Every issue column is written explicitly,
+    /// even when the tracked value was already clear: a revocation can set them in the database after this request read the row (it does not
+    /// change the sealed state, so the concurrency check lets the write through), and EF would otherwise skip the "unchanged" columns and keep it.
+    /// </summary>
     private void ClearIssue(ProviderConnectionRecord row)
     {
         var entry = db.Entry(row);
+        if (entry.State is EntityState.Unchanged or EntityState.Modified)
+        {
+            foreach (var column in IssueColumns)
+            {
+                entry.Property(column).IsModified = true;
+            }
+        }
+
         entry.Property(x => x.IssueKind).CurrentValue = null;
         entry.Property(x => x.IssueMessage).CurrentValue = null;
         entry.Property(x => x.IssueRetryable).CurrentValue = false;

@@ -438,6 +438,33 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_disconnect_clears_a_revocation_marked_after_it_read_the_row()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+
+        // The disconnect reads the row (no issue), then the operator's revocation marks it, then the disconnect writes.
+        await using var disconnecting = fixture.CreateDbContext(tenant);
+        _ = await disconnecting.ProviderConnections.SingleAsync();
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;
+        (await new EfPluginHostRevocation(() => [fixture.CreateDbContext(null)], rig.Clock)
+            .MarkRevokedAsync(InvoiceNinjaPlugin.Definition, InvoiceNinjaRig.Approved, default)).Should().Be(1);
+
+        await rig.Connection(disconnecting, tenant).DisconnectAsync(default);
+
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.Status.Should().Be("NotConnected");
+        row.IssueKind.Should().BeNull("a disconnected connection must not keep raising the revocation's attention alert");
+        row.IssueProviderCode.Should().BeNull();
+        row.IssueRequiresUserAction.Should().BeFalse();
+        row.IssueMessage.Should().BeNull();
+        row.IssueAt.Should().BeNull();
+    }
+
+    [DockerFact]
     public async Task A_disconnect_racing_a_save_reports_the_change_instead_of_failing()
     {
         await fixture.ResetAsync();
