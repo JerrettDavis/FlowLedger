@@ -31,7 +31,8 @@ internal sealed class InvoiceNinjaRig : IDisposable
     private readonly ServiceProvider _provider;
 
     /// <param name="serviceDefaults">Adds the host's default HttpClient resilience (retrying GETs), as <c>FlowLedger.ServiceDefaults</c> does in the API.</param>
-    public InvoiceNinjaRig(bool saas = true, bool enabled = true, bool encryption = true, bool serviceDefaults = false)
+    /// <param name="hostLock">The (plugin, host) decision lock; defaults to the no-directory <see cref="NoPluginHostLock"/>.</param>
+    public InvoiceNinjaRig(bool saas = true, bool enabled = true, bool encryption = true, bool serviceDefaults = false, IPluginHostLock? hostLock = null)
     {
         Config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
@@ -57,6 +58,11 @@ internal sealed class InvoiceNinjaRig : IDisposable
         DependencyInjection.AddInvoiceNinja(services);
         services.AddSingleton<IHostAddressResolver>(Resolver);
         services.AddScoped<IIntegrationHostStore>(_ => Store);
+        if (hostLock is not null)
+        {
+            services.AddSingleton(hostLock);
+        }
+
         foreach (var local in new[] { false, true })
         {
             services.AddHttpClient(PluginHttpClients.Name(InvoiceNinjaPlugin.Id, local)).ConfigurePrimaryHttpMessageHandler(() => Server);
@@ -122,8 +128,18 @@ internal sealed class InvoiceNinjaRig : IDisposable
     {
         public ConcurrentDictionary<string, HostStatus> Decisions { get; } = new(StringComparer.Ordinal);
 
-        public Task<HostDecision?> FindAsync(string pluginId, string host, CancellationToken ct) =>
-            Task.FromResult(Decisions.TryGetValue(host, out var s) ? new HostDecision(pluginId, host, s, null, null) : null);
+        /// <summary>Runs at the start of every lookup (a hook to interleave an operator decision or fail a re-check deterministically).</summary>
+        public Func<Task>? BeforeFind { get; set; }
+
+        public async Task<HostDecision?> FindAsync(string pluginId, string host, CancellationToken ct)
+        {
+            if (BeforeFind is { } hook)
+            {
+                await hook();
+            }
+
+            return Decisions.TryGetValue(host, out var s) ? new HostDecision(pluginId, host, s, null, null) : null;
+        }
 
         public Task<HostDecision> RequestAsync(string pluginId, string host, CancellationToken ct) => throw new NotSupportedException();
         public Task<IReadOnlyList<HostDecision>> MineAsync(string pluginId, CancellationToken ct) => throw new NotSupportedException();

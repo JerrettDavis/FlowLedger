@@ -103,6 +103,9 @@ public static partial class DependencyInjection
         services.AddScoped(sp => new Application.Features.Integrations.Hosts.IntegrationHostGate(
             sp.GetService<Application.Features.Integrations.Hosts.IIntegrationHostStore>(),   // null unless the directory is on: the gate fails closed
             sp.GetRequiredService<Application.Features.Integrations.Hosts.IntegrationHostOptions>()));
+        // No directory, no decision store, nothing to race with; AddTenantDirectory registers the advisory lock on the directory database.
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Application.Features.Integrations.Hosts.IPluginHostLock>(
+            services, Application.Features.Integrations.Hosts.NoPluginHostLock.Instance);
         services.AddHttpClient(Integrations.HostProbe.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(PluginPrimaryHandler)
             .WithoutRetries()

@@ -5,6 +5,7 @@ using FlowLedger.Application.Features.Integrations.Hosts;
 using FlowLedger.Application.Features.Integrations.Plugins;
 using FlowLedger.Infrastructure.Integrations;
 using FlowLedger.Infrastructure.InvoiceNinja;
+using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.Infrastructure.Persistence.Entities;
 using FlowLedger.Infrastructure.Tests.Helpers;
 using FlowLedger.Integrations.Abstractions;
@@ -261,9 +262,114 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
         var act = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
 
         (await act.Should().ThrowAsync<PluginValidationException>()).Which.Message.Should().Contain("revoked");
-        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleOrDefaultAsync();
-        row?.Status.Should().NotBe("Connected");
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.Status.Should().Be("NeedsAttention", "the connection raises the same issue the revocation would have");
+        row.IssueProviderCode.Should().Be(EfPluginHostRevocation.ProviderCode);
+        row.IssueRequiresUserAction.Should().BeTrue("the connection-attention alert follows the persisted issue");
         (await rig.Connection(fixture.CreateDbContext(tenant), tenant).StatusAsync(default)).Connected.Should().BeFalse();
+    }
+
+    [DockerFact]
+    public async Task A_failed_recheck_after_a_revoked_ping_never_leaves_a_connected_row()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        var pinged = false;
+        rig.Server.Respond = _ =>
+        {
+            rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;   // the operator revokes while the ping is in flight
+            pinged = true;
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+        // The approval check after the ping fails (request aborted, directory unreachable): nothing it did not confirm may be committed.
+        rig.Store.BeforeFind = () => pinged ? throw new OperationCanceledException("request aborted") : Task.CompletedTask;
+        var tenant = TestTenantContext.New();
+
+        var act = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        (await fixture.CreateDbContext(tenant).ProviderConnections.Where(r => r.Status == "Connected").CountAsync())
+            .Should().Be(0, "a Connected row committed before the operator's decision is re-read could escape the revocation alert");
+    }
+
+    [DockerFact]
+    public async Task The_post_ping_recheck_and_save_hold_the_hosts_decision_lock()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig(hostLock: new PostgresPluginHostLock(fixture.ConnectionString));
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        var name = PluginHostDecisions.LockName(InvoiceNinjaPlugin.Id, InvoiceNinjaRig.Approved);
+        var pinged = false;
+        bool? freeDuringRecheck = null;
+        rig.Server.Respond = _ =>
+        {
+            pinged = true;
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+        rig.Store.BeforeFind = async () =>
+        {
+            if (pinged && freeDuringRecheck is null)
+            {
+                // An operator decision arriving now (it takes the same lock before deciding and marking) has to wait for the save.
+                await using var probe = await PostgresAdvisoryLock.TryAcquireAsync(fixture.ConnectionString, name);
+                freeDuringRecheck = probe is not null;
+            }
+        };
+        var tenant = TestTenantContext.New();
+
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+
+        freeDuringRecheck.Should().BeFalse("the re-check and the write run under the (plugin, host) lock");
+        await using (var after = await PostgresAdvisoryLock.TryAcquireAsync(fixture.ConnectionString, name))
+        {
+            after.Should().NotBeNull("the lock is released once the row is saved");
+        }
+
+        (await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync()).Status.Should().Be("Connected", "the normal path still connects");
+    }
+
+    [DockerFact]
+    public async Task A_revocation_mark_made_during_a_reconnect_is_never_cleared()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+        var revocation = new EfPluginHostRevocation(() => [fixture.CreateDbContext(null)], rig.Clock);
+        var pinged = false;
+        rig.Server.Respond = _ =>
+        {
+            // The operator's whole decision (decide, then mark every row) lands while the reconnect ping is in flight.
+            rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;
+            revocation.MarkRevokedAsync(InvoiceNinjaPlugin.Definition, InvoiceNinjaRig.Approved, default).GetAwaiter().GetResult().Should().Be(1);
+            pinged = true;
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+        rig.Store.BeforeFind = () => pinged ? throw new OperationCanceledException("request aborted") : Task.CompletedTask;
+
+        var act = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved, Token + "2"), default);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        var row = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        row.Status.Should().Be("NeedsAttention", "the operator's decision wins over a concurrent successful ping");
+        row.IssueProviderCode.Should().Be(EfPluginHostRevocation.ProviderCode);
+
+        // Without the failure the reconnect re-reads the decision too and keeps the mark.
+        rig.Store.BeforeFind = null;
+        rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Approved;
+        rig.Server.Respond = _ =>
+        {
+            rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;
+            revocation.MarkRevokedAsync(InvoiceNinjaPlugin.Definition, InvoiceNinjaRig.Approved, default).GetAwaiter().GetResult();
+            return InvoiceNinjaRig.Json(HttpStatusCode.OK, InvoiceNinjaRig.Fixture("ping.json"));
+        };
+        var again = () => rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(InvoiceNinjaRig.Approved), default);
+        (await again.Should().ThrowAsync<PluginValidationException>()).Which.Message.Should().Contain("revoked");
+        var kept = await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync();
+        kept.Status.Should().Be("NeedsAttention");
+        kept.IssueProviderCode.Should().Be(EfPluginHostRevocation.ProviderCode);
     }
 
     [DockerFact]

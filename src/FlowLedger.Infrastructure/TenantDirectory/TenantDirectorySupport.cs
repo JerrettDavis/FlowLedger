@@ -208,6 +208,8 @@ internal static class TenantDirectoryRegistration
         services.AddScoped<FlowLedger.Application.Features.Integrations.Hosts.IIntegrationHostStore>(sp => new DirectoryIntegrationHostStore(
             directory, sp.GetRequiredService<FlowLedger.Infrastructure.Persistence.FlowLedgerDbContext>(), sp.GetRequiredService<FlowLedger.SharedKernel.ITenantContext>(),
             sp.GetRequiredService<FlowLedger.Application.Features.Integrations.Plugins.IPluginRegistry>(), sp.GetRequiredService<TimeProvider>()));
+        // Decisions and connection saves for one (plugin, host) take turns on an advisory lock in the directory database, which every process shares.
+        services.AddSingleton<FlowLedger.Application.Features.Integrations.Hosts.IPluginHostLock>(new FlowLedger.Infrastructure.Integrations.PostgresPluginHostLock(directory.ConnectionString));
         FlowLedger.Infrastructure.Billing.BillingInfrastructureRegistration.AddBillingInfrastructure(services, configuration);   // ADR 0024 B2; no-op unless Billing:Mode is Enabled
         return services;
     }

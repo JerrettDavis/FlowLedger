@@ -79,7 +79,7 @@ internal static class PluginHostEndpoints
             .WithName("PendingPluginHosts").WithSummary("Operator queue: servers awaiting a decision, with the automated check results");
 
         operatorGroup.MapPost("/decide", async (HostDecisionBody body, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store,
-            IPluginHostRevocation revocation, CancellationToken ct) =>
+            IPluginHostRevocation revocation, IPluginHostLock locks, CancellationToken ct) =>
         {
             if (store is null)
             {
@@ -107,10 +107,8 @@ internal static class PluginHostEndpoints
                 return Invalid("host", "An official host is part of the plugin and cannot be approved, rejected or revoked.");
             }
 
-            await store.DecideAsync(plugin.Id, host!, status, body.Reason, ct);
-
-            // Anything but an approval disconnects the tenants already using the host (data kept) and raises their connection alert.
-            var marked = status == HostStatus.Approved ? 0 : await revocation.MarkRevokedAsync(plugin, host!, ct);
+            // Decide and mark under the host's lock, which a connection saving itself also takes: the operator's decision always wins.
+            var marked = await PluginHostDecisions.DecideAsync(store, revocation, locks, plugin, host!, status, body.Reason, ct);
             return Results.Ok(new { pluginId = plugin.Id, host, status = status.ToString(), connectionsMarked = marked });
         }).WithName("DecidePluginHost").WithSummary("Operator: approve, reject or revoke a server (reject/revoke disconnects its connections, data kept)")
             .RequireRateLimiting("write");

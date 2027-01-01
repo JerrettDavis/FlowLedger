@@ -43,7 +43,7 @@ Approvals are global: once a host is approved, any tenant can use it. Rejecting 
 
 The approval list lives in the tenant directory. With `TenantProtection:Directory` off (the default) there is no store, so only official hosts work (the host request routes answer "unavailable"), unless `IntegrationHosts__Mode=Open` on a self-hosted install. The household owner on a self-hosted install may also connect to a local-network server.
 
-The gate is applied when a connection is saved, again right after the save (a host revoked while the connection test was in flight leaves the connection needing attention, not connected), before every request, and whenever the card shows a connected status. It fails closed. Plugin requests are never retried automatically, so every request passes the gate, and the plugin clients keep no cookies between requests.
+The gate is applied when a connection is saved, again after the connection test and before the connection is written (under a per-server lock that an operator decision also holds while it decides and marks connections, so the operator's decision always wins: a server revoked while the test was in flight leaves the connection needing attention with the revocation alert, never connected, and a revocation mark is never cleared by a test that raced it), before every request, and whenever the card shows a connected status. It fails closed. Plugin requests are never retried automatically, so every request passes the gate, and the plugin clients keep no cookies between requests.
 
 ## Test and disconnect
 

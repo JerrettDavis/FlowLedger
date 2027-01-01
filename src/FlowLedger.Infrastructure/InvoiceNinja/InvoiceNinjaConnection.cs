@@ -22,12 +22,14 @@ namespace FlowLedger.Infrastructure.InvoiceNinja;
 /// sealed in <c>bridge_secrets</c> bound to tenant, purpose and row, and the normalised origin in plaintext <c>member_provider_id</c> so a host
 /// revocation (<see cref="EfPluginHostRevocation"/>) can find it. The token is write-only: it is validated, sealed and sent as a header to the
 /// approved origin, and never logged, echoed, put in an exception or returned in a status.
-/// <para>Configure order: token rules, base URL rules, the host gate, an authenticated ping, seal and save, then the host gate again (a host
-/// revoked while the ping was in flight leaves the row needing attention, not Connected). A host still waiting for operator
-/// approval is saved as HostPending without any call (the transport refuses it until approved, so the token is not sent anywhere).</para>
+/// <para>Configure order: token rules, base URL rules, the host gate, an authenticated ping, then, under the host's <see cref="IPluginHostLock"/>
+/// (the lock an operator decision and its revocation scan hold too), the host gate again and one write whose status follows that re-read
+/// decision. A host revoked while the ping was in flight therefore leaves the row needing attention with the revocation issue, never Connected, and
+/// a revocation mark is never cleared by a save that raced it. A host still waiting for operator approval is saved as HostPending without any
+/// call (the transport refuses it until approved, so the token is not sent anywhere).</para>
 /// </summary>
 internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantContext tenant, IConfiguration config, IOptionsMonitor<InvoiceNinjaOptions> options,
-    InvoiceNinjaClient client, IntegrationHostGate gate, IPluginActor actor, TimeProvider clock) : IPluginConnection
+    InvoiceNinjaClient client, IntegrationHostGate gate, IPluginActor actor, IPluginHostLock hostLock, TimeProvider clock) : IPluginConnection
 {
     public const int MaxTokenLength = 512;
     private const string Connected = "Connected";
@@ -123,7 +125,11 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         {
             if (check is { Status: HostStatus.Pending, Normalized: { } waiting })
             {
-                await SaveAsync(new State(Login, waiting, token, null), Pending, ct);
+                if (await SaveCheckedAsync(new State(Login, waiting, token, null), Pending, owner, ct) is { } refused)
+                {
+                    throw new PluginValidationException("baseUrl", refused);
+                }
+
                 return;
             }
 
@@ -140,7 +146,7 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
             throw new PluginValidationException("baseUrl", ex.Message);
         }
 
-        if (await SaveConnectedAsync(new State(Login, check.Normalized, token, ping.Company), owner, ct) is { } lost)
+        if (await SaveCheckedAsync(new State(Login, check.Normalized, token, ping.Company), Connected, owner, ct) is { } lost)
         {
             throw new PluginValidationException("baseUrl", lost);
         }
@@ -159,7 +165,7 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         {
             var owner = await actor.IsHouseholdOwnerAsync(ct);
             var ping = await client.PingAsync(state.BaseUrl, state.Token, owner, ct);
-            return await SaveConnectedAsync(state with { Company = ping.Company }, owner, ct) is { } lost
+            return await SaveCheckedAsync(state with { Company = ping.Company }, Connected, owner, ct) is { } lost
                 ? new(false, null, lost)
                 : new(true, ping.Company, null);
         }
@@ -258,57 +264,62 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         }
     }
 
-    private async Task SaveAsync(State state, string status, CancellationToken ct)
-    {
-        var now = clock.GetUtcNow();
-        var row = await FindRowAsync(ct);
-        if (row is null)
-        {
-            row = ProviderConnectionRecord.Create(tenant.TenantId, Provider, state.BaseUrl, Plugin.DisplayName, status, now);
-            db.ProviderConnections.Add(row);
-        }
-
-        row.ResolveMember(state.BaseUrl, now);
-        row.UpdateStatus(status, now);
-        ClearIssue(row);
-        db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
-            SecretBox.SealV2(JsonSerializer.Serialize(state), _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
-        await db.SaveChangesAsync(ct);
-    }
-
     /// <summary>
-    /// Saves a connection whose authenticated ping just passed, then asks the gate again. The host can be rejected or revoked while the ping is in
-    /// flight: the revocation commits its decision before it scans for connections, so either its scan finds this row or this re-check sees the
-    /// decision. A host that lost its approval turns the row into the same NeedsAttention issue a revocation writes (sealed state kept) and the
-    /// gate's reason is returned; null means connected.
+    /// Saves a connection under the host's <see cref="IPluginHostLock"/>, the lock an operator decision holds while it decides and marks every
+    /// connection to the host. Inside it the gate is asked again and the row is re-read from the database (a row tracked since before the ping
+    /// would let a change-tracked write skip the columns a revocation scan just set), then exactly one write follows the decision:
+    /// <list type="bullet">
+    /// <item>still allowed: <paramref name="wanted"/> (Connected after a passing ping, Pending for a host awaiting approval), any earlier issue cleared;</item>
+    /// <item>now pending: Pending (no call is made until it is approved);</item>
+    /// <item>rejected or revoked: for a ping that passed, the same NeedsAttention issue the revocation writes (sealed state kept, so the connection
+    /// alert fires); for a Pending save, nothing is written. An issue a revocation set is never cleared.</item>
+    /// </list>
+    /// Nothing is written before the decision is read, so a failed or cancelled re-check leaves the row as it was. Returns the gate's reason when the
+    /// row could not be saved as <paramref name="wanted"/> (a Pending save of a still-pending host is not a failure), null otherwise.
     /// </summary>
-    private async Task<string?> SaveConnectedAsync(State state, bool owner, CancellationToken ct)
+    private async Task<string?> SaveCheckedAsync(State state, string wanted, bool owner, CancellationToken ct)
     {
-        await SaveAsync(state, Connected, ct);
-        var check = await gate.CheckAsync(Plugin, state.BaseUrl, owner, ct);
-        if (check.Allowed)
+        await using (await hostLock.AcquireAsync(Plugin.Id, state.BaseUrl, ct))
         {
-            return null;
-        }
+            var check = await gate.CheckAsync(Plugin, state.BaseUrl, owner, ct);
+            if (!check.Allowed && check.Status != HostStatus.Pending && wanted == Pending)
+            {
+                return check.Reason ?? "This server is not allowed.";
+            }
 
-        var row = await FindRowAsync(ct) ?? throw new InvalidOperationException("The connection row was just saved.");
-        if (check.Status == HostStatus.Pending)
-        {
-            row.UpdateStatus(Pending, clock.GetUtcNow());
+            var now = clock.GetUtcNow();
+            var row = await FindRowAsync(ct);
+            if (row is null)
+            {
+                row = ProviderConnectionRecord.Create(tenant.TenantId, Provider, state.BaseUrl, Plugin.DisplayName, wanted, now);
+                db.ProviderConnections.Add(row);
+            }
+            else
+            {
+                await db.Entry(row).ReloadAsync(ct);
+            }
+
+            row.ResolveMember(state.BaseUrl, now);
+            db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
+                SecretBox.SealV2(JsonSerializer.Serialize(state), _ring, SecretBox.Aad(tenant.TenantId, Plugin.SecretPurpose, row.Id));
+            if (check.Allowed || check.Status == HostStatus.Pending)
+            {
+                row.UpdateStatus(check.Allowed ? wanted : Pending, now);
+                ClearIssue(row);
+            }
+            else
+            {
+                MarkHostNotApproved(row, state.BaseUrl, now);
+            }
+
             await db.SaveChangesAsync(ct);
+            return check.Allowed || wanted == Pending ? null : check.Reason ?? "This server is not allowed any more.";
         }
-        else
-        {
-            await MarkHostNotApprovedAsync(row, state.BaseUrl, ct);
-        }
-
-        return check.Reason ?? "This server is not allowed any more.";
     }
 
     /// <summary>The issue <see cref="EfPluginHostRevocation"/> writes for a host that lost its approval: NeedsAttention, Disconnected, user action required.</summary>
-    private async Task MarkHostNotApprovedAsync(ProviderConnectionRecord row, string host, CancellationToken ct)
+    private void MarkHostNotApproved(ProviderConnectionRecord row, string host, DateTimeOffset now)
     {
-        var now = clock.GetUtcNow();
         row.UpdateStatus(EfPluginHostRevocation.Status, now);
         var entry = db.Entry(row);
         entry.Property(x => x.IssueKind).CurrentValue = EfPluginHostRevocation.IssueKind;
@@ -320,7 +331,6 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         entry.Property(x => x.IssueProviderCode).CurrentValue = EfPluginHostRevocation.ProviderCode;
         entry.Property(x => x.IssueRepairRef).CurrentValue = null;
         entry.Property(x => x.IssueInformational).CurrentValue = false;
-        await db.SaveChangesAsync(ct);
     }
 
     /// <summary>ADR 0018 issue for a refused token: NeedsAttention, user action required, not retryable. The sealed state is kept.</summary>
