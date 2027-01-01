@@ -291,12 +291,89 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
     }
 
     [Fact]
-    public async Task A_probe_that_fails_releases_its_claim()
+    public async Task A_caller_that_aborts_mid_probe_cannot_reset_the_cooldown()
     {
         var host = NewHost();
         using var tenant = factory.CreateAuthenticatedClient(Guid.NewGuid());
         var before = factory.Probe.Calls;
-        factory.Probe.During = probed => probed == host ? throw new InvalidOperationException("probe crashed") : Task.CompletedTask;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Probe.During = async probed =>
+        {
+            if (probed == host)
+            {
+                entered.TrySetResult();
+                await release.Task;
+            }
+        };
+        try
+        {
+            using var abort = new CancellationTokenSource();
+            var call = tenant.PostAsJsonAsync(Requests, new { url = host }, abort.Token);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            abort.Cancel();   // the probe request has gone out; the caller hangs up (the request's token is now cancelled)
+            await Task.Delay(100);
+            release.TrySetResult();
+            try
+            {
+                using var _ = await call.WaitAsync(TimeSpan.FromSeconds(30));
+            }
+            catch (OperationCanceledException)
+            {
+                // expected: the caller went away
+            }
+
+            // The probe finishes on the server's own budget and its result is recorded, so the cooldown stands.
+            JsonElement? recorded = null;
+            for (var attempt = 0; attempt < 200 && recorded is null; attempt++)
+            {
+                var queued = (await Operator().GetFromJsonAsync<JsonElement>(Pending)).EnumerateArray().SingleOrDefault(d => d.GetProperty("host").GetString() == host);
+                recorded = queued.ValueKind == JsonValueKind.Object && queued.GetProperty("probe").ValueKind == JsonValueKind.Object ? queued : null;
+                if (recorded is null)
+                {
+                    await Task.Delay(50);
+                }
+            }
+
+            recorded.Should().NotBeNull("an aborted request must not discard a probe that was already sent");
+            (await tenant.PostAsJsonAsync(Requests, new { url = host })).EnsureSuccessStatusCode();
+            factory.Probe.Calls.Should().Be(before + 1, "resubmitting right after an abort does not send a second probe");
+        }
+        finally
+        {
+            release.TrySetResult();
+            factory.Probe.During = null;
+        }
+    }
+
+    [Fact]
+    public async Task A_probe_that_throws_after_sending_keeps_the_cooldown()
+    {
+        var host = NewHost();
+        using var tenant = factory.CreateAuthenticatedClient(Guid.NewGuid());
+        var before = factory.Probe.Calls;
+        factory.Probe.During = probed => probed == host ? throw new InvalidOperationException("probe crashed after sending") : Task.CompletedTask;
+        try
+        {
+            var body = await (await tenant.PostAsJsonAsync(Requests, new { url = host })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+            body.GetProperty("probe").GetProperty("allPassed").GetBoolean().Should().BeFalse("the failed attempt is recorded as a failed check");
+            (await tenant.PostAsJsonAsync(Requests, new { url = host })).EnsureSuccessStatusCode();
+        }
+        finally
+        {
+            factory.Probe.During = null;
+        }
+
+        factory.Probe.Calls.Should().Be(before + 1, "whether or not the server was reached, the attempt starts the cooldown");
+    }
+
+    [Fact]
+    public async Task A_probe_refused_before_sending_releases_its_claim()
+    {
+        var host = NewHost();
+        using var tenant = factory.CreateAuthenticatedClient(Guid.NewGuid());
+        var before = factory.Probe.Calls;
+        factory.Probe.During = probed => probed == host ? throw new HostProbeNotSentException("stopped before any request") : Task.CompletedTask;
         try
         {
             (await tenant.PostAsJsonAsync(Requests, new { url = host })).IsSuccessStatusCode.Should().BeFalse();
@@ -306,7 +383,7 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
             factory.Probe.During = null;
         }
 
-        // Nothing was recorded, so the next submission probes again instead of waiting out a lease nobody holds.
+        // Nothing reached the server and nothing was recorded, so the next submission probes straight away.
         var body = await (await tenant.PostAsJsonAsync(Requests, new { url = host })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("probe").ValueKind.Should().Be(JsonValueKind.Object);
         factory.Probe.Calls.Should().Be(before + 2);

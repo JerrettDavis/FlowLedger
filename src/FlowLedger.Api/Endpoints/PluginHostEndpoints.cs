@@ -18,6 +18,9 @@ internal static class PluginHostEndpoints
     /// <summary>Submitting again within this window returns the stored result instead of probing the server again.</summary>
     internal static readonly TimeSpan ProbeInterval = TimeSpan.FromMinutes(10);
 
+    /// <summary>The server-owned time a claimed probe (and recording its result) may take; below the claim's lease, so a slow probe never overlaps another.</summary>
+    internal static readonly TimeSpan ProbeBudget = TimeSpan.FromSeconds(60);
+
     internal sealed record HostRequestBody(string? Url);
 
     internal sealed record HostDecisionBody(string? PluginId, string? Host, string? Status, string? Reason);
@@ -27,7 +30,7 @@ internal static class PluginHostEndpoints
         var requests = group.MapGroup("/plugins/{pluginId}/hosts").AddEndpointFilter(PluginEndpoints.PluginErrorsAsync);
 
         requests.MapPost("", async (string pluginId, HostRequestBody body, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store,
-            IHostProbe probe, IntegrationHostOptions options, HttpContext http, CancellationToken ct) =>
+            IHostProbe probe, IntegrationHostOptions options, TimeProvider clock, IHostApplicationLifetime lifetime, HttpContext http, CancellationToken ct) =>
         {
             if (store is null)
             {
@@ -54,18 +57,28 @@ internal static class PluginHostEndpoints
             if (decision.Status == HostStatus.Pending
                 && await store.TryClaimProbeAsync(plugin.Id, decision.Host, ProbeInterval, IntegrationHostLimits.ProbeLease, ct) is { } claim)
             {
+                // The probe runs on the server's own budget, not the caller's: a caller who hangs up once the probe has gone out must not get the
+                // claim back (abort-and-resubmit would otherwise send unlimited probes). It still stops at the deadline or at shutdown.
+                using var budget = new CancellationTokenSource(ProbeBudget, clock);
+                using var server = CancellationTokenSource.CreateLinkedTokenSource(budget.Token, lifetime.ApplicationStopping);
                 HostProbeResult result;
                 try
                 {
-                    result = await probe.ProbeAsync(plugin.Id, decision.Host, ct);
-                    await store.RecordProbeAsync(plugin.Id, decision.Host, result, ct);
+                    result = await probe.ProbeAsync(plugin.Id, decision.Host, server.Token);
                 }
-                catch
+                catch (HostProbeNotSentException)
                 {
-                    // Nothing recorded: free the host for the next submission instead of leaving a lease nobody will finish.
+                    // Nothing reached the server and nothing is recorded: free the host for the next submission at once.
                     await store.ReleaseProbeAsync(plugin.Id, decision.Host, claim, CancellationToken.None);
                     throw;
                 }
+                catch (Exception)
+                {
+                    // The request may have reached the server: the attempt is recorded as a failed check, so the cooldown starts as for any result.
+                    result = new HostProbeResult(false, false, false, false, "The automated check could not finish. Submit again later.");
+                }
+
+                await store.RecordProbeAsync(plugin.Id, decision.Host, result, server.Token);
 
                 if (options.AutoApprove && result.AllPassed)
                 {

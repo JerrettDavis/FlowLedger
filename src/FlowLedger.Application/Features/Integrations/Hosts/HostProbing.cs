@@ -11,6 +11,12 @@ internal interface IHostProbe
     Task<HostProbeResult> ProbeAsync(string pluginId, string host, CancellationToken ct);
 }
 
+/// <summary>
+/// Thrown by a probe that stopped before it sent anything to the server (so no outbound call was made). It is the one failure that gives the
+/// host's probe claim back at once; any other failure may have reached the server and starts the cooldown like a result would.
+/// </summary>
+internal sealed class HostProbeNotSentException(string message) : Exception(message);
+
 /// <param name="Reachable">The server answered over https.</param>
 /// <param name="TlsValid">The certificate chain validated for the host name.</param>
 /// <param name="PublicAddressesOnly">Every address the name resolves to is public.</param>
