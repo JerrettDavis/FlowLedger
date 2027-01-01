@@ -198,6 +198,15 @@ public sealed class TenantIsolationWriteTests(FlowLedgerApiFactory factory, Xuni
         "POST /api/integrations/quickbooks/disconnect",
         "POST /api/integrations/quickbooks/preview",
         "POST /api/integrations/quickbooks/apply",
+        // InvoiceNinjaEndpointTests: tenant A connects the real Invoice Ninja plugin (stub server); B sees NotConnected and cannot test or disconnect it.
+        "GET /api/integrations/plugins",
+        "GET /api/integrations/plugins/{pluginId}/status",
+        "POST /api/integrations/plugins/{pluginId}/setup",
+        "POST /api/integrations/plugins/{pluginId}/test",
+        "POST /api/integrations/plugins/{pluginId}/disconnect",
+        // PluginHostEndpointTests.Tenant_cannot_see_other_tenants_requests: tenants A and B each submit a server and see only their own submission.
+        "POST /api/integrations/plugins/{pluginId}/hosts",
+        "GET /api/integrations/plugins/{pluginId}/hosts",
         "POST /api/integrations/simplefin", // SimpleFinOnboardingTests uses a real directory login and a stub Bridge.
         "POST /api/integrations/simplefin/preview",
         "POST /api/integrations/simplefin/select",

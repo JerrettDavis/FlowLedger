@@ -1,24 +1,37 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using FlowLedger.TestSupport;
 using FlowLedger.TestSupport.Builders;
 using FluentAssertions;
+using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace FlowLedger.Api.Tests.Endpoints;
 
-/// <summary>End-to-end against real Postgres: the estimator reads the tenant's ledger and applies published IRS figures.</summary>
+/// <summary>
+/// End-to-end against real Postgres: the estimator reads the tenant's ledger and applies published IRS figures.
+/// The host runs on <see cref="TestClock.Provider"/> so "this year" is a supported tax year whatever the real date is; published figures exist
+/// only for the years in <c>TaxYearParameters.SupportedYears</c>, and the wall clock would outrun them.
+/// </summary>
 [Collection("ApiIntegration")]
 public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifetime
 {
+    private static readonly DateTimeOffset ServerNow = TestClock.Instant;
+    private WebApplicationFactory<Program> _host = null!;
     private HttpClient _client = null!;
 
     public async Task InitializeAsync()
     {
         await factory.ResetAsync();
-        _client = factory.CreateAuthenticatedClient();
+        _host = factory.WithClock(TestClock.Provider);
+        _client = FlowLedgerApiFactory.Authenticate(_host.CreateClient());
     }
 
-    public Task DisposeAsync() => Task.CompletedTask;
+    public async Task DisposeAsync()
+    {
+        _client.Dispose();
+        await _host.DisposeAsync();
+    }
 
     [Fact]
     public async Task Estimate_lists_the_supported_tax_years()
@@ -60,7 +73,7 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
         await _client.PostAsync("/api/connect", null);
         await _client.PostAsync("/api/sync", null);
 
-        var response = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = factory.ServerNow.Year, filingStatus = "Single" });
+        var response = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = ServerNow.Year, filingStatus = "Single" });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -165,12 +178,12 @@ public sealed class TaxEndpointTests(FlowLedgerApiFactory factory) : IAsyncLifet
             .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         var category = (await (await _client.PostAsJsonAsync("/api/categories", CreateCategoryRequestBuilder.A().AtPath("Giving/Church Donations").Named("Church Donations").Build()))
             .Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-        var date = DateOnly.FromDateTime(factory.ServerNow.UtcDateTime);
+        var date = DateOnly.FromDateTime(ServerNow.UtcDateTime);
         var tx = await _client.PostAsJsonAsync("/api/transactions",
             CreateTransactionRequestBuilder.A().OnAccount(account).InCategory(category).WithAmount(1_500m).WithDirection("Debit").Described("Tithe").On(date).PostedOn(date).Build());
         tx.StatusCode.Should().Be(HttpStatusCode.Created);
 
-        var response = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = factory.ServerNow.Year, wages = 100_000 });
+        var response = await _client.PostAsJsonAsync("/api/tax/estimate", new { year = ServerNow.Year, wages = 100_000 });
 
         using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var candidates = doc.RootElement.GetProperty("deductions").GetProperty("candidates");

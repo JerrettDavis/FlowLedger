@@ -52,6 +52,11 @@ ALTER TABLE "public"."duplicate_dismissals" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."duplicate_dismissals";
 CREATE POLICY flowledger_tenant_isolation ON "public"."duplicate_dismissals" AS PERMISSIVE FOR ALL USING ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on') WITH CHECK ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on');
 
+ALTER TABLE "public"."external_links" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."external_links" FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."external_links";
+CREATE POLICY flowledger_tenant_isolation ON "public"."external_links" AS PERMISSIVE FOR ALL USING ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on') WITH CHECK ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on');
+
 ALTER TABLE "public"."home_assistant_sent" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."home_assistant_sent" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."home_assistant_sent";
@@ -66,6 +71,11 @@ ALTER TABLE "public"."integration_deliveries" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."integration_deliveries" FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."integration_deliveries";
 CREATE POLICY flowledger_tenant_isolation ON "public"."integration_deliveries" AS PERMISSIVE FOR ALL USING ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on') WITH CHECK ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on');
+
+ALTER TABLE "public"."integration_host_requests" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "public"."integration_host_requests" FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS flowledger_tenant_isolation ON "public"."integration_host_requests";
+CREATE POLICY flowledger_tenant_isolation ON "public"."integration_host_requests" AS PERMISSIVE FOR ALL USING ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on') WITH CHECK ("tenant_id" = nullif(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.unscoped', true) = 'on');
 
 ALTER TABLE "public"."integrations" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."integrations" FORCE ROW LEVEL SECURITY;

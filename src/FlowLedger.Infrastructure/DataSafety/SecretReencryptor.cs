@@ -1,3 +1,5 @@
+using FlowLedger.Application.Features.Integrations.Plugins;
+using FlowLedger.Infrastructure.Integrations;
 using FlowLedger.Infrastructure.Persistence.Repositories;
 using Microsoft.Extensions.Configuration;
 using Npgsql;
@@ -16,11 +18,13 @@ public sealed class SecretReencryptor
 {
     private readonly string _connectionString;
     private readonly SecretKeyRing _ring;
+    private readonly IPluginRegistry _plugins;
 
-    internal SecretReencryptor(string connectionString, SecretKeyRing ring)
+    internal SecretReencryptor(string connectionString, SecretKeyRing ring, IPluginRegistry? plugins = null)
     {
         _connectionString = connectionString;
         _ring = ring;
+        _plugins = plugins ?? PluginSecretPurpose.Default;
     }
 
     /// <summary>Builds one from configuration using the same key resolution as the stores.</summary>
@@ -64,7 +68,7 @@ public sealed class SecretReencryptor
             await using var r = await cmd.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct))
             {
-                rows.Add(("provider_connections", r.GetGuid(0), r.GetGuid(1), r.GetString(3).StartsWith("QuickBooks-", StringComparison.Ordinal) ? QuickBooks.QuickBooksConnection.Purpose : SimpleFin.SimpleFinBridgeStore.Purpose, r.GetString(2)));
+                rows.Add(("provider_connections", r.GetGuid(0), r.GetGuid(1), PluginSecretPurpose.For(_plugins, r.GetString(3), SimpleFin.SimpleFinBridgeStore.Purpose), r.GetString(2)));
             }
         }
 

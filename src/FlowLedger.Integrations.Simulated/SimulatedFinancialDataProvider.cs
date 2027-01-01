@@ -98,7 +98,7 @@ public sealed class SimulatedFinancialDataProvider : IFinancialDataProvider, IRe
         // For the simulated provider we derive the tenant from the account id prefix.
         var tenantId = ParseTenantFromAccountId(providerAccountId);
         var allTransactions = SimulatedDataFactory.GetTransactions(
-            providerAccountId, tenantId, _options.BaseSeed, _options.HistoryMonths);
+            providerAccountId, tenantId, _options.BaseSeed, _options.HistoryMonths, DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
 
         // Cursor encodes the index into the ordered transaction list.
         var startIndex = ParseCursorIndex(cursor);

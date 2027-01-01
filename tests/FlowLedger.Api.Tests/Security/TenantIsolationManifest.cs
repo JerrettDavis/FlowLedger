@@ -175,6 +175,18 @@ internal static class TenantIsolationManifest
         ["POST /api/imports"] = Written(),
         ["POST /api/imports/auto"] = Written(),
         ["POST /api/integrations"] = Written(),
+        // Generic plugin routes: the scoped connection is tenant- and login-bound; InvoiceNinjaEndpointTests probes them with the real Invoice Ninja connection.
+        ["GET /api/integrations/plugins"] = Written(),
+        ["GET /api/integrations/plugins/{pluginId}/status"] = Written(),
+        ["POST /api/integrations/plugins/{pluginId}/setup"] = Written(),
+        ["POST /api/integrations/plugins/{pluginId}/test"] = Written(),
+        ["POST /api/integrations/plugins/{pluginId}/disconnect"] = Written(),
+        // Plugin host allowlist (Task 7). Submissions are the tenant's own rows in integration_host_requests (tenant-filtered, RLS); decisions are global by design.
+        // PluginHostEndpointTests.Tenant_cannot_see_other_tenants_requests is the dedicated probe (TenantIsolationWriteTests.DedicatedFacts).
+        ["POST /api/integrations/plugins/{pluginId}/hosts"] = Written(),
+        ["GET /api/integrations/plugins/{pluginId}/hosts"] = Written(),
+        ["GET /api/integrations/hosts/pending"] = Global("operator queue, household-only: global allowlist decisions, no tenant rows (PluginHostEndpointTests.Operator_only_can_decide)"),
+        ["POST /api/integrations/hosts/decide"] = Global("operator decision, household-only: global allowlist row; a revocation marks other tenants' plugin connections through the explicit unscoped path, data kept (PluginHostEndpointTests.Revoke_marks_connections_needs_attention_and_keeps_data)"),
         ["GET /api/integrations/quickbooks/status"] = Written(),
         ["GET /api/integrations/quickbooks/accounts"] = Written(),
         ["POST /api/integrations/quickbooks/setup"] = Written(),

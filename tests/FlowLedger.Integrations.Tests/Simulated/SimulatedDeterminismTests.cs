@@ -1,6 +1,7 @@
 using FlowLedger.Domain.ValueObjects;
 using FlowLedger.Integrations.Abstractions;
 using FlowLedger.Integrations.Simulated;
+using FlowLedger.TestSupport;
 using Microsoft.Extensions.Options;
 
 namespace FlowLedger.Integrations.Tests.Simulated;
@@ -71,8 +72,8 @@ public sealed class SimulatedDeterminismTests
         var accounts = SimulatedDataFactory.GetAccounts(DefaultTenant, 42);
         var accountId = accounts[0].ProviderId;
 
-        var txA = SimulatedDataFactory.GetTransactions(accountId, DefaultTenant, 42, historyMonths: 3);
-        var txB = SimulatedDataFactory.GetTransactions(accountId, DefaultTenant, 42, historyMonths: 3);
+        var txA = SimulatedDataFactory.GetTransactions(accountId, DefaultTenant, 42, historyMonths: 3, TestClock.Today);
+        var txB = SimulatedDataFactory.GetTransactions(accountId, DefaultTenant, 42, historyMonths: 3, TestClock.Today);
 
         txA.Should().HaveCount(txB.Count);
         for (var i = 0; i < txA.Count; i++)
@@ -91,8 +92,8 @@ public sealed class SimulatedDeterminismTests
         var accountsB = SimulatedDataFactory.GetAccounts(DefaultTenant, 99);
 
         // Use first account from each
-        var txA = SimulatedDataFactory.GetTransactions(accountsA[0].ProviderId, DefaultTenant, 42, 3);
-        var txB = SimulatedDataFactory.GetTransactions(accountsB[0].ProviderId, DefaultTenant, 99, 3);
+        var txA = SimulatedDataFactory.GetTransactions(accountsA[0].ProviderId, DefaultTenant, 42, 3, TestClock.Today);
+        var txB = SimulatedDataFactory.GetTransactions(accountsB[0].ProviderId, DefaultTenant, 99, 3, TestClock.Today);
 
         // At least some provider IDs should differ
         txA.Select(x => x.ProviderId).Should()

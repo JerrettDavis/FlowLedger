@@ -35,7 +35,8 @@ internal sealed class RefusingErasure(Guid household) : ITenantErasure
 /// </summary>
 public sealed class TenantRekeyTests(ShardMoveFixture fx) : IClassFixture<ShardMoveFixture>
 {
-    private static readonly SecretKeyRing Ring = new(RandomNumberGenerator.GetBytes(32));
+    private static readonly byte[] RingKey = RandomNumberGenerator.GetBytes(32);
+    private static readonly SecretKeyRing Ring = new(RingKey);
 
     private static string TempDir() => Path.Combine(Path.GetTempPath(), "flowledger-rekey-" + Guid.NewGuid().ToString("N")[..8]);
 
@@ -47,7 +48,8 @@ public sealed class TenantRekeyTests(ShardMoveFixture fx) : IClassFixture<ShardM
 
     private TenantRekeyer Rekeyer(LedgerShards? shards = null, Guid? household = null) => new(
         shards ?? fx.Shards, fx.Resolver, Directory, Deriver, Identities, fx.Services.GetRequiredService<TenantKeyManager>(), fx.Services.GetRequiredService<IEnvelopeCipher>(),
-        Ring, new RefusingErasure(household ?? Guid.NewGuid()), fx.Services.GetService<IAuditLog>(), TestClock.Provider, TimeSpan.Zero);
+        Ring, new RefusingErasure(household ?? Guid.NewGuid()), fx.Services.GetService<IAuditLog>(), TestClock.Provider, TimeSpan.Zero,
+        new FlowLedger.Application.Features.Integrations.Plugins.PluginRegistry([new QuickBooks.QuickBooksPlugin(), new FlowLedger.Infrastructure.InvoiceNinja.InvoiceNinjaPlugin()]));
 
     private static RekeyOptions Options(string? artifacts = null, bool dry = false, bool snapshot = false, string? snapshotRoot = null) =>
         new(dry, Offline: false, artifacts ?? TempDir(), snapshotRoot, SkipSnapshot: !snapshot, FenceWait: TimeSpan.Zero);
@@ -131,6 +133,68 @@ public sealed class TenantRekeyTests(ShardMoveFixture fx) : IClassFixture<ShardM
         SecretBox.Open(stored, Ring, SecretBox.Aad(derived, purpose, row.Id)).Should().Be("books-credential");
         SecretBox.Open(stored, Ring, SecretBox.Aad(legacy, purpose, row.Id)).Should().BeNull();
     }
+    [DockerFact]
+    public async Task Rekey_round_trips_invoice_ninja_connection_secret()
+    {
+        var legacy = await SeedAsync("two", "ninja");
+        var tenantRef = RefOf(legacy);
+        var derived = Deriver.Derive(tenantRef);
+        const string purpose = "invoice-ninja";
+        var row = ProviderConnectionRecord.Create(legacy, $"InvoiceNinja-{Guid.NewGuid():N}", "invoice-ninja",
+            "Invoice Ninja", "Connected", TestClock.Provider.GetUtcNow());
+        await using (var scope = fx.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<SwitchableTenant>().TenantId = legacy;
+            var db = scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>();
+            db.ProviderConnections.Add(row);
+            db.Entry(row).Property<string?>("BridgeSecrets").CurrentValue =
+                SecretBox.SealV2("ninja-token", Ring, SecretBox.Aad(legacy, purpose, row.Id));
+            await db.SaveChangesAsync();
+        }
+
+        var result = await Rekeyer().RunAsync(tenantRef, RekeyDirection.Forward, Options(), null, CancellationToken.None);
+        result.Outcome.Should().Be(RekeyOutcome.Done, result.Detail);
+        await using var target = fx.Services.CreateAsyncScope();
+        target.ServiceProvider.GetRequiredService<SwitchableTenant>().TenantId = derived;
+        var context = target.ServiceProvider.GetRequiredService<FlowLedgerDbContext>();
+        var stored = await context.ProviderConnections.Where(x => x.Id == row.Id).Select(x => EF.Property<string>(x, "BridgeSecrets")).SingleAsync();
+        SecretBox.Open(stored, Ring, SecretBox.Aad(derived, purpose, row.Id)).Should().Be("ninja-token");
+    }
+
+    [DockerFact]
+    public async Task A_shared_invoice_ninja_connection_is_still_found_after_a_rekey()
+    {
+        var legacy = await SeedAsync("two", "ninja-shared");
+        var tenantRef = RefOf(legacy);
+        var derived = Deriver.Derive(tenantRef);
+        using var rig = new FlowLedger.Infrastructure.Tests.InvoiceNinja.InvoiceNinjaRig(encryptionKey: Convert.ToBase64String(RingKey));
+        var setup = new FlowLedger.Application.Features.Integrations.Plugins.PluginSetup("https://invoicing.co", "inv-TOKEN-shared-1");
+
+        // A request that names no login: in the API the tenant context's user IS the (ledger) tenant id, which the re-key changes.
+        await using (var scope = fx.Services.CreateAsyncScope())
+        {
+            var tenant = scope.ServiceProvider.GetRequiredService<SwitchableTenant>();
+            tenant.TenantId = legacy;
+            await rig.Connection(scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>(), tenant).ConfigureAsync(setup, default);
+        }
+
+        var result = await Rekeyer().RunAsync(tenantRef, RekeyDirection.Forward, Options(), null, CancellationToken.None);
+        result.Outcome.Should().Be(RekeyOutcome.Done, result.Detail);
+
+        async Task<T> AsDerived<T>(Func<FlowLedger.Infrastructure.InvoiceNinja.InvoiceNinjaConnection, Task<T>> act)
+        {
+            await using var scope = fx.Services.CreateAsyncScope();
+            var tenant = scope.ServiceProvider.GetRequiredService<SwitchableTenant>();
+            tenant.TenantId = derived;
+            return await act(rig.Connection(scope.ServiceProvider.GetRequiredService<FlowLedgerDbContext>(), tenant));
+        }
+
+        (await AsDerived(c => c.StatusAsync(default))).State.Should().Be("Connected", "the shared connection's identity must not follow the ledger tenant id");
+        (await AsDerived(c => c.TestAsync(default))).Ok.Should().BeTrue();
+        await AsDerived(async c => { await c.DisconnectAsync(default); return 0; });
+        (await AsDerived(c => c.StatusAsync(default))).State.Should().Be("NotConnected");
+    }
+
     [DockerFact]
     public async Task A_dry_run_reports_what_would_change_and_changes_nothing()
     {

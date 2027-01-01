@@ -108,6 +108,10 @@ If you only use SimpleFIN, set `Quiltt__Enabled=false` so Quiltt is not offered.
 - Each real connector has daily and monthly call budgets and a `CallsPaused` kill switch; limits are recorded in the provider call ledger.
 - Connection health is shown on the Connectors page and as a badge next to each institution.
 
+## Invoice Ninja and other plugins
+
+Invoicing and accounting systems are not bank connectors. They use a separate plugin contract ([ADR 0025](../adr/0025-integration-plugins.md)); see the [Invoice Ninja guide](../invoice-ninja.md).
+
 ## Backups and data environment
 
 Real connectors write PRODUCTION data. Keep the data-environment marker, `Quiltt__Environment` and `Mx__Environment` in agreement (see [backups and recovery](../self-hosting/backups-and-recovery.md)).

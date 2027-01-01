@@ -90,6 +90,9 @@ internal static class IntegrationEndpoints
         .WithSummary("Call one operation of a SOAP integration")
         .RequireRateLimiting("write");
 
+        group.MapPluginEndpoints();
+        group.MapPluginHostEndpoints();
+
         var books = group.MapGroup("/quickbooks").AddEndpointFilter(QuickBooksErrorsAsync);
         books.MapGet("/status", (IQuickBooksConnection connection, CancellationToken ct) => connection.StatusAsync(ct))
             .WithName("QuickBooksStatus");

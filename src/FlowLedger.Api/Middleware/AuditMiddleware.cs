@@ -31,6 +31,8 @@ internal sealed class AuditMiddleware(RequestDelegate next, ILogger<AuditMiddlew
         ["UpdateIntegration"] = "integration.update",
         ["DeleteIntegration"] = "integration.delete",
         ["RotateIntegrationSecret"] = "integration.rotate_secret",
+        ["RequestPluginHost"] = "integration_host.request",
+        ["DecidePluginHost"] = "integration_host.decide",
         ["CreateLinkCode"] = "user.link_code",
         ["RedeemLinkCode"] = "user.link",
         ["UnlinkLogin"] = "user.unlink",

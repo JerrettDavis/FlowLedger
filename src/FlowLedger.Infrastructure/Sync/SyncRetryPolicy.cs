@@ -179,9 +179,31 @@ internal static class ProviderIssueMapping
             info.Message, info.Retryable, info.RequiresUserAction, info.RetryAfter, info.ProviderCode, info.RepairRef);
 }
 
-/// <summary>Reads the tenant's persisted connection health and applies <see cref="SyncRetryPolicy"/>; the one call jobs make before an unattended sync.</summary>
-public sealed class SyncAttemptGate(IProviderConnectionStore connections, SyncRetryPolicy policy)
+/// <summary>
+/// Reads the tenant's persisted connection health and applies <see cref="SyncRetryPolicy"/>; the one call jobs make before an unattended sync.
+/// Only bank connections are its inputs: a plugin connection (QuickBooks, Invoice Ninja; matched by its descriptor's provider prefix) shares
+/// <c>provider_connections</c> and stays in the connection and alert listings, but its health says nothing about a bank sync, so a healthy plugin
+/// row must never let a bank connection's back-off, rate limit or user-action block be bypassed.
+/// </summary>
+public sealed class SyncAttemptGate
 {
+    private readonly IProviderConnectionStore _connections;
+    private readonly SyncRetryPolicy _policy;
+    private readonly Application.Features.Integrations.Plugins.IPluginRegistry _plugins;
+
+    /// <summary>Uses the built-in plugins (<see cref="Integrations.PluginSecretPurpose.Default"/>) to recognise plugin rows.</summary>
+    public SyncAttemptGate(IProviderConnectionStore connections, SyncRetryPolicy policy)
+        : this(connections, policy, Integrations.PluginSecretPurpose.Default)
+    {
+    }
+
+    internal SyncAttemptGate(IProviderConnectionStore connections, SyncRetryPolicy policy, Application.Features.Integrations.Plugins.IPluginRegistry plugins)
+    {
+        _connections = connections;
+        _policy = policy;
+        _plugins = plugins;
+    }
+
     public async Task<SyncAttemptDecision> CheckAsync(SyncTrigger trigger = SyncTrigger.Scheduled, CancellationToken ct = default)
-        => policy.ShouldAttempt(await connections.ListAsync(ct), trigger);
+        => _policy.ShouldAttempt([.. (await _connections.ListAsync(ct)).Where(c => _plugins.ByProvider(c.Connector.Value) is null)], trigger);
 }

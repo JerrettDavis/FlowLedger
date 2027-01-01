@@ -38,6 +38,10 @@ public static partial class DependencyInjection
         services.AddScoped<SimpleFinBridgeStore>();
         services.AddHttpClient(QuickBooks.QuickBooksConnection.Purpose)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        services.AddSingleton<Application.Features.Integrations.Plugins.IIntegrationPlugin, QuickBooks.QuickBooksPlugin>();
+        services.AddSingleton<Application.Features.Integrations.Plugins.IPluginRegistry, Application.Features.Integrations.Plugins.PluginRegistry>();
+        AddPluginHosts(services, configuration);
+        AddInvoiceNinja(services);
         services.AddScoped<QuickBooks.QuickBooksConnection>();
         services.AddScoped<Application.Features.Integrations.IQuickBooksExchange, QuickBooks.QuickBooksExchange>();
         services.AddScoped<Application.Features.Integrations.IQuickBooksConnection>(sp => sp.GetRequiredService<QuickBooks.QuickBooksConnection>());
@@ -84,6 +88,121 @@ public static partial class DependencyInjection
         services.AddScoped<FlowLedger.Application.Abstractions.IProviderAccountCatalog,
             FlowLedger.Infrastructure.Persistence.Repositories.EfProviderAccountCatalog>();
         services.AddScoped<IConnectorRegistry>(sp => new FlowLedger.Infrastructure.Sync.ConnectorRegistry(sp, connectors));
+    }
+
+    /// <summary>
+    /// The plugin host allowlist around every plugin: the gate (fails closed without the directory store, which only exists when
+    /// <c>TenantProtection:Directory</c> is on), the validation probe and its client, the checked plugin transport and the revocation
+    /// writer. Each plugin that makes outbound calls adds its own clients with <see cref="AddPluginHttpClient"/>.
+    /// </summary>
+    internal static void AddPluginHosts(IServiceCollection services, IConfiguration configuration)
+    {
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Outbound.IHostAddressResolver>(services, Outbound.DnsHostAddressResolver.Instance);
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(services, TimeProvider.System);
+        services.AddSingleton(_ => Application.Features.Integrations.Hosts.IntegrationHostOptions.From(k => configuration[k]));
+        services.AddScoped(sp => new Application.Features.Integrations.Hosts.IntegrationHostGate(
+            sp.GetService<Application.Features.Integrations.Hosts.IIntegrationHostStore>(),   // null unless the directory is on: the gate fails closed
+            sp.GetRequiredService<Application.Features.Integrations.Hosts.IntegrationHostOptions>()));
+        // No directory, no decision store, nothing to race with; AddTenantDirectory registers the advisory lock on the directory database.
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Application.Features.Integrations.Hosts.IPluginHostLock>(
+            services, Application.Features.Integrations.Hosts.NoPluginHostLock.Instance);
+        services.AddHttpClient(Integrations.HostProbe.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(PluginPrimaryHandler)
+            .WithoutRetries()
+            .ConfigureHttpClient(c =>
+            {
+                c.Timeout = Integrations.PluginHttpClients.Timeout;
+                c.MaxResponseContentBufferSize = Integrations.HostProbe.MaxResponseBytes;
+            });
+        services.AddSingleton<Application.Features.Integrations.Hosts.IHostProbe>(sp => new Integrations.HostProbe(
+            sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<Outbound.IHostAddressResolver>()));
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Integrations.PluginHttpClientNames>(services);
+        services.AddScoped<Integrations.PluginHttp>();
+    }
+
+    /// <summary>
+    /// One pair of named clients per plugin (public, and household-local so a connection opened under the local-network exception is never pooled
+    /// for anyone else): pinned-socket connect guard through the injectable resolver, no redirects, no cookies, 20 s, 256 KB buffered responses, and
+    /// a final handler that refuses any request which did not come through <see cref="Integrations.PluginHttp"/> (and so through the host gate).
+    /// The host's default resilience handler (<c>ConfigureHttpClientDefaults</c> in ServiceDefaults) is removed: a retry would re-send an
+    /// already-checked request, token included, without passing the gate again, so one call is one gate check and one attempt.
+    /// </summary>
+    internal static IServiceCollection AddPluginHttpClient(IServiceCollection services, string pluginId)
+    {
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton<Outbound.IHostAddressResolver>(services, Outbound.DnsHostAddressResolver.Instance);
+        services.AddSingleton(new Integrations.PluginHttpClientRegistration(pluginId));
+        foreach (var local in new[] { false, true })
+        {
+            services.AddHttpClient(Integrations.PluginHttpClients.Name(pluginId, local))
+                .ConfigurePrimaryHttpMessageHandler(PluginPrimaryHandler)
+                .WithoutRetries()
+                .AddHttpMessageHandler(() => new Integrations.GateCheckedHandler())
+                .ConfigureHttpClient(c =>
+                {
+                    c.Timeout = Integrations.PluginHttpClients.Timeout;
+                    c.MaxResponseContentBufferSize = Integrations.PluginHttpClients.MaxResponseBytes;
+                });
+        }
+
+        return services;
+    }
+
+    /// <summary>
+    /// The pinned-socket connect guard (<see cref="Outbound.HomeAssistantWebhookSender.CreateHandler(Outbound.IHostAddressResolver)"/>) with cookies off:
+    /// plugin and probe handlers are pooled across tenants, so a cookie one tenant's server set must never be sent on another tenant's request.
+    /// No proxy either (the environment's <c>HTTPS_PROXY</c> included): through a proxy the connect guard would check the proxy's address and
+    /// the proxy would resolve the name, so a private destination could slip past the guard; the approved destination itself is always checked.
+    /// </summary>
+    private static HttpMessageHandler PluginPrimaryHandler(IServiceProvider sp)
+    {
+        var handler = Outbound.HomeAssistantWebhookSender.CreateHandler(sp.GetRequiredService<Outbound.IHostAddressResolver>());
+        handler.UseCookies = false;
+        handler.UseProxy = false;
+        handler.Proxy = null;
+        return handler;
+    }
+
+    /// <summary>
+    /// Drops the resilience handlers the host adds to every client (<c>ConfigureHttpClientDefaults</c> in ServiceDefaults), so a plugin or probe call
+    /// is sent once: each attempt has to come through the host gate, and a pipeline retry would not. The stable counterpart of the experimental
+    /// <c>RemoveAllResilienceHandlers</c>.
+    /// </summary>
+    private static IHttpClientBuilder WithoutRetries(this IHttpClientBuilder builder) =>
+        builder.ConfigureAdditionalHttpMessageHandlers((handlers, _) =>
+        {
+            for (var i = handlers.Count - 1; i >= 0; i--)
+            {
+                if (handlers[i] is Microsoft.Extensions.Http.Resilience.ResilienceHandler)
+                {
+                    handlers.RemoveAt(i);
+                }
+            }
+        });
+
+    /// <summary>
+    /// Invoice Ninja: <c>InvoiceNinja</c> options (bound, validated at start; off by default), the descriptor, its guarded clients (host gate
+    /// marker, pinned socket, plus the shared connector call guard: ledger and the <c>InvoiceNinja:CallsPaused</c> kill switch) and the scoped
+    /// connection, keyed by the descriptor id as the plugin registry expects.
+    /// </summary>
+    internal static void AddInvoiceNinja(IServiceCollection services)
+    {
+        const string id = InvoiceNinja.InvoiceNinjaPlugin.Id;
+        services.AddOptions<InvoiceNinja.InvoiceNinjaOptions>()
+            .BindConfiguration(InvoiceNinja.InvoiceNinjaOptions.SectionName)
+            .ValidateOnStart();
+        services.AddSingleton<Application.Features.Integrations.Plugins.IIntegrationPlugin, InvoiceNinja.InvoiceNinjaPlugin>();
+        AddPluginHttpClient(services, id);
+        foreach (var local in new[] { false, true })
+        {
+            services.AddHttpClient(Integrations.PluginHttpClients.Name(id, local))
+                .AddConnectorCallGuard(id, "InvoiceNinja:CallsPaused",
+                    sp => new ConnectorCallPolicy(sp.GetRequiredService<IOptionsMonitor<InvoiceNinja.InvoiceNinjaOptions>>().CurrentValue.CallsPaused, 0, 0));
+        }
+
+        Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddScoped<
+            Application.Features.Integrations.Plugins.IPluginActor, Integrations.NoHouseholdOwnerPluginActor>(services);
+        services.AddScoped<InvoiceNinja.InvoiceNinjaClient>();
+        services.AddKeyedScoped<Application.Features.Integrations.Plugins.IPluginConnection, InvoiceNinja.InvoiceNinjaConnection>(id);
     }
 
     private static bool FlagOn(IConfiguration configuration, string key) => bool.TryParse(configuration[key], out var on) && on;

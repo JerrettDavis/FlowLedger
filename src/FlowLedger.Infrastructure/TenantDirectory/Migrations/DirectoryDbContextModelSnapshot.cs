@@ -18,7 +18,7 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("directory")
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -76,6 +76,60 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
                         .HasDatabaseName("ix_directory_billing_events_tenant");
 
                     b.ToTable("billing_events", "directory");
+                });
+
+            modelBuilder.Entity("FlowLedger.Infrastructure.TenantDirectory.DirectoryIntegrationHostRecord", b =>
+                {
+                    b.Property<string>("PluginId")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("plugin_id");
+
+                    b.Property<string>("Host")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("host");
+
+                    b.Property<DateTimeOffset>("CreatedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_utc");
+
+                    b.Property<DateTimeOffset?>("DecidedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_utc");
+
+                    b.Property<string>("LastProbe")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("last_probe");
+
+                    b.Property<DateTimeOffset?>("ProbeClaimedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("probe_claimed_utc");
+
+                    b.Property<DateTimeOffset?>("ProbedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("probed_utc");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Pending")
+                        .HasColumnName("status");
+
+                    b.HasKey("PluginId", "Host");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_directory_integration_hosts_status");
+
+                    b.ToTable("integration_hosts", "directory");
                 });
 
             modelBuilder.Entity("FlowLedger.Infrastructure.TenantDirectory.DirectoryLicenceRecord", b =>

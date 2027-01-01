@@ -212,10 +212,22 @@ public static partial class DependencyInjection
                 var contexts = sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ShardedContexts>();
                 return new EfWebhookTenantResolver(() => [.. contexts.Shards.Names.Select(contexts.Unscoped)]);
             });
+            // A revoked plugin host disconnects every tenant's connection to it, on every shard (operator decision; never the request's tenant context).
+            services.AddScoped<FlowLedger.Application.Features.Integrations.Hosts.IPluginHostRevocation>(sp =>
+            {
+                var contexts = sp.GetRequiredService<FlowLedger.Infrastructure.Sharding.ShardedContexts>();
+                return new FlowLedger.Infrastructure.Integrations.EfPluginHostRevocation(() => [.. contexts.Shards.Names.Select(contexts.Unscoped)], sp.GetRequiredService<TimeProvider>());
+            });
         }
         else
         {
             services.AddScoped<IWebhookTenantResolver>(sp => new EfWebhookTenantResolver(sp.GetRequiredService<DbContextOptions<FlowLedgerDbContext>>()));
+            services.AddScoped<FlowLedger.Application.Features.Integrations.Hosts.IPluginHostRevocation>(sp =>
+            {
+                var options = sp.GetRequiredService<DbContextOptions<FlowLedgerDbContext>>();
+                return new FlowLedger.Infrastructure.Integrations.EfPluginHostRevocation(
+                    () => [new FlowLedgerDbContext(options, new NoOpDomainEventDispatcher(), UnscopedTenantContext.Instance)], sp.GetRequiredService<TimeProvider>());
+            });
         }
         Microsoft.Extensions.DependencyInjection.Extensions.ServiceCollectionDescriptorExtensions.TryAddSingleton(services, TimeProvider.System); // one injectable clock for handlers and sync (#127); tests replace it
         services.AddOptions<SyncRetryOptions>()
@@ -224,7 +236,8 @@ public static partial class DependencyInjection
                 "Sync:Retry delays must be positive, MaxDelay at least BaseDelay, and the failure caps positive.")
             .ValidateOnStart();
         services.AddSingleton(sp => new SyncRetryPolicy(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<IOptions<SyncRetryOptions>>().Value));
-        services.AddScoped<SyncAttemptGate>();
+        services.AddScoped(sp => new SyncAttemptGate(sp.GetRequiredService<IProviderConnectionStore>(), sp.GetRequiredService<SyncRetryPolicy>(),
+            sp.GetService<FlowLedger.Application.Features.Integrations.Plugins.IPluginRegistry>() ?? FlowLedger.Infrastructure.Integrations.PluginSecretPurpose.Default));
         services.AddScoped<IConnectorStatusReader, FlowLedger.Infrastructure.Sync.ConnectorStatusReader>();
         services.AddScoped<FlowLedger.Application.Abstractions.ISavedReportStore, FlowLedger.Infrastructure.Reports.EfSavedReportStore>();
         services.AddScoped<FlowLedger.Application.Abstractions.IBillSheetStore, FlowLedger.Infrastructure.Reports.EfBillSheetStore>();

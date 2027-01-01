@@ -9,10 +9,10 @@ public static partial class SimulatedDataFactory
         string accountId,
         TenantId tenantId,
         int baseSeed,
-        int historyMonths)
+        int historyMonths,
+        DateOnly today)
     {
         var faker = MakeFaker(tenantId, baseSeed, slotIndex: 10);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var start = today.AddMonths(-historyMonths);
 
         // ── Payroll (bi-weekly Fridays) ───────────────────────────────────

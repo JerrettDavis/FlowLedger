@@ -197,6 +197,33 @@ public sealed class SyncRetryPolicyTests
         Policy().ShouldAttempt([blockedA, blockedB]).Blocking!.Action.Should().Be(SyncRetryAction.Retry);
     }
 
+    private sealed class Listed(params ProviderConnectionInfo[] rows) : IProviderConnectionStore
+    {
+        public Task<IReadOnlyList<ProviderConnectionInfo>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<ProviderConnectionInfo>>(rows);
+        public Task<string?> GetMemberProviderIdAsync(FlowLedger.SharedKernel.ConnectorId connector, CancellationToken ct = default) => Task.FromResult<string?>(null);
+        public Task SaveAsync(FlowLedger.SharedKernel.ConnectorId connector, string memberProviderId, string institution, string status, CancellationToken ct = default) => Task.CompletedTask;
+    }
+
+    [Theory]
+    [InlineData("InvoiceNinja-0a1b2c3d4e5f60718293a4b5c6d7e8f9")]
+    [InlineData("QuickBooks-0a1b2c3d4e5f60718293a4b5c6d7e8f9")]
+    public async Task A_healthy_plugin_connection_never_lets_a_blocked_bank_sync_through(string plugin)
+    {
+        ProviderConnectionInfo Conn(string name, ConnectionIssueInfo? issue) => new(name, "Bank", "Active", Now, Now, issue);
+        var bankNeedsUser = Conn("simplefin", Persisted(ProviderIssueKind.ReauthRequired, 1, Now));
+        var bankBackingOff = Conn("mx", Persisted(ProviderIssueKind.ServiceUnavailable, 1, Now));
+        var healthyPlugin = Conn(plugin, null);
+
+        // Plugin rows are not bank connections: they are listed for alerts, but never count as "a connection that may sync".
+        (await new SyncAttemptGate(new Listed(bankNeedsUser, healthyPlugin), Policy()).CheckAsync()).Allowed.Should().BeFalse("user action is still required");
+        (await new SyncAttemptGate(new Listed(bankBackingOff, healthyPlugin), Policy()).CheckAsync()).Allowed.Should().BeFalse("the bank is still backing off");
+        (await new SyncAttemptGate(new Listed(healthyPlugin), Policy()).CheckAsync()).Allowed.Should().BeTrue("no bank connection: nothing to gate, as before");
+
+        // Bank-only behaviour is unchanged.
+        (await new SyncAttemptGate(new Listed(bankNeedsUser, Conn("quiltt", null)), Policy()).CheckAsync()).Allowed.Should().BeTrue();
+        (await new SyncAttemptGate(new Listed(bankNeedsUser), Policy()).CheckAsync()).Allowed.Should().BeFalse();
+    }
+
     [Fact]
     public void Unrecognised_persisted_kinds_are_treated_as_unknown()
     {

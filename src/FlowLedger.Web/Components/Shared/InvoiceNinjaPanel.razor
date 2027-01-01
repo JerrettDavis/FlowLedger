@@ -1,0 +1,243 @@
+@using FlowLedger.Web.ApiClient
+@inject FlowLedgerApiClient Api
+
+@if (_status is { Enabled: true })
+{
+    <MudPaper Class="pa-4 mb-4" Outlined="true">
+        <MudText Typo="Typo.h6">Invoice Ninja</MudText>
+        <details class="mb-2">
+            <summary>Invoice Ninja setup guide</summary>
+            <ol class="pl-5">
+                <li>In Invoice Ninja open Settings, Account Management, Integrations, API tokens and create a token.</li>
+                <li>Use invoicing.co for the hosted service. For your own server, enter its https address (the server root, no sub-path) and submit it for validation first. On a self-hosted install the household owner can connect a server on the local network directly.</li>
+                <li>Paste the token. It is stored encrypted and never shown again.</li>
+            </ol>
+            <p>Disconnect removes the token from FlowLedger but cannot revoke it. Delete the token in Invoice Ninja as well.</p>
+        </details>
+        @if (_status.State == "Connected")
+        {
+            <MudText>Connected to <strong>@(_status.Company ?? "Invoice Ninja")</strong> at @_status.Host.</MudText>
+            <div class="d-flex gap-2 mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="TestAsync">Test connection</MudButton>
+                <MudButton Disabled="_busy" OnClick="DisconnectAsync">Disconnect</MudButton>
+            </div>
+        }
+        else if (_status.State == "HostPending")
+        {
+            <MudAlert Severity="Severity.Info" Class="mb-2">
+                @_status.Message
+                @if (Mine(_status.Host) is { Status: "Approved" })
+                {
+                    <div>This server was approved. Run Test connection now to verify your token and finish connecting.</div>
+                }
+                else
+                {
+                    <div>Run Test connection once it is approved to verify your token and finish connecting.</div>
+                }
+            </MudAlert>
+            <MudText Typo="Typo.body2">Server: @_status.Host</MudText>
+            @HostDecision(Mine(_status.Host))
+            <div class="d-flex gap-2 mt-2">
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="TestAsync">Test connection</MudButton>
+                <MudButton Disabled="_busy" OnClick="DisconnectAsync">Disconnect</MudButton>
+            </div>
+        }
+        else
+        {
+            @if (_status.State == "NeedsAttention" || _status.Message is not null)
+            {
+                <MudAlert Severity="@(_status.State == "NeedsAttention" ? Severity.Warning : Severity.Info)" Class="mb-2">@_status.Message</MudAlert>
+            }
+            @if (_status.State == "NeedsAttention")
+            {
+                @* The token is still stored: retry it (for example once the server is approved again) or remove it, without retyping anything. *@
+                <div class="d-flex gap-2 mb-2">
+                    <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="TestAsync">Test connection</MudButton>
+                    <MudButton Disabled="_busy" OnClick="DisconnectAsync">Disconnect</MudButton>
+                </div>
+                <MudText Typo="Typo.body2" Class="mb-2">Or connect again with a new server address or token:</MudText>
+            }
+            <MudStack Spacing="2">
+                <label>Server address
+                    <input aria-label="Server address" autocomplete="off" spellcheck="false" maxlength="256" @bind="_url" @bind:event="oninput" />
+                </label>
+                <div><MudButton Size="Size.Small" Disabled="_busy" OnClick="UseOfficial">Use invoicing.co</MudButton></div>
+                @{ var direct = Official || Mine(_url) is { Status: "Approved" or "Official" } || _approvalsUnavailable; }
+                @if (direct || _status.LocalNetworkAllowed)
+                {
+                    @* The household owner of a self-hosted install may connect a local-network server without an approval; the API's gate still decides. *@
+                    <label>API token
+                        <input aria-label="API token" type="password" autocomplete="new-password" maxlength="512" @bind="_token" @bind:event="oninput" />
+                    </label>
+                    <div><MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_busy || string.IsNullOrWhiteSpace(_url) || string.IsNullOrWhiteSpace(_token))" OnClick="ConnectAsync">Connect</MudButton></div>
+                    @if (_approvalsUnavailable)
+                    {
+                        <MudText Typo="Typo.caption">Server approvals are not available on this installation, so only the official host works unless the administrator allows any server.</MudText>
+                    }
+                    else if (!direct)
+                    {
+                        <MudText Typo="Typo.caption">As the household owner you can connect a server on your local network directly (plain http is allowed there). A public server still has to be validated first.</MudText>
+                    }
+                }
+                @if (!direct)
+                {
+                    @if (!_status.LocalNetworkAllowed)
+                    {
+                        <MudText Typo="Typo.body2">Your own server has to be validated before FlowLedger will send a token to it. An operator approves it after an automatic check.</MudText>
+                    }
+                    <div><MudButton Variant="@(_status.LocalNetworkAllowed ? Variant.Outlined : Variant.Filled)" Color="Color.Primary" Disabled="@(_busy || string.IsNullOrWhiteSpace(_url))" OnClick="SubmitAsync">Submit for validation</MudButton></div>
+                }
+                @HostDecision(Mine(_url))
+            </MudStack>
+        }
+        @if (_test is { } test)
+        {
+            <MudAlert Severity="@(test.Ok ? Severity.Success : Severity.Warning)" Class="mt-2">
+                @(test.Ok ? $"Connection works{(test.Company is null ? "" : $" ({test.Company})")}." : test.Error ?? "The test failed.")
+            </MudAlert>
+        }
+    </MudPaper>
+}
+@if (_problem is not null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4">@_problem</MudAlert>
+}
+
+@code {
+    private const string Id = "invoice-ninja";
+    private const string OfficialOrigin = "https://invoicing.co";
+
+    private FlowLedgerApiClient.PluginStatusDto? _status;
+    private FlowLedgerApiClient.PluginHostDto[] _hosts = [];
+    private FlowLedgerApiClient.PluginTestDto? _test;
+    private string _url = "";
+    private string _token = "";
+    private string? _problem;
+    private bool _busy;
+    private bool _approvalsUnavailable;
+
+    private bool Official => OriginOf(_url) == OfficialOrigin;
+
+    protected override Task OnInitializedAsync() => RunAsync(LoadAsync);
+
+    private async Task LoadAsync()
+    {
+        _status = await Api.PluginStatusAsync(Id);
+        if (_status is { Enabled: true, State: not "Connected" })
+        {
+            _hosts = await Api.MyPluginHostsAsync(Id);
+        }
+    }
+
+    private static readonly System.Globalization.IdnMapping Idn = new() { UseStd3AsciiRules = true, AllowUnassigned = false };
+
+    /// <summary>The canonical host the API answered for each address submitted here (typed text to host): the API's identity wins over ours.</summary>
+    private readonly Dictionary<string, string> _canonical = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The host identity the API keys the allowlist by (its IntegrationHost normalisation), used only to find this tenant's matching request:
+    /// lowercase ASCII with IDN converted to punycode, one trailing dot removed, the default port elided, path and query dropped. The API still
+    /// makes every decision; null when the address is not an https URL with a valid name.
+    /// </summary>
+    private static string? OriginOf(string? url)
+    {
+        if (!Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            return null;
+        }
+
+        try
+        {
+            var idnHost = uri.IdnHost;
+            var name = idnHost.EndsWith('.') ? idnHost[..^1] : idnHost;
+            if (name.Length == 0)
+            {
+                return null;
+            }
+
+            var ascii = Idn.GetAscii(Idn.GetUnicode(name.ToLowerInvariant())).ToLowerInvariant();
+            return uri.IsDefaultPort ? $"https://{ascii}" : $"https://{ascii}:{uri.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+        }
+        catch (Exception ex) when (ex is UriFormatException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private FlowLedgerApiClient.PluginHostDto? Mine(string? url)
+    {
+        var typed = url?.Trim() ?? "";
+        var origin = _canonical.TryGetValue(typed, out var canonical) ? canonical : OriginOf(typed);
+        return origin is null ? null : _hosts.FirstOrDefault(h => string.Equals(OriginOf(h.Host), origin, StringComparison.Ordinal));
+    }
+
+    private void UseOfficial() => _url = OfficialOrigin;
+
+    private RenderFragment HostDecision(FlowLedgerApiClient.PluginHostDto? host) => @<text>
+        @if (host is not null && host.Status is not "Official")
+        {
+            <MudText Typo="Typo.body2">Validation request for @host.Host: <strong>@host.Status</strong>@(string.IsNullOrWhiteSpace(host.Reason) ? "" : $" ({host.Reason})")</MudText>
+            @if (host.Probe is { AllPassed: false, Detail: { Length: > 0 } detail })
+            {
+                <MudText Typo="Typo.caption">@detail</MudText>
+            }
+        }
+    </text>;
+
+    private Task SubmitAsync() => RunAsync(async () =>
+    {
+        var typed = _url.Trim();
+        var result = await Api.RequestPluginHostAsync(Id, typed);
+        _approvalsUnavailable = result is null;
+        if (result is { Host: { Length: > 0 } host })
+        {
+            _canonical[typed] = host;
+        }
+
+        _hosts = await Api.MyPluginHostsAsync(Id);
+        if (result is not null && Mine(_url) is null)
+        {
+            _hosts = [.. _hosts, result];
+        }
+    });
+
+    private Task ConnectAsync() => RunAsync(async () =>
+    {
+        var token = _token;
+        _token = "";
+        _test = null;
+        await Api.SetupPluginAsync(Id, _url.Trim(), token);
+        await LoadAsync();
+    });
+
+    private Task TestAsync() => RunAsync(async () =>
+    {
+        _test = await Api.TestPluginAsync(Id);
+        await LoadAsync();
+    });
+
+    private Task DisconnectAsync() => RunAsync(async () =>
+    {
+        _test = null;
+        await Api.DisconnectPluginAsync(Id);
+        await LoadAsync();
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _problem = null;
+        _busy = true;
+        try
+        {
+            await action();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _problem = (ex as FlowLedgerApiClient.PluginProblem)?.Message ?? "Invoice Ninja could not complete the request. Check the connection and retry.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

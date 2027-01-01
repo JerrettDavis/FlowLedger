@@ -59,6 +59,10 @@ internal static class TenantRoleMatrix
             // QuickBooks setup, company access and accounting writes.
             "QuickBooksStatus", "SetupQuickBooks", "ConnectQuickBooks", "CompleteQuickBooks", "DisconnectQuickBooks",
             "QuickBooksAccounts", "PreviewQuickBooks", "ApplyQuickBooks",
+            // Generic plugin setup and status.
+            "ListPlugins", "PluginStatus", "SetupPlugin", "TestPlugin", "DisconnectPlugin",
+            // A tenant submitting a plugin server for validation, and its own submissions (the operator decides; see Owner).
+            "RequestPluginHost", "MyPluginHosts",
             // Outbound integrations and Home Assistant.
             "ListIntegrations", "ListIntegrationDeliveries", "CreateIntegration", "UpdateIntegration", "DeleteIntegration", "RotateIntegrationSecret",
             "TestIntegrationWebhook", "CallRestIntegration", "InvokeSoapOperation", "ListSoapOperations",
@@ -83,6 +87,9 @@ internal static class TenantRoleMatrix
 
             // Whole-database administration (also household-only).
             "ExportData", "GetDataStatus", "ListTenants", "BackupNow", "ImportData", "SealRawArchive", "ReencryptSecrets", "OffboardTenant",
+
+            // The plugin host allowlist decision is installation-wide and disconnects other tenants' connections (also household-only).
+            "PendingPluginHosts", "DecidePluginHost",
         ]),
     ];
 

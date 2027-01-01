@@ -91,6 +91,27 @@ public sealed class TenantRoleMatrixTests(BillingEnabledApiFactory factory)
     public void Sensitive_endpoints_have_the_expected_role(string endpoint, string expected) =>
         TenantRoleMatrix.RequiredFor(endpoint).Should().Be(Enum.Parse<TenantRole>(expected));
 
+    [Theory]
+    [InlineData("ListPlugins")]
+    [InlineData("PluginStatus")]
+    [InlineData("SetupPlugin")]
+    [InlineData("TestPlugin")]
+    [InlineData("DisconnectPlugin")]
+    public void Plugin_endpoints_need_the_same_role_as_QuickBooks_setup(string endpoint) =>
+        TenantRoleMatrix.RequiredFor(endpoint).Should().Be(TenantRoleMatrix.RequiredFor("SetupQuickBooks"));
+
+    [Theory]
+    [InlineData("RequestPluginHost")]
+    [InlineData("MyPluginHosts")]
+    public void Plugin_host_submissions_need_the_plugin_setup_role(string endpoint) =>
+        TenantRoleMatrix.RequiredFor(endpoint).Should().Be(TenantRoleMatrix.RequiredFor("SetupPlugin"));
+
+    [Theory]
+    [InlineData("PendingPluginHosts")]
+    [InlineData("DecidePluginHost")]
+    public void Plugin_host_decisions_need_the_whole_installation_operator_role(string endpoint) =>
+        TenantRoleMatrix.RequiredFor(endpoint).Should().Be(TenantRole.Owner).And.Be(TenantRoleMatrix.RequiredFor("OffboardTenant"));
+
     [Fact]
     public void Unknown_and_unnamed_endpoints_default_to_Owner_and_the_login_free_route_is_exempt()
     {

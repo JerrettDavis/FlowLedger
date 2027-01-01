@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using FlowLedger.Infrastructure.DataSafety;
 using FlowLedger.Infrastructure.Encryption.Columns;
+using FlowLedger.Infrastructure.Integrations;
 using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.Infrastructure.Persistence.Repositories;
 using FlowLedger.Infrastructure.Sharding;
@@ -297,7 +298,7 @@ internal sealed partial class TenantRekeyer
             var opened = 0;
             foreach (var (row, stored, provider) in rows)
             {
-                var binding = provider.StartsWith("QuickBooks-", StringComparison.Ordinal) ? QuickBooks.QuickBooksConnection.Purpose : purpose;
+                var binding = PluginSecretPurpose.For(plugins, provider, purpose);
                 var plain = SecretBox.Open(stored, secretsRing, SecretBox.Aad(from, binding, row));
                 if (plain is null)
                 {
@@ -349,7 +350,7 @@ internal sealed partial class TenantRekeyer
             var opened = 0;
             foreach (var (row, stored, provider) in rows)
             {
-                var binding = provider.StartsWith("QuickBooks-", StringComparison.Ordinal) ? QuickBooks.QuickBooksConnection.Purpose : purpose;
+                var binding = PluginSecretPurpose.For(plugins, provider, purpose);
                 var plain = SecretBox.Open(stored, secretsRing, SecretBox.Aad(tenant, binding, row));
                 if (plain is null)
                 {
