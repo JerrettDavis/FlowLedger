@@ -181,7 +181,42 @@ internal sealed class DirectoryIntegrationHostStore(
         var now = clock.GetUtcNow();
         await using var db = directory.Create();
         await db.IntegrationHosts.Where(r => r.PluginId == plugin.Id && r.Host == normalized)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.LastProbe, json).SetProperty(r => r.ProbedUtc, now), ct);
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.LastProbe, json).SetProperty(r => r.ProbedUtc, now)
+                .SetProperty(r => r.ProbeClaimedUtc, (DateTimeOffset?)null), ct);
+    }
+
+    public async Task<DateTimeOffset?> TryClaimProbeAsync(string pluginId, string host, TimeSpan cooldown, TimeSpan lease, CancellationToken ct)
+    {
+        if (plugins.Find(pluginId) is not { } plugin || !IntegrationHost.TryNormalize(host, allowNonDefaultPorts: true, out var normalized, out _)
+            || IsOfficial(plugin, normalized!))
+        {
+            return null;
+        }
+
+        var now = clock.GetUtcNow();
+        var probedBefore = now - cooldown;
+        var claimedBefore = now - lease;
+        await using var db = directory.Create();
+
+        // One conditional UPDATE: of any number of simultaneous submitters (in any process), exactly one matches the row and wins.
+        var won = await db.IntegrationHosts
+            .Where(r => r.PluginId == plugin.Id && r.Host == normalized && r.Status == DirectoryIntegrationHostRecord.StatusPending
+                && (r.ProbedUtc == null || r.ProbedUtc <= probedBefore)
+                && (r.ProbeClaimedUtc == null || r.ProbeClaimedUtc <= claimedBefore))
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ProbeClaimedUtc, now), ct) > 0;
+        return won ? now : null;
+    }
+
+    public async Task ReleaseProbeAsync(string pluginId, string host, DateTimeOffset claim, CancellationToken ct)
+    {
+        if (plugins.Find(pluginId) is not { } plugin || !IntegrationHost.TryNormalize(host, allowNonDefaultPorts: true, out var normalized, out _))
+        {
+            return;
+        }
+
+        await using var db = directory.Create();
+        await db.IntegrationHosts.Where(r => r.PluginId == plugin.Id && r.Host == normalized && r.ProbeClaimedUtc == claim)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ProbeClaimedUtc, (DateTimeOffset?)null), ct);
     }
 
     /// <summary>
@@ -242,9 +277,12 @@ internal sealed class DirectoryIntegrationHostStore(
 
     private static HostDecision Official(PluginDescriptor plugin, string host) => new(plugin.Id, host, HostStatus.Official, null, null);
 
-    private static HostDecision ToDecision(DirectoryIntegrationHostRecord row) =>
+    private HostDecision ToDecision(DirectoryIntegrationHostRecord row) =>
         new(row.PluginId, row.Host, Enum.TryParse<HostStatus>(row.Status, out var s) && s != HostStatus.Official ? s : HostStatus.Pending, row.Reason, row.DecidedUtc,
-            ReadProbe(row.LastProbe), row.ProbedUtc);
+            ReadProbe(row.LastProbe), row.ProbedUtc)
+        {
+            ProbeInProgress = row.ProbeClaimedUtc is { } claimed && claimed > clock.GetUtcNow() - IntegrationHostLimits.ProbeLease,
+        };
 
     private static HostProbeResult? ReadProbe(string? json)
     {

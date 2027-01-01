@@ -27,7 +27,7 @@ internal static class PluginHostEndpoints
         var requests = group.MapGroup("/plugins/{pluginId}/hosts").AddEndpointFilter(PluginEndpoints.PluginErrorsAsync);
 
         requests.MapPost("", async (string pluginId, HostRequestBody body, IPluginRegistry registry, [FromServices] IIntegrationHostStore? store,
-            IHostProbe probe, IntegrationHostOptions options, TimeProvider clock, HttpContext http, CancellationToken ct) =>
+            IHostProbe probe, IntegrationHostOptions options, HttpContext http, CancellationToken ct) =>
         {
             if (store is null)
             {
@@ -48,10 +48,25 @@ internal static class PluginHostEndpoints
             }
 
             var decision = await store.RequestAsync(plugin.Id, body.Url ?? "", ct);
-            if (decision.Status == HostStatus.Pending && (decision.ProbedAt is not { } probed || clock.GetUtcNow() - probed > ProbeInterval))
+
+            // One probe per host per interval, however many submit at once and in however many API processes: the store hands out one atomic
+            // claim. Everyone else gets the stored answer (with probeInProgress while the claimer is still waiting for the server).
+            if (decision.Status == HostStatus.Pending
+                && await store.TryClaimProbeAsync(plugin.Id, decision.Host, ProbeInterval, IntegrationHostLimits.ProbeLease, ct) is { } claim)
             {
-                var result = await probe.ProbeAsync(plugin.Id, decision.Host, ct);
-                await store.RecordProbeAsync(plugin.Id, decision.Host, result, ct);
+                HostProbeResult result;
+                try
+                {
+                    result = await probe.ProbeAsync(plugin.Id, decision.Host, ct);
+                    await store.RecordProbeAsync(plugin.Id, decision.Host, result, ct);
+                }
+                catch
+                {
+                    // Nothing recorded: free the host for the next submission instead of leaving a lease nobody will finish.
+                    await store.ReleaseProbeAsync(plugin.Id, decision.Host, claim, CancellationToken.None);
+                    throw;
+                }
+
                 if (options.AutoApprove && result.AllPassed)
                 {
                     // Pending-to-Approved only: an operator who rejected or revoked the host while the probe ran keeps the last word.
@@ -59,6 +74,10 @@ internal static class PluginHostEndpoints
                 }
 
                 decision = await store.FindAsync(plugin.Id, decision.Host, ct) ?? decision with { Probe = result };
+            }
+            else if (decision.Status == HostStatus.Pending)
+            {
+                decision = await store.FindAsync(plugin.Id, decision.Host, ct) ?? decision;
             }
 
             return Results.Ok(Dto(decision));
@@ -139,5 +158,6 @@ internal static class PluginHostEndpoints
             detail = d.Probe.Detail,
         },
         probedAt = d.ProbedAt,
+        probeInProgress = d.ProbeInProgress,
     };
 }

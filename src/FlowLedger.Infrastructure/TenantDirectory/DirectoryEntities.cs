@@ -158,6 +158,9 @@ internal sealed class DirectoryIntegrationHostRecord
     public string? LastProbe { get; set; }
     public DateTimeOffset? ProbedUtc { get; set; }
 
+    /// <summary>When a submitter claimed the right to probe (one probe in flight per host, across API processes); cleared when it records or fails.</summary>
+    public DateTimeOffset? ProbeClaimedUtc { get; set; }
+
     public const string StatusPending = "Pending";
 }
 

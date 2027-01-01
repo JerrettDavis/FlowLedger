@@ -103,6 +103,10 @@ namespace FlowLedger.Infrastructure.TenantDirectory.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("last_probe");
 
+                    b.Property<DateTimeOffset?>("ProbeClaimedUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("probe_claimed_utc");
+
                     b.Property<DateTimeOffset?>("ProbedUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("probed_utc");

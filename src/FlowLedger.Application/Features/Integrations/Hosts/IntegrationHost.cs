@@ -176,4 +176,8 @@ internal enum HostStatus
 }
 
 internal sealed record HostDecision(
-    string PluginId, string Host, HostStatus Status, string? Reason, DateTimeOffset? DecidedAt, HostProbeResult? Probe = null, DateTimeOffset? ProbedAt = null);
+    string PluginId, string Host, HostStatus Status, string? Reason, DateTimeOffset? DecidedAt, HostProbeResult? Probe = null, DateTimeOffset? ProbedAt = null)
+{
+    /// <summary>Another submission holds an unexpired claim to probe this host and has not recorded its result yet.</summary>
+    public bool ProbeInProgress { get; init; }
+}

@@ -149,6 +149,8 @@ internal sealed class InvoiceNinjaRig : IDisposable
         public Task DecideAsync(string pluginId, string host, HostStatus status, string? reason, CancellationToken ct) => throw new NotSupportedException();
         public Task RecordProbeAsync(string pluginId, string host, HostProbeResult probe, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> ApproveIfPendingAsync(string pluginId, string host, string? reason, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DateTimeOffset?> TryClaimProbeAsync(string pluginId, string host, TimeSpan cooldown, TimeSpan lease, CancellationToken ct) => throw new NotSupportedException();
+        public Task ReleaseProbeAsync(string pluginId, string host, DateTimeOffset claim, CancellationToken ct) => throw new NotSupportedException();
     }
 
     internal sealed class FakeLedger : IProviderCallLedger

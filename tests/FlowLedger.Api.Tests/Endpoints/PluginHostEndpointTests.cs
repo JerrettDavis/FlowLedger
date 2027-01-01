@@ -242,6 +242,77 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
     }
 
     [Fact]
+    public async Task Concurrent_submissions_of_one_pending_host_send_one_probe()
+    {
+        const int submitters = 5;
+        var host = NewHost();
+        var before = factory.Probe.Calls;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        factory.Probe.During = async probed =>
+        {
+            if (probed == host)
+            {
+                entered.TrySetResult();
+                await release.Task;   // the winning probe is still "waiting for the server" while everyone else submits
+            }
+        };
+        var clients = Enumerable.Range(0, submitters).Select(_ => factory.CreateAuthenticatedClient(Guid.NewGuid())).ToList();
+        try
+        {
+            var calls = clients.Select(c => c.PostAsJsonAsync(Requests, new { url = host })).ToList();
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            // Every other submitter gets the stored (in-progress) answer without probing, while the one probe is still running.
+            var waiting = calls.ToList();
+            using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
+            {
+                for (var done = 0; done < submitters - 1; done++)
+                {
+                    var finished = await Task.WhenAny(waiting).WaitAsync(timeout.Token);
+                    waiting.Remove(finished);
+                    var body = await (await finished).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+                    body.GetProperty("status").GetString().Should().Be("Pending");
+                    body.GetProperty("probeInProgress").GetBoolean().Should().BeTrue("another submission is probing this host right now");
+                }
+            }
+
+            release.TrySetResult();
+            var winner = await (await waiting.Single()).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+            winner.GetProperty("probe").ValueKind.Should().Be(JsonValueKind.Object);
+            factory.Probe.Calls.Should().Be(before + 1, "the ten-minute cooldown holds across simultaneous submissions");
+        }
+        finally
+        {
+            release.TrySetResult();
+            factory.Probe.During = null;
+            clients.ForEach(c => c.Dispose());
+        }
+    }
+
+    [Fact]
+    public async Task A_probe_that_fails_releases_its_claim()
+    {
+        var host = NewHost();
+        using var tenant = factory.CreateAuthenticatedClient(Guid.NewGuid());
+        var before = factory.Probe.Calls;
+        factory.Probe.During = probed => probed == host ? throw new InvalidOperationException("probe crashed") : Task.CompletedTask;
+        try
+        {
+            (await tenant.PostAsJsonAsync(Requests, new { url = host })).IsSuccessStatusCode.Should().BeFalse();
+        }
+        finally
+        {
+            factory.Probe.During = null;
+        }
+
+        // Nothing was recorded, so the next submission probes again instead of waiting out a lease nobody holds.
+        var body = await (await tenant.PostAsJsonAsync(Requests, new { url = host })).EnsureSuccessStatusCode().Content.ReadFromJsonAsync<JsonElement>();
+        body.GetProperty("probe").ValueKind.Should().Be(JsonValueKind.Object);
+        factory.Probe.Calls.Should().Be(before + 2);
+    }
+
+    [Fact]
     public async Task Official_host_request_is_official_without_a_probe()
     {
         using var tenant = factory.CreateAuthenticatedClient(Guid.NewGuid());

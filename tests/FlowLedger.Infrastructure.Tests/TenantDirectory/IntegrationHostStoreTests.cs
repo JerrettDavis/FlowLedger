@@ -325,6 +325,57 @@ public sealed class IntegrationHostStoreTests(IntegrationTestFixture fixture) : 
         (await h.HostRowsAsync()).Should().Be(3);
     }
 
+    private static readonly TimeSpan Cooldown = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
+
+    [DockerFact]
+    public async Task Only_one_submitter_claims_a_probe_until_its_result_and_the_cooldown_pass()
+    {
+        await using var h = await NewAsync();
+        await h.For(TestTenantContext.New()).RequestAsync(Plugin, Host(1), CancellationToken.None);
+        var op = h.Operator();
+
+        var claims = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => h.Operator().TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None)));
+
+        claims.Count(c => c is not null).Should().Be(1, "one atomic claim per host, however many submit at once");
+        (await op.FindAsync(Plugin, Host(1), CancellationToken.None))!.ProbeInProgress.Should().BeTrue();
+        h.Clock.Now = h.Clock.Now.AddSeconds(5);
+        await op.RecordProbeAsync(Plugin, Host(1), new HostProbeResult(true, true, true, false, "not it"), CancellationToken.None);
+        (await op.FindAsync(Plugin, Host(1), CancellationToken.None))!.ProbeInProgress.Should().BeFalse("recording the result ends the claim");
+        (await op.TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None)).Should().BeNull("the cooldown follows the recorded probe");
+
+        h.Clock.Now = h.Clock.Now.Add(Cooldown).AddSeconds(1);
+        (await op.TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None)).Should().NotBeNull();
+
+        await op.DecideAsync(Plugin, Host(1), HostStatus.Rejected, null, CancellationToken.None);
+        h.Clock.Now = h.Clock.Now.Add(Cooldown).AddSeconds(1);
+        (await op.TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None)).Should().BeNull("only a pending host is probed");
+        (await op.TryClaimProbeAsync(Plugin, Host(9), Cooldown, Lease, CancellationToken.None)).Should().BeNull("never requested: no row");
+        (await op.TryClaimProbeAsync(Plugin, "https://invoicing.co", Cooldown, Lease, CancellationToken.None)).Should().BeNull("official hosts are never probed");
+    }
+
+    [DockerFact]
+    public async Task An_abandoned_probe_claim_expires_and_a_released_one_frees_the_host_at_once()
+    {
+        await using var h = await NewAsync();
+        await h.For(TestTenantContext.New()).RequestAsync(Plugin, Host(1), CancellationToken.None);
+        var op = h.Operator();
+        (await op.TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None)).Should().NotBeNull();
+
+        // The claimer died: nobody else probes until the lease runs out.
+        h.Clock.Now = h.Clock.Now.Add(Lease).AddSeconds(-1);
+        (await op.TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None)).Should().BeNull();
+        h.Clock.Now = h.Clock.Now.AddSeconds(2);
+        var second = await op.TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None);
+        second.Should().NotBeNull("an expired lease can be taken over");
+
+        // A probe that failed releases its claim; releasing an older claim never clears a newer one.
+        await op.ReleaseProbeAsync(Plugin, Host(1), second!.Value.AddSeconds(-30), CancellationToken.None);
+        (await op.TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None)).Should().BeNull();
+        await op.ReleaseProbeAsync(Plugin, Host(1), second.Value, CancellationToken.None);
+        (await op.TryClaimProbeAsync(Plugin, Host(1), Cooldown, Lease, CancellationToken.None)).Should().NotBeNull();
+    }
+
     [DockerFact]
     public async Task Invalid_hosts_are_refused_with_a_field_error()
     {

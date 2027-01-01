@@ -170,6 +170,7 @@ internal sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> op
             b.Property(r => r.DecidedUtc).HasColumnName("decided_utc");
             b.Property(r => r.LastProbe).HasColumnName("last_probe").HasMaxLength(1000);
             b.Property(r => r.ProbedUtc).HasColumnName("probed_utc");
+            b.Property(r => r.ProbeClaimedUtc).HasColumnName("probe_claimed_utc");
             b.HasIndex(r => r.Status).HasDatabaseName("ix_directory_integration_hosts_status");
         });
     }
