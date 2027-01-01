@@ -128,6 +128,14 @@ public sealed class PluginHostEndpointTests(PluginHostApiFactory factory, Plugin
 
     private static string NewHost() => $"https://books-{Guid.NewGuid():N}.example.com";
 
+    [Fact]
+    public void Decisions_and_connection_saves_share_the_directory_advisory_lock()
+    {
+        // With the directory on, the no-op lock would silently undo the coordination between a decision and a connection save.
+        factory.Services.GetRequiredService<IPluginHostLock>().Should().BeOfType<PostgresPluginHostLock>();
+        noDirectory.Services.GetRequiredService<IPluginHostLock>().Should().BeOfType<NoPluginHostLock>("without the directory nothing can be revoked");
+    }
+
     private HttpClient Operator() => factory.CreateAuthenticatedClient(FlowLedgerApiFactory.DemoTenantId);
 
     private async Task<HttpResponseMessage> DecideAsync(string host, string status, string? reason = null) =>

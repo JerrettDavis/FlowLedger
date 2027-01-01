@@ -360,6 +360,25 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
     }
 
     [DockerFact]
+    public async Task A_disconnect_racing_a_save_reports_the_change_instead_of_failing()
+    {
+        await fixture.ResetAsync();
+        using var rig = new InvoiceNinjaRig();
+        var tenant = TestTenantContext.New();
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(), default);
+        await using var stale = fixture.CreateDbContext(tenant);
+        _ = await stale.ProviderConnections.SingleAsync();   // the disconnect's read, before the other request's write
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).ConfigureAsync(Setup(token: Token + "2"), default);
+
+        var act = () => rig.Connection(stale, tenant).DisconnectAsync(default);
+
+        (await act.Should().ThrowAsync<PluginValidationException>()).Which.Message.Should().Be(InvoiceNinjaConnection.ChangedMessage);
+        (await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync()).Status.Should().Be("Connected", "nothing was written; disconnect again");
+        await rig.Connection(fixture.CreateDbContext(tenant), tenant).DisconnectAsync(default);
+        (await fixture.CreateDbContext(tenant).ProviderConnections.SingleAsync()).Status.Should().Be("NotConnected");
+    }
+
+    [DockerFact]
     public async Task A_passing_test_with_an_unchanged_company_does_not_reseal_the_token()
     {
         await fixture.ResetAsync();

@@ -231,7 +231,16 @@ internal sealed class InvoiceNinjaConnection(FlowLedgerDbContext db, ITenantCont
         row.ResolveMember(string.Empty, now);
         row.UpdateStatus(NotConnected, now);
         ClearIssue(row);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // Another request saved the connection between this read and this write: nothing was removed, so say so instead of failing.
+            db.ChangeTracker.Clear();
+            throw new PluginValidationException("connection", ChangedMessage);
+        }
     }
 
     private void EnsureAvailable()
