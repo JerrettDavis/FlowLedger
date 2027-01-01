@@ -1,6 +1,8 @@
 using FlowLedger.Application.Features.Integrations.Plugins;
 using FlowLedger.Infrastructure.Integrations;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace FlowLedger.Infrastructure.Tests.Integrations;
 
@@ -45,5 +47,35 @@ public sealed class PluginSecretPurposeTests
 
         shipped.Select(d => d.Id).Should().Contain(["quickbooks", "invoice-ninja"]);
         PluginSecretPurpose.Default.All.Should().BeEquivalentTo(shipped);
+    }
+
+    /// <summary>
+    /// The shipped descriptors, in the built-in registry and in the one the host builds from DI, never overlap: no prefix starts another
+    /// (case-insensitively), so a provider name always resolves to one plugin and one secret purpose whatever the registration order.
+    /// </summary>
+    [Fact]
+    public void Shipped_provider_prefixes_never_overlap_in_the_default_or_the_DI_registry()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ConnectionStrings:flowledger"] = "Host=localhost;Database=unused",
+        }).Build();
+        // The connector wiring the host runs (private): it registers QuickBooks, Invoice Ninja and the registry itself.
+        typeof(DependencyInjection).GetMethod("AddConnectors", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [services, config]);
+        using var provider = services.BuildServiceProvider();
+        var fromDi = provider.GetRequiredService<IPluginRegistry>();
+
+        foreach (var registry in new[] { PluginSecretPurpose.Default, fromDi })
+        {
+            var prefixes = registry.All.Select(d => d.ProviderPrefix).ToList();
+            prefixes.Should().Contain(["QuickBooks-", "InvoiceNinja-"]);
+            foreach (var a in prefixes)
+            {
+                prefixes.Where(b => !ReferenceEquals(a, b) && b.StartsWith(a, StringComparison.OrdinalIgnoreCase)).Should().BeEmpty($"'{a}' must not be a prefix of another plugin's prefix");
+            }
+        }
     }
 }

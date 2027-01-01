@@ -57,6 +57,34 @@ public sealed class PluginRegistryTests
         act.Should().Throw<InvalidOperationException>();
     }
 
+    [Theory]
+    [InlineData("Books-", "Books-Archive-")]
+    [InlineData("Books-Archive-", "Books-")]
+    [InlineData("books-", "BOOKS-ARCHIVE-")]
+    [InlineData("BOOKS-ARCHIVE-", "books-")]
+    public void Overlapping_provider_prefixes_throw_in_either_registration_order(string first, string second)
+    {
+        // Otherwise ByProvider's answer for "Books-Archive-<id>" (and so its secret purpose on re-key) would depend on registration order.
+        var act = () => new PluginRegistry([
+            new BasicPlugin(Descriptor("a", first)),
+            new BasicPlugin(Descriptor("b", second))]);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*overlap*");
+    }
+
+    [Fact]
+    public void Distinct_provider_prefixes_are_accepted_and_resolve_the_same_in_any_order()
+    {
+        var books = Descriptor("quickbooks", "QuickBooks-");
+        var ninja = Descriptor("invoice-ninja", "InvoiceNinja-");
+
+        foreach (var registry in new[] { new PluginRegistry([new BasicPlugin(books), new BasicPlugin(ninja)]), new PluginRegistry([new BasicPlugin(ninja), new BasicPlugin(books)]) })
+        {
+            registry.ByProvider("QuickBooks-abc").Should().Be(books);
+            registry.ByProvider("invoiceninja-abc").Should().Be(ninja);
+        }
+    }
+
     [Fact]
     public void ByProvider_matches_prefix()
     {
