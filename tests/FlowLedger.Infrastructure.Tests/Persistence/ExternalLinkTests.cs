@@ -1,5 +1,6 @@
 using FlowLedger.Infrastructure.Persistence.Entities;
 using FlowLedger.Infrastructure.Tests.Helpers;
+using FlowLedger.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -22,6 +23,7 @@ public sealed class ExternalLinkTests(IntegrationTestFixture fixture) : IAsyncLi
         RemoteId = remoteId,
         LocalKind = localKind,
         LocalId = localId,
+        LinkedAt = TestClock.Instant,
     };
 
     [DockerFact]

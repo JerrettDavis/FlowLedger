@@ -15,5 +15,6 @@ internal sealed class ExternalLink
     public required string LocalKind { get; init; }
     public required Guid LocalId { get; init; }
     public string? PayloadHash { get; init; }
-    public DateTimeOffset LinkedAt { get; init; } = DateTimeOffset.UtcNow;
+    /// <summary>When the link was recorded. Required so every writer passes its injected <see cref="TimeProvider"/>'s time.</summary>
+    public required DateTimeOffset LinkedAt { get; init; }
 }

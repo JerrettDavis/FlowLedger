@@ -8,6 +8,7 @@ using FlowLedger.Infrastructure.InvoiceNinja;
 using FlowLedger.Infrastructure.Persistence.Entities;
 using FlowLedger.Infrastructure.Tests.Helpers;
 using FlowLedger.Integrations.Abstractions;
+using FlowLedger.TestSupport;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 
@@ -223,7 +224,7 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
         rig.Server.Requests.Should().ContainSingle();
 
         rig.Store.Decisions[InvoiceNinjaRig.Approved] = HostStatus.Revoked;
-        var marked = await new EfPluginHostRevocation(() => [fixture.CreateDbContext(null)], TimeProvider.System)
+        var marked = await new EfPluginHostRevocation(() => [fixture.CreateDbContext(null)], rig.Clock)
             .MarkRevokedAsync(InvoiceNinjaPlugin.Definition, InvoiceNinjaRig.Approved, default);
 
         marked.Should().Be(1, "the row carries the provider prefix and the normalised origin the revocation looks for");
@@ -330,6 +331,7 @@ public sealed class InvoiceNinjaConnectionTests(IntegrationTestFixture fixture)
                 RemoteId = "pay_1",
                 LocalKind = "transaction",
                 LocalId = Guid.NewGuid(),
+                LinkedAt = TestClock.Instant,
             });
             await seed.SaveChangesAsync();
         }

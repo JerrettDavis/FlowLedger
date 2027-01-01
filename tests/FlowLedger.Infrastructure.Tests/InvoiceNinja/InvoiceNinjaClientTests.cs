@@ -4,6 +4,7 @@ using FlowLedger.Application.Features.Integrations.Plugins;
 using FlowLedger.Infrastructure.Integrations;
 using FlowLedger.Infrastructure.InvoiceNinja;
 using FlowLedger.Integrations.Abstractions;
+using FlowLedger.TestSupport;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -110,7 +111,7 @@ public sealed class InvoiceNinjaClientTests
 
         var error = (await act.Should().ThrowAsync<RateLimitedProviderException>()).Which;
         error.Kind.Should().Be(ProviderIssueKind.RateLimited);
-        error.RetryAfter.Should().NotBeNull();
+        error.RetryAfter.Should().Be(TestClock.Instant.AddSeconds(30), "Retry-After deltas are measured from the injected clock");
     }
 
     [Theory]

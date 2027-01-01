@@ -10,6 +10,7 @@ using FlowLedger.Infrastructure.Persistence;
 using FlowLedger.Infrastructure.Tests.Integrations;
 using FlowLedger.Integrations.Abstractions;
 using FlowLedger.SharedKernel;
+using FlowLedger.TestSupport;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http.Resilience;
@@ -19,7 +20,8 @@ namespace FlowLedger.Infrastructure.Tests.InvoiceNinja;
 
 /// <summary>
 /// The real Invoice Ninja wiring (<see cref="DependencyInjection.AddInvoiceNinja"/> on top of the plugin host gate) with the network replaced by a
-/// stub primary handler, a fake host store and resolver, a fake call ledger and a log sink that captures everything down to Trace.
+/// stub primary handler, a fake host store and resolver, a fake call ledger, a log sink that captures everything down to Trace, and
+/// the fixed <see cref="TestClock.Provider"/> as the injected <see cref="TimeProvider"/> (never the wall clock).
 /// </summary>
 internal sealed class InvoiceNinjaRig : IDisposable
 {
@@ -41,6 +43,7 @@ internal sealed class InvoiceNinjaRig : IDisposable
         services.AddSingleton<IConfiguration>(Config);
         services.AddLogging(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         services.AddSingleton<IProviderCallLedger>(Ledger);
+        services.AddSingleton(Clock);   // registered before AddPluginHosts, whose TryAdd would otherwise fall back to TimeProvider.System
         if (serviceDefaults)
         {
             services.ConfigureHttpClientDefaults(http => http.AddStandardResilienceHandler(o =>
@@ -64,6 +67,7 @@ internal sealed class InvoiceNinjaRig : IDisposable
     }
 
     public IConfiguration Config { get; }
+    public TimeProvider Clock { get; } = TestClock.Provider;
     public StubServer Server { get; } = new();
     public FakeStore Store { get; } = new();
     public FakeLedger Ledger { get; } = new();
